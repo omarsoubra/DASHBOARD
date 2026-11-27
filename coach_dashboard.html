@@ -16055,5 +16055,263 @@ window.addEventListener('beforeinstallprompt', (e) => {
 })();
 // ─── UI_V2 POLISH PASS END ─────────────────────────────────────────────────
 </script>
+<style id="ui-v2-pay-css">
+/* NEWIE PAYMENTS V1 (Omar 2026-11-27) */
+.v2-pay-chip { cursor: default; }
+.v2-pay-today .v2-tq-win { border-color: #f2c9c5; box-shadow: inset 3px 0 0 var(--v2-red); }
+.v2-pay-today .v2-tq-win .wt .v { color: var(--v2-red); }
+.v2-pay-today .v2-pay-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.v2-pay-today .v2-pay-btns a { text-decoration: none; display: inline-flex; align-items: center; border: 1px solid var(--v2-line); border-radius: 9px; padding: 6px 11px; font: 600 12.5px 'Inter', system-ui, sans-serif; color: var(--v2-ink); }
+.v2-pay-card .v2-pay-late { color: var(--v2-red); font-weight: 600; }
+.v2-pay-card .v2-acc-note { margin: 8px 0 0; }
+.v2-a-pay { grid-column: 1 / -1; }
+.v2-a-pay .v2-pay-sum { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 6px; }
+.v2-a-pay .v2-pay-link { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
+.v2-a-pay .v2-pay-link .v2-select { max-width: 200px; }
+@media (max-width: 760px) { .v2-a-pay .v2-a-row { flex-wrap: wrap; } .v2-a-pay .v2-pay-link { width: 100%; } .v2-a-pay .v2-pay-link .v2-select { flex: 1; max-width: none; } }
+</style>
+<script id="ui-v2-pay-js">
+// ─── NEWIE PAYMENTS V1 (Omar 2026-11-27) ───────────────────────────────────
+// Clients pay through Newie. Newie's hooks land in the api (newieHook); this block only READS the summaries
+// (coachPayments) and lets Omar link an unmatched Newie email to a client (coachPaymentLink). Self-contained:
+//   • Clients list: a payment chip in each row's status cell (wraps UIV2.p2.renderList)
+//   • Client page: a chip in the header + a Payment card on Overview and Account (wraps renderClientDetailV2)
+//   • Today: a card per client whose payment is overdue or failed ("Payment missed - check Newie")
+//   • Admin: a Payments section (connection state, counts, unmatched Newie emails with a Link control)
+// Nothing here is ever sent to a client. Before Newie is connected (no events yet) nothing is drawn at all.
+(function () {
+  var UIV2 = window.UIV2;
+  if (!UIV2 || !UIV2.enabled) return;
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  };
+  var DAY = 864e5, CHECK_AFTER_DAYS = 3, SNOOZE_DAYS = 3, SNOOZE_KEY = 'v2_pay_snooze';
+  var PAY = window.LIPay = { data: null, map: {}, loading: false, error: null, at: 0 };
+  var CHIP = { paying: ['Paying', 'green'], check: ['Check', 'amber'], overdue: ['Overdue', 'red'], failed: ['Failed', 'red'],
+               paused: ['Paused', 'amber'], ended: ['Ended', 'grey'], unknown: ['Unknown', 'grey'] };
+  var clientsOf = function () { return (typeof COACH !== 'undefined' && COACH.clients) || []; };
+  var findClient = function (k) { return clientsOf().filter(function (c) { return c.storageKey === k; })[0] || null; };
+  var connected = function () { return !!(PAY.data && (PAY.data.lastEventAt || (PAY.data.payments || []).length)); };
+
+  // what the coach sees: Newie's status, except "Paying" whose next payment date passed 3+ days ago with nothing new -> Check
+  function view(p) {
+    if (!p) return null;
+    var s = CHIP[p.status] ? p.status : 'unknown';
+    if (s === 'paying' && p.next_due_at && Date.parse(p.next_due_at) < Date.now() - CHECK_AFTER_DAYS * DAY) s = 'check';
+    return s;
+  }
+  function fmtDate(iso) {
+    var t = Date.parse(iso); if (!isFinite(t)) return '';
+    var d = new Date(t), o = { day: 'numeric', month: 'short' };
+    if (d.getFullYear() !== new Date().getFullYear()) o.year = 'numeric';
+    return d.toLocaleDateString('en-AU', o);
+  }
+  function fmtMoney(n, cur) {
+    if (n === null || n === undefined || n === '' || !isFinite(+n)) return '';
+    return '$' + (+n).toFixed(2).replace(/\.00$/, '') + (cur && cur !== 'AUD' ? ' ' + esc(cur) : '');
+  }
+  function ago(iso) { if (!iso) return ''; try { return fmtAgo(iso); } catch (e) { return fmtDate(iso); } }
+  function chipHtml(p) {
+    var s = view(p);
+    if (!s) return '<span class="v2-chip grey v2-pay-chip" title="No Newie payment seen for this client">—</span>';
+    var tip = { paying: 'Paying through Newie', check: 'Next payment date has passed with no payment seen. Check Newie.', overdue: 'Payment overdue in Newie',
+                failed: 'Payment failed in Newie', paused: 'Subscription paused in Newie', ended: 'Subscription ended in Newie', unknown: 'Newie event seen, status unclear' }[s];
+    return '<span class="v2-chip ' + CHIP[s][1] + ' v2-pay-chip" title="' + esc(tip) + '">' + CHIP[s][0] + '</span>';
+  }
+
+  function load(force) {
+    if (PAY.loading || !_coachToken()) return;
+    if (!force && PAY.at && Date.now() - PAY.at < 5 * 60 * 1000) return;
+    PAY.loading = true;
+    coachFetch('coachPayments', {}).then(function (j) {
+      PAY.loading = false; PAY.at = Date.now();
+      if (j && j.ok) {
+        PAY.error = null; PAY.data = j; PAY.map = {};
+        (j.payments || []).forEach(function (p) { PAY.map[p.client_key] = p; });
+      } else PAY.error = (j && j.error) || 'failed';
+      paint();
+    }, function () { PAY.loading = false; PAY.at = Date.now(); PAY.error = 'offline'; paint(); });
+  }
+  PAY.load = load;
+  function paint() {
+    try { fillList(); } catch (e) { console.warn('[pay] list', e); }
+    try { fillDetail(); } catch (e) { console.warn('[pay] detail', e); }
+    try { renderToday(); } catch (e) { console.warn('[pay] today', e); }
+    try { renderAdmin(); } catch (e) { console.warn('[pay] admin', e); }
+  }
+
+  // ── Clients list ──
+  function fillList() {
+    var rows = document.querySelectorAll('#v2-cl-rows .v2-cl-row[data-key]');
+    Array.prototype.forEach.call(rows, function (r) {
+      var cell = r.querySelector('.c-status'); if (!cell) return;
+      var old = cell.querySelector('.v2-pay-chip'); if (old) old.remove();
+      if (connected()) cell.insertAdjacentHTML('beforeend', chipHtml(PAY.map[r.dataset.key]));
+    });
+  }
+  var P2 = UIV2.p2;
+  if (P2 && typeof P2.renderList === 'function') {
+    var origList = P2.renderList;
+    P2.renderList = function () { var out = origList.apply(this, arguments); try { fillList(); } catch (e) {} return out; };
+  }
+
+  // ── Client page ──
+  function cardHtml(key) {
+    var p = PAY.map[key], s = view(p);
+    var row = function (l, v) { return '<div class="v2-acc-row"><span>' + l + '</span><span>' + (v ? v : '<span class="v2-muted">—</span>') + '</span></div>'; };
+    var body;
+    if (!p) {
+      body = '<p class="v2-acc-note">No Newie payment seen for this client yet. If they pay with a different email, link it in Admin → Payments.</p>';
+    } else {
+      var due = p.next_due_at ? fmtDate(p.next_due_at) : '';
+      var late = p.next_due_at && Date.parse(p.next_due_at) < Date.now() && s !== 'ended' && s !== 'paused';
+      body = row('Status', chipHtml(p)) +
+        row('Last paid', p.last_paid_at ? esc(fmtDate(p.last_paid_at)) + (p.last_amount != null ? ' · ' + fmtMoney(p.last_amount, p.currency) : '') : '') +
+        row('Next payment', due ? (late ? '<span class="v2-pay-late">' + esc(due) + ' (passed)</span>' : esc(due)) : '') +
+        row('Ends', p.ends_at ? esc(fmtDate(p.ends_at)) : '') +
+        row('Plan', esc(p.product || '')) +
+        row('Newie email', esc(p.email || '')) +
+        '<p class="v2-acc-note">From Newie · updated ' + esc(ago(p.updated_at)) + '</p>';
+    }
+    return '<div class="cd3-card v2-pay-card" data-pay-card="' + esc(key) + '"><div class="cd3-card-h">Payment</div>' + body + '</div>';
+  }
+  function fillDetail() {
+    var cd = document.querySelector('#v2-cl-detail .v2-cd[data-key]'); if (!cd) return;
+    var key = cd.dataset.key, tab = cd.dataset.tab;
+    var chips = cd.querySelector('.v2-cd-name .cd3-chips');
+    if (chips) { var oc = chips.querySelector('.v2-pay-chip'); if (oc) oc.remove(); if (connected()) chips.insertAdjacentHTML('beforeend', chipHtml(PAY.map[key])); }
+    var old = cd.querySelector('.v2-pay-card'); if (old) old.remove();
+    if (!connected() || (tab !== 'overview' && tab !== 'account')) return;
+    var host = cd.querySelector('.v2-cd-body .cd3-col-left') || cd.querySelector('.v2-cd-body .cd3-panel-body');
+    if (!host) return;
+    var s = view(PAY.map[key]);
+    host.insertAdjacentHTML(s === 'overdue' || s === 'failed' || s === 'check' ? 'afterbegin' : 'beforeend', cardHtml(key));
+  }
+  if (typeof window.renderClientDetailV2 === 'function') {
+    var origDetail = window.renderClientDetailV2;
+    window.renderClientDetailV2 = function (storageKey) {
+      var html = origDetail.apply(this, arguments);
+      setTimeout(function () { try { fillDetail(); } catch (e) {} }, 0);
+      return html;
+    };
+  }
+
+  // ── Today: a card per client whose payment is overdue or failed ──
+  function snoozes() { try { return JSON.parse(localStorage.getItem(SNOOZE_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function missed() {
+    var sn = snoozes(), out = [];
+    clientsOf().forEach(function (c) {
+      if (c.programStatus === 'archived') return;
+      var p = PAY.map[c.storageKey], s = view(p);
+      if (s !== 'overdue' && s !== 'failed') return;
+      var z = sn[c.storageKey];
+      if (z && z.ev === p.raw_last_event_id && z.until > Date.now()) return;   // hidden, and nothing new from Newie since
+      out.push({ c: c, p: p, s: s });
+    });
+    return out;
+  }
+  function renderToday() {
+    var page = $('v2-page-today'); if (!page) return;
+    var sec = $('v2-pay-today');
+    if (!sec) {
+      sec = document.createElement('section');
+      sec.className = 'v2-tq-sec v2-pay-today'; sec.id = 'v2-pay-today'; sec.hidden = true;
+      sec.setAttribute('aria-labelledby', 'v2-pay-today-h');
+      var anchor = $('v2-tq-cards');
+      if (anchor && anchor.parentNode === page) page.insertBefore(sec, anchor); else page.appendChild(sec);
+    }
+    var list = connected() ? missed() : [];
+    sec.hidden = !list.length;
+    if (!list.length) { sec.innerHTML = ''; return; }
+    sec.innerHTML = '<div class="v2-tq-qhead"><h2 id="v2-pay-today-h">Payments missed</h2><span>from Newie</span></div><div class="v2-tq-wins">' +
+      list.map(function (m) {
+        var p = m.p, k = esc(m.c.storageKey);
+        var what = m.s === 'failed' ? 'Payment failed' : 'Payment overdue';
+        var when = p.next_due_at ? ' · due ' + fmtDate(p.next_due_at) : '';
+        var last = p.last_paid_at ? 'Last paid ' + fmtDate(p.last_paid_at) + (p.last_amount != null ? ' (' + fmtMoney(p.last_amount, p.currency) + ')' : '') : 'No payment seen yet';
+        return '<div class="v2-tq-win" data-pay-miss="' + k + '"><div class="wt"><b>' + esc(m.c.displayName || m.c.storageKey) + '</b>Payment missed - check Newie<br><span class="v">' +
+          esc(what + when) + '</span><br>' + esc(last) + '</div>' +
+          '<div class="v2-pay-btns"><a href="#/clients/' + encodeURIComponent(m.c.storageKey) + '">Open client</a>' +
+          '<button type="button" data-pay-snooze="' + k + '" title="Hide for ' + SNOOZE_DAYS + ' days (comes back sooner if Newie sends anything new)">Hide ' + SNOOZE_DAYS + ' days</button></div></div>';
+      }).join('') + '</div>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-pay-snooze]'); if (!b) return;
+    var k = b.getAttribute('data-pay-snooze'), p = PAY.map[k], sn = snoozes();
+    sn[k] = { until: Date.now() + SNOOZE_DAYS * DAY, ev: p ? p.raw_last_event_id : null };
+    try { localStorage.setItem(SNOOZE_KEY, JSON.stringify(sn)); } catch (x) {}
+    renderToday();
+  });
+
+  // ── Admin: Payments ──
+  function renderAdmin() {
+    var grid = document.querySelector('#v2-admin4 .v2-a-grid'); if (!grid) return;
+    var sec = $('v2-pay-admin');
+    if (!sec) {
+      sec = document.createElement('section'); sec.className = 'v2-a-sec v2-a-pay'; sec.id = 'v2-pay-admin';
+      grid.appendChild(sec);
+    }
+    var d = PAY.data, head = '<h2>Payments (Newie)</h2>';
+    if (!d) {
+      sec.innerHTML = head + '<div class="v2-a-rows"><div class="v2-a-row"><div><b>' + (PAY.error ? 'Not available' : 'Loading…') + '</b><span>' +
+        (PAY.error === 'unknown_type' ? 'The payments part of the server is not switched on yet.' : PAY.error ? 'Could not load payments (' + esc(PAY.error) + ').' : '') + '</span></div>' +
+        (PAY.error ? '<button class="v2-btn sm" type="button" data-pay-reload="1">Try again</button>' : '') + '</div></div>';
+      return;
+    }
+    var counts = {};
+    clientsOf().forEach(function (c) { var s = view(PAY.map[c.storageKey]); if (s) counts[s] = (counts[s] || 0) + 1; });
+    var state = !d.hookReady ? 'Not set up: the Newie secret key is missing on the server.'
+      : d.lastEventAt ? 'Connected · last Newie event ' + ago(d.lastEventAt) : 'Ready · waiting for the first Newie event.';
+    var opts = clientsOf().filter(function (c) { return c.programStatus !== 'archived'; }).slice()
+      .sort(function (a, b) { return String(a.displayName || a.storageKey).localeCompare(String(b.displayName || b.storageKey)); })
+      .map(function (c) { return '<option value="' + esc(c.storageKey) + '">' + esc(c.displayName || c.storageKey) + '</option>'; }).join('');
+    var un = d.unmatched || [];
+    var rows = un.map(function (u, i) {
+      var label = u.email ? esc(u.email) : 'No email in these events';
+      var sub = (u.name ? esc(u.name) + ' · ' : '') + u.events + ' event' + (u.events === 1 ? '' : 's') + ' · last ' + esc(u.lastEvent || 'event') + ' ' + esc(ago(u.lastAt)) +
+        (u.amount != null ? ' · ' + fmtMoney(u.amount) : '');
+      var act = u.email
+        ? '<div class="v2-pay-link"><select class="v2-select" id="v2-pay-sel-' + i + '" aria-label="Client for ' + esc(u.email) + '"><option value="">Choose client…</option>' + opts + '</select>' +
+          '<button class="v2-btn sm" type="button" data-pay-link="' + i + '">Link</button></div>'
+        : '<span class="v2-muted">Look these up in Newie</span>';
+      return '<div class="v2-a-row"><div><b>' + label + '</b><span>' + sub + '</span></div>' + act + '</div>';
+    }).join('');
+    sec.innerHTML = head +
+      '<div class="v2-a-rows"><div class="v2-a-row"><div><b>Status</b><span>' + esc(state) + '</span></div><button class="v2-btn sm" type="button" data-pay-reload="1">Refresh</button></div></div>' +
+      (connected() ? '<div class="v2-pay-sum">' + ['paying', 'check', 'overdue', 'failed', 'paused', 'ended', 'unknown'].filter(function (s) { return counts[s]; })
+        .map(function (s) { return '<span class="v2-chip ' + CHIP[s][1] + '">' + CHIP[s][0] + ' ' + counts[s] + '</span>'; }).join('') + '</div>' : '') +
+      '<p class="v2-a-note">' + (un.length ? 'Newie payments we could not match to a client by email. Link each one once; later payments from that email go to that client.'
+        : 'Every Newie payment so far is matched to a client.') + '</p>' +
+      (un.length ? '<div class="v2-a-rows" id="v2-pay-unmatched">' + rows + '</div>' : '') +
+      '<p class="v2-a-note" id="v2-pay-msg" role="status"></p>';
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-pay-reload],[data-pay-link]'); if (!t) return;
+    if (t.hasAttribute('data-pay-reload')) { load(true); return; }
+    var u = ((PAY.data && PAY.data.unmatched) || [])[+t.getAttribute('data-pay-link')], sel = $('v2-pay-sel-' + t.getAttribute('data-pay-link'));
+    var msg = $('v2-pay-msg');
+    if (!u || !u.email || !sel) return;
+    if (!sel.value) { if (msg) msg.textContent = 'Choose a client first.'; return; }
+    var c = findClient(sel.value);
+    t.disabled = true; if (msg) msg.textContent = 'Linking…';
+    coachFetch('coachPaymentLink', { email: u.email, client: sel.value }).then(function (j) {
+      if (j && j.ok) { load(true); setTimeout(function () { var m = $('v2-pay-msg'); if (m) m.textContent = u.email + ' linked to ' + ((c && c.displayName) || sel.value) + '.'; }, 400); }
+      else { t.disabled = false; if (msg) msg.textContent = 'Could not link (' + ((j && j.error) || 'failed') + ').'; }
+    }, function () { t.disabled = false; if (msg) msg.textContent = 'Could not link (offline).'; });
+  });
+
+  // ── when to load / repaint ──
+  function onRoute() {
+    var h = location.hash || '';
+    if (h.indexOf('#/admin') === 0) { renderAdmin(); load(true); }
+    else if (h.indexOf('#/today') === 0 || h.indexOf('#/clients') === 0 || !h) { load(false); paint(); }
+  }
+  window.addEventListener('hashchange', function () { setTimeout(onRoute, 0); });
+  setTimeout(onRoute, 0);
+  setInterval(function () { if (!document.hidden) load(false); }, 60 * 1000);
+})();
+// ─── NEWIE PAYMENTS V1 END ─────────────────────────────────────────────────
+</script>
 </body>
 </html>

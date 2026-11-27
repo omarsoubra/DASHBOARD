@@ -36,7 +36,7 @@ if ((process.env.LI_REAL_PHOTOS || '').split(',').filter(Boolean).length === 2) 
 // Reads the page may make while merely viewing. Anything else is treated as a write.
 const READ_TYPES = ['dashboard', 'rosterGet', 'checkinDraftsGet', 'healthGet', 'coachSettingsGet', 'accountList', 'intakeList', 'coachWorkoutCompletions',
   'clientProgram', 'progressionHistory', 'progressionCompute', 'weightLog', 'photosGet', 'foodLogGet', 'testimonialsGet', 'overrideGet', 'coachPushStatus', 'registryGetPrivate',
-  'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet'];
+  'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'coachPayments'];
 
 // Static third-party assets coach_dashboard.html links in <head>; served from local stubs, never fetched.
 const CHART_STUB = `(function(){function C(ctx,cfg){this.ctx=ctx;this.config=cfg||{};this.data=(cfg&&cfg.data)||{};this.options=(cfg&&cfg.options)||{};C.__instances.push(this);}
@@ -106,6 +106,13 @@ const INIT = String.raw`
       case 'rosterPut': { FX.roster = b.roster; FX.rosterTs = Number(b.ts) || Date.now(); try { localStorage.setItem('__fx_cloud', JSON.stringify({ ts: FX.rosterTs, roster: FX.roster })); } catch (e) {} return { ok: true }; }
       case 'checkinDraftsGet': return { ok: true, drafts: drafts };
       case 'testimonialsGet': return { ok: true, testimonials: FX.testimonials };
+      case 'coachPayments': return FX.payments;
+      case 'coachPaymentLink': {
+        FX.payments.unmatched = FX.payments.unmatched.filter(function (u) { return u.email !== b.email; });
+        FX.payments.payments.push({ client_key: b.client, status: 'paying', last_paid_at: new Date().toISOString(), last_amount: 150, currency: 'AUD', next_due_at: null, ends_at: null, subscription_id: null, product: null, email: b.email, updated_at: new Date().toISOString() });
+        window.__payLinked = { email: b.email, client: b.client };
+        return { ok: true, email: b.email, client: b.client, events: 2 };
+      }
       case 'testimonialLinkCreate': return { ok: true, token: 'FakeTokenForTheHarnessOnly0123456789abcdefg', firstName: 'Kwame', expiresAt: new Date(Date.now() + 30 * 864e5).toISOString() };
       case 'healthGet': return { ok: true, rows: FX.health.rows, status: FX.health.status, targets: FX.health.targets || {} };
       case 'accountList': return { ok: true, clients: FX.accounts };
@@ -267,6 +274,7 @@ const knownBug = (name, holds, detail) => {
   const exists = (sel) => ev(`!!document.querySelector(${J(sel)})`);
   const visible = (sel) => ev(`(function(){ var e = document.querySelector(${J(sel)}); if (!e) return false; var r = e.getBoundingClientRect(); var s = getComputedStyle(e); return !e.closest('[hidden]') && s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0; })()`);
   const click = (sel) => ev(`(function(){ var e = document.querySelector(${J(sel)}); if (!e) return false; e.click(); return true; })()`);
+  const sel_ = async (id, v) => { await ev(`(function(){ var s = document.getElementById(${J(id)}); s.value = ${J(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`); await idle(150); };
   const go = async (hash, ms) => { await ev(`location.hash = ${J(hash)}; 1`); await idle(ms || 450); };
   const typeInto = (sel, value) => ev(`(function(){ var e = document.querySelector(${J(sel)}); if (!e) return false; e.focus(); e.value = ${J(value)};
     e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
@@ -1011,6 +1019,54 @@ const knownBug = (name, holds, detail) => {
         t('data health section mounted', await exists('#v2-a-dq-slot #cc-dq-details'));
         await ev(`toggleNotifications && 1`);
       }, { shot: 'admin' });
+      // ── NEWIE PAYMENTS: chips, client card, Today cards, Admin link ──
+      await step('Payments: Today cards for missed payments', async () => {
+        await go('#/today', 600);
+        t('"Payments missed" section shows', await visible('#v2-pay-today'));
+        const keys = await ev(`[].map.call(document.querySelectorAll('#v2-pay-today [data-pay-miss]'), function (c) { return c.dataset.payMiss; }).sort()`);
+        t('one card each for the overdue + failed clients (Isla, Priya); not archived Grace, not Paying/Check/Paused/Ended', J(keys) === J(['isla_b', 'priya_n']), keys);
+        const tx = await txt('#v2-pay-today');
+        t('card says "Payment missed - check Newie" with what happened', /Payment missed - check Newie/.test(tx) && /Payment overdue/.test(tx) && /Payment failed/.test(tx) && /Last paid/.test(tx), tx);
+        await click('#v2-pay-today [data-pay-snooze="priya_n"]'); await idle(150);
+        t('Hide 3 days removes that card only', J(await ev(`[].map.call(document.querySelectorAll('#v2-pay-today [data-pay-miss]'), function (c) { return c.dataset.payMiss; })`)) === J(['isla_b']));
+        await ev(`localStorage.removeItem('v2_pay_snooze'); 1`);
+      }, { shot: 'payments_today' });
+      await step('Payments: chip on every client row', async () => {
+        await go('#/clients', 600);
+        const got = {};
+        for (const k of ['marcus_vell', 'priya_n', 'isla_b', 'nadia_k', 'jonah_r', 'ben_t']) got[k] = await ev(`(function(){ var c = document.querySelector('#v2-cl-rows .v2-cl-row[data-key="${k}"] .c-status .v2-pay-chip'); return c ? c.textContent : null; })()`);
+        t('Paying / Overdue / Failed / Check (next payment passed) / Ended / — (nothing from Newie)',
+          J(got) === J({ marcus_vell: 'Paying', priya_n: 'Overdue', isla_b: 'Failed', nadia_k: 'Check', jonah_r: 'Ended', ben_t: '—' }), got);
+        t('one chip per row', (await count('#v2-cl-rows .v2-pay-chip')) === (await count('#v2-cl-rows .v2-cl-row[data-key]')));
+        await sel_('v2-cl-sort', 'name'); await sel_('v2-cl-sort', 'attention');
+        t('chips survive a re-render of the list', (await count('#v2-cl-rows .v2-pay-chip')) === (await count('#v2-cl-rows .v2-cl-row[data-key]')));
+      }, { shot: 'payments_clients' });
+      await step('Payments: client page card', async () => {
+        await go('#/clients/priya_n', 700);
+        t('header chip says Overdue', /Overdue/.test(await txt('#v2-cl-detail .v2-cd-name .cd3-chips .v2-pay-chip') || ''));
+        const card = await txt('#v2-cl-detail .v2-pay-card');
+        t('Payment card first on Overview (overdue): last paid + amount, next payment passed, plan, email', !!card && /Last paid/.test(card) && /\$150/.test(card) && /passed/.test(card) && /1:1 Coaching/.test(card) && /priya@example.com/.test(card) &&
+          await ev(`document.querySelector('#v2-cl-detail .cd3-col-left').firstElementChild.classList.contains('v2-pay-card')`), card);
+        await go('#/clients/jonah_r/account', 700);
+        const c2 = await txt('#v2-cl-detail .v2-pay-card');
+        t('Account tab: ended plan shows the end date and $600', !!c2 && /Ends/.test(c2) && /\$600/.test(c2) && /Ended/.test(c2), c2);
+        await go('#/clients/jonah_r/progress', 700);
+        t('no Payment card on other tabs', !(await exists('#v2-cl-detail .v2-pay-card')));
+        await go('#/clients/ben_t', 700);
+        t('client with nothing from Newie: card says so', /No Newie payment seen/.test(await txt('#v2-cl-detail .v2-pay-card') || ''));
+      }, { shot: 'payments_client' });
+      await step('Payments: Admin lists unmatched Newie emails and links one (write allowed: coachPaymentLink)', async () => {
+        await go('#/admin', 700);
+        const tx = await txt('#v2-pay-admin');
+        t('Admin Payments: connected, counts, unmatched email with name, the no-email group', /Connected/.test(tx) && /Overdue 1/.test(tx) && /sam\.new@example\.com/.test(tx) && /Sam New/.test(tx) && /No email in these events/.test(tx), tx);
+        await click('#v2-pay-admin [data-pay-link="0"]'); await idle(150);
+        t('Link with no client chosen asks for one, nothing sent', /Choose a client first/.test(await txt('#v2-pay-msg')) && !(await ev('window.__payLinked || null')));
+        await ev(`(function(){ var s = document.getElementById('v2-pay-sel-0'); s.value = 'ben_t'; return 1; })()`);
+        await click('#v2-pay-admin [data-pay-link="0"]'); await idle(900);
+        t('Link sends email + client', J(await ev('window.__payLinked')) === J({ email: 'sam.new@example.com', client: 'ben_t' }));
+        const t2 = await txt('#v2-pay-admin');
+        t('after linking: the email is gone from the list and the message confirms', !/sam\.new@example\.com.*Sam New/.test(t2) && /linked to Ben Thornton/.test(t2), t2);
+      }, { shot: 'payments_admin', writes: ['coachPaymentLink'] });
       await step('Sidebar navigation', async () => {
         for (const r of ['today', 'activity', 'renewals', 'clients', 'check-ins', 'onboarding', 'admin']) {
           await click(`.v2-nav[data-route="${r}"]`); await idle(300);

@@ -237,6 +237,11 @@ function capabilityDenied(reason: string | undefined) {
 //                   testimonials row. Returns only what that person typed and
 //                   their first name; writes only their own answers + consent.
 //
+//   newieHook       Newie payments (2026-11-27). Not client-callable: Newie's own
+//                   REST hook posts here, authorised only by the secret key in the
+//                   hook URL (NEWIE_HOOK_KEY). Writes newie_events / client_payments;
+//                   returns nothing but { received, matched }.
+//
 //   healthSelfDisconnect  Apple Health (2026-10-14). Stops sharing and DELETES
 //                   the caller's own health data. A lapsed or revoked client
 //                   must still be able to withdraw consent and erase sensitive
@@ -598,6 +603,8 @@ Deno.serve(async (req) => {
   }
 
   if (req.method !== 'POST') return err('method_not_allowed');
+  // Newie payments REST hook (2026-11-27): third-party POST, authorised by the secret key in its URL (see NEWIE PAYMENTS V1).
+  { const hu = new URL(req.url); if (hu.searchParams.get('type') === 'newieHook') { try { return await newieHook(req, hu); } catch (e) { logEfError('newieHook', null, 'internal_error', String(e)); return err('internal_error'); } } }
 
   let body: any;
   try { body = await req.json(); } catch { return err('bad_json'); }
@@ -680,6 +687,8 @@ Deno.serve(async (req) => {
       case 'testimonialFormGet':   return testimonialFormGet(body);
       case 'testimonialSubmit':    return testimonialSubmit(body);
       case 'testimonialsGet':      return testimonialsGet(body);
+      case 'coachPayments':        return coachPayments(body);
+      case 'coachPaymentLink':     return coachPaymentLink(body);
       default: return err('unknown_type');
     }
   } catch (e) {
@@ -4315,3 +4324,356 @@ async function testimonialsGet(body: any) {
   if (error) return err('read_failed');
   return ok({ testimonials: data ?? [] });
 }
+
+// ══════════════════════════════════════════════════════════════════════════
+// NEWIE PAYMENTS V1 (Omar 2026-11-27) — who has paid, who is overdue, when the
+// next payment / end date is. Clients pay through Newie (Australian coaching
+// payments app). Newie calls us through REST hooks (scripts/newie_hooks.py
+// registers them); we keep every event raw, then pull out what we can.
+//
+//   newieHook          POST ?type=newieHook&k=<NEWIE_HOOK_KEY>[&e=<event>]
+//                      Public URL, authorised ONLY by the secret key in the URL
+//                      (constant-time compare; refused if the secret is unset
+//                      or shorter than 16 chars). Body: whatever Newie sends
+//                      (JSON, or form-encoded). Stored raw in newie_events, then
+//                      best-effort: customer email, amount, status, dates,
+//                      subscription id, product. Matched to a client by email
+//                      (coach's email map, roster email, account email, linked
+//                      intake email; an email that points at two clients in one
+//                      source is never guessed). Matched -> client_payments.
+//   coachPayments      coach token: every client's payment summary + the
+//                      unmatched events grouped by email.
+//   coachPaymentLink   coach token: email -> client (newie_email_map), moves that
+//                      email's events to the client and rebuilds the summaries.
+//
+// The payload shape is NOT documented by Newie, so extraction is defensive and
+// the event name from the hook URL (&e=) wins over anything in the body.
+// Nothing here is ever sent to a client; no client token can call these.
+// ══════════════════════════════════════════════════════════════════════════
+const NEWIE_EMAIL_RE = /^[^\s@<>"',;:()\[\]\\]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$/;
+const NEWIE_KEY_RE = /^[a-z0-9_]{1,64}$/;
+const NEWIE_MAX_BYTES = 256 * 1024;
+const NEWIE_LEAF_CAP = 3000;
+
+function newieSafeEq(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+function newieParseBody(text: string): any {
+  const s = String(text ?? '').trim();
+  if (!s) return {};
+  try {
+    const v = JSON.parse(s);
+    if (v && typeof v === 'object') return Array.isArray(v) ? { items: v } : v;
+    return { value: v };
+  } catch { /* not JSON */ }
+  if (/^[^=&\s]+=/.test(s)) {
+    const o: Record<string, unknown> = {};
+    for (const [k, v] of new URLSearchParams(s)) {
+      let val: unknown = v;
+      if (/^[\[{]/.test(v)) { try { val = JSON.parse(v); } catch { /* keep text */ } }
+      o[k] = val;
+    }
+    return o;
+  }
+  return { _text: s.slice(0, 2000) };
+}
+
+// Breadth-first (shallow fields first). Firestore timestamps count as one value.
+type NewieLeaf = { path: string[]; key: string; norm: string; parent: string; value: any };
+function newieLeaves(root: any): NewieLeaf[] {
+  const out: NewieLeaf[] = [];
+  const q: Array<{ node: any; path: string[] }> = [{ node: root, path: [] }];
+  while (q.length && out.length < NEWIE_LEAF_CAP) {
+    const { node, path } = q.shift()!;
+    if (path.length > 10) continue;
+    const entries: Array<[string, any]> = Array.isArray(node) ? node.map((v, i) => [String(i), v]) : Object.entries(node ?? {});
+    for (const [k, v] of entries) {
+      const isIdx = Array.isArray(node);
+      const p = isIdx ? path : [...path, k];
+      const key = isIdx ? (path[path.length - 1] ?? '') : k;
+      const parent = (isIdx ? path[path.length - 2] : path[path.length - 1]) ?? '';
+      const ts = v && typeof v === 'object' && !Array.isArray(v)
+        ? (typeof v._seconds === 'number' ? v._seconds : (typeof v.seconds === 'number' && 'nanoseconds' in v ? v.seconds : null)) : null;
+      if (ts !== null) { out.push({ path: p, key, norm: newieNorm(key), parent: newieNorm(parent), value: ts }); continue; }
+      if (v && typeof v === 'object') { q.push({ node: v, path: p }); continue; }
+      out.push({ path: p, key, norm: newieNorm(key), parent: newieNorm(parent), value: v });
+    }
+  }
+  return out;
+}
+function newieNorm(k: string): string { return String(k ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+function newieDate(v: any): string | null {
+  let ms: number | null = null;
+  if (typeof v === 'number' && isFinite(v)) ms = v > 1e12 && v < 1e14 ? v : v > 1e9 && v < 1e11 ? v * 1000 : null;
+  else if (typeof v === 'string' && v.trim()) {
+    const s = v.trim();
+    if (/^\d{10}(\.\d+)?$/.test(s)) ms = Number(s) * 1000;
+    else if (/^\d{13}$/.test(s)) ms = Number(s);
+    else if (/\d{4}-\d{2}-\d{2}|\d{1,2}\s+[A-Za-z]{3}|[A-Za-z]{3}\s+\d{1,2}/.test(s)) { const p = Date.parse(s); ms = isNaN(p) ? null : p; }
+  }
+  if (ms === null || isNaN(ms)) return null;
+  const y = new Date(ms).getUTCFullYear();
+  return y >= 2000 && y <= 2100 ? new Date(ms).toISOString() : null;
+}
+function newieMoney(v: any): number | null {
+  if (typeof v === 'number' && isFinite(v)) return v;
+  if (typeof v === 'string') { const m = v.replace(/[,\s]/g, '').match(/^[A-Za-z$]{0,4}(-?\d+(\.\d+)?)$/); return m ? Number(m[1]) : null; }
+  return null;
+}
+
+// Event name -> status. Order matters ('unpaid' before 'paid', 'unpause' before 'pause').
+function newieStatusFromEvent(name: string | null): { status: string | null; paid: boolean } {
+  const n = String(name ?? '').toLowerCase().replace(/[^a-z]+/g, '_');
+  if (!n) return { status: null, paid: false };
+  if (/uncollect|fail|declin/.test(n)) return { status: 'failed', paid: false };
+  if (/overdue|past_due|unpaid/.test(n)) return { status: 'overdue', paid: false };
+  if (/void|skip|refund/.test(n)) return { status: null, paid: false };
+  if (/resum|unpause/.test(n)) return { status: 'paying', paid: false };
+  if (/pause/.test(n)) return { status: 'paused', paid: false };
+  if (/(^|_)end|cancel|delet|expir/.test(n)) return { status: 'ended', paid: false };
+  if (/paid|succeed|renew|purchase/.test(n)) return { status: 'paying', paid: true };
+  if (/start|creat|activ/.test(n) && /subscri/.test(n)) return { status: 'paying', paid: false };
+  return { status: null, paid: false };
+}
+function newieStatusFromValue(v: string): { status: string | null; paid: boolean } {
+  const s = String(v ?? '').toLowerCase().replace(/[^a-z]+/g, '_').replace(/^_|_$/g, '');
+  if (['paid', 'succeeded', 'success', 'successful', 'complete', 'completed'].includes(s)) return { status: 'paying', paid: true };
+  if (['active', 'trialing', 'current', 'ongoing', 'resumed'].includes(s)) return { status: 'paying', paid: false };
+  if (['past_due', 'overdue', 'unpaid', 'late'].includes(s)) return { status: 'overdue', paid: false };
+  if (['failed', 'uncollectible', 'declined', 'requires_payment_method', 'payment_failed'].includes(s)) return { status: 'failed', paid: false };
+  if (['paused'].includes(s)) return { status: 'paused', paid: false };
+  if (['canceled', 'cancelled', 'ended', 'expired', 'inactive', 'incomplete_expired', 'deleted', 'finished'].includes(s)) return { status: 'ended', paid: false };
+  return { status: null, paid: false };
+}
+
+const NEWIE_PERSON = /customer|client|buyer|payer|subscriber|member|user|contact|purchaser|billing|recipient|athlete/;
+const NEWIE_NOT_PERSON = /provider|coach|business|merchant|owner|seller|creator|trainer|vendor|account(owner|manager)|payout/;
+
+function newieExtract(raw: any, hookEvent: string | null) {
+  const L = newieLeaves(raw);
+  const str = (l: NewieLeaf) => typeof l.value === 'string' ? l.value.trim() : '';
+  const shallowEvent = L.find((l) => l.path.length <= 2 && /^(event|eventtype|eventname|trigger|topic|action|type)$/.test(l.norm) && str(l) && str(l).length <= 80 && !/@/.test(str(l)));
+  const event = (hookEvent && hookEvent.trim()) || (shallowEvent ? str(shallowEvent) : null);
+
+  // emails, best first: a field named *email* under a customer-like object, never the provider's own
+  const ignore = new Set(String(Deno.env.get('NEWIE_IGNORE_EMAILS') ?? '').toLowerCase().split(/[,\s]+/).filter(Boolean));
+  const cands: Array<{ email: string; score: number; i: number }> = [];
+  L.forEach((l, i) => {
+    const e = str(l).toLowerCase().replace(/^mailto:/, '');
+    if (!e || !NEWIE_EMAIL_RE.test(e) || ignore.has(e)) return;
+    const p = l.path.map(newieNorm).join('.');
+    let score = 0;
+    if (/email/.test(l.norm)) score += 3;
+    if (NEWIE_PERSON.test(p)) score += 2;
+    if (NEWIE_NOT_PERSON.test(p)) score -= 5;
+    cands.push({ email: e, score, i });
+  });
+  cands.sort((a, b) => b.score - a.score || a.i - b.i);
+  const emails: string[] = [];
+  for (const c of cands) if (c.score > -3 && !emails.includes(c.email)) emails.push(c.email);
+
+  // status: the event name wins; else the shallowest status-like field
+  const ev = newieStatusFromEvent(event);
+  let fv = { status: null as string | null, paid: false };
+  for (const l of L) {
+    if (!/^(status|state|paymentstatus|subscriptionstatus|invoicestatus)$/.test(l.norm) || !str(l)) continue;
+    const r = newieStatusFromValue(str(l)); if (r.status) { fv = r; break; }
+  }
+  const status = ev.status ?? fv.status;
+  const voidish = /void|skip|refund/.test(String(event ?? '').toLowerCase());
+  const paid = !voidish && (ev.paid || (!ev.status && fv.paid) || (ev.status === 'paying' && fv.paid));
+
+  // amount (dollars). Cents when the field says so, or a Stripe-shaped integer.
+  const stripe = !!(raw && raw.data && raw.data.object && typeof raw.data.object === 'object');
+  const AMT = ['amountpaid', 'amountcents', 'amountpaidcents', 'amount', 'total', 'totalcents', 'amounttotal', 'amountdue', 'price', 'pricecents', 'cost', 'fee'];
+  let amount: number | null = null;
+  for (const want of AMT) {
+    const l = L.find((x) => (x.norm === want || (x.norm === 'value' && x.parent === want)) && newieMoney(x.value) !== null);
+    if (!l) continue;
+    let v = newieMoney(l.value)!;
+    if (/cents/.test(l.norm) || (stripe && Number.isInteger(v))) v = v / 100;
+    amount = Math.abs(v) < 1e8 ? Math.round(v * 100) / 100 : null; break;
+  }
+  const curL = L.find((l) => l.norm === 'currency' && /^[A-Za-z]{3}$/.test(str(l)));
+  const currency = curL ? str(curL).toUpperCase() : null;
+
+  const firstDate = (re: RegExp, not?: RegExp) => {
+    for (const l of L) { if (re.test(l.norm) && !(not && not.test(l.norm))) { const d = newieDate(l.value); if (d) return d; } }
+    return null;
+  };
+  const nextDueAt = firstDate(/^next|^due(date|at|on)?$|duedate$|currentperiodend$|^periodend$|renew(s|al)?(at|date|on)$/, /nextpage|nexturl/);
+  const endsAt = firstDate(/^ends?(at|on|date)?$|^enddate$|^endedat$|^cancel(l)?(ed)?at$|^cancelon$|^expires?(at|on)?$|^expir(y|ation)date$|^finish(es|ed)?(at|date|on)$|^subscriptionend(date|at)?$/);
+  const paidAt = firstDate(/^paid(at|on|date)?$|^datepaid$|^paymentdate$|^charged(at|on)$|^paidtimestamp$/);
+
+  const subL = L.find((l) => /^subscription(id|uid)$/.test(l.norm) && (typeof l.value === 'string' || typeof l.value === 'number'))
+    ?? L.find((l) => l.norm === 'subscription' && typeof l.value === 'string')
+    ?? L.find((l) => /^(id|uid)$/.test(l.norm) && l.parent === 'subscription')
+    ?? (stripe && raw.data.object.object === 'subscription' ? L.find((l) => l.norm === 'id' && l.parent === 'object') : undefined)
+    ?? (stripe ? L.find((l) => l.norm === 'subscription' && typeof l.value === 'string') : undefined);
+  const subscriptionId = subL ? String(subL.value).slice(0, 120) : null;
+
+  const prodL = L.find((l) => /^(productname|planname|packagename|offeringname|servicename|programname)$/.test(l.norm) && str(l))
+    ?? L.find((l) => /^(name|nickname|title)$/.test(l.norm) && /^(product|plan|package|offering|price|service|program)$/.test(l.parent) && str(l))
+    ?? L.find((l) => /^(product|plan|package)$/.test(l.norm) && str(l) && !/^(prod|price|plan)_[A-Za-z0-9]+$/.test(str(l)));
+  const product = prodL ? str(prodL).slice(0, 120) : null;
+
+  const nameL = L.find((l) => /^(customername|clientname|fullname|payername|buyername|subscribername)$/.test(l.norm) && str(l))
+    ?? L.find((l) => /^(name|displayname|fullname)$/.test(l.norm) && NEWIE_PERSON.test(l.parent) && str(l));
+  const firstL = !nameL ? L.find((l) => l.norm === 'firstname' && str(l)) : undefined;
+  const lastL = firstL ? L.find((l) => l.norm === 'lastname' && l.parent === firstL.parent && str(l)) : undefined;
+  const name = nameL ? str(nameL).slice(0, 80) : firstL ? (str(firstL) + (lastL ? ' ' + str(lastL) : '')).slice(0, 80) : null;
+
+  return { event: event ? String(event).slice(0, 80) : null, emails: emails.slice(0, 5), email: emails[0] ?? null, status, paid,
+    amount, currency, nextDueAt, endsAt, paidAt, subscriptionId, product, name };
+}
+
+// Email -> client. Coach map first, then roster, account, linked intake. Ambiguous = no match.
+async function newieMatch(emails: string[]): Promise<{ clientKey: string; by: string; email: string } | null> {
+  if (!emails.length) return null;
+  const [mapR, cliR, profR, intR, snapR] = await Promise.all([
+    admin.from('newie_email_map').select('email, client_key').in('email', emails),
+    admin.from('clients').select('id, storage_key, profile_id'),
+    admin.from('profiles').select('id, email'),
+    admin.from('intakes').select('email, linked_client_id'),
+    admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1),
+  ]);
+  const clients: any[] = cliR.data ?? [];
+  const keyById = new Map(clients.map((c) => [c.id, c.storage_key]));
+  const keyByProfile = new Map(clients.filter((c) => c.profile_id).map((c) => [c.profile_id, c.storage_key]));
+  const lc = (s: any) => String(s ?? '').trim().toLowerCase();
+  const roster: any[] = Array.isArray(snapR.data?.[0]?.roster_json) ? snapR.data[0].roster_json : [];
+  const sources: Array<[string, (e: string) => string[]]> = [
+    ['map', (e) => (mapR.data ?? []).filter((m: any) => lc(m.email) === e).map((m: any) => m.client_key)],
+    ['roster', (e) => roster.filter((r) => r && lc(r.email) === e).map((r) => lc(r.storageKey))],
+    ['account', (e) => (profR.data ?? []).filter((p: any) => lc(p.email) === e).map((p: any) => keyByProfile.get(p.id)).filter(Boolean) as string[]],
+    ['intake', (e) => (intR.data ?? []).filter((i: any) => lc(i.email) === e && i.linked_client_id).map((i: any) => keyById.get(i.linked_client_id)).filter(Boolean) as string[]],
+  ];
+  for (const email of emails) {
+    for (const [by, find] of sources) {
+      const keys = [...new Set(find(email).filter((k) => NEWIE_KEY_RE.test(String(k))))];
+      if (keys.length === 1) return { clientKey: keys[0], by, email };
+      // two different clients on one email in the same source: never guess, try the next source
+    }
+  }
+  return null;
+}
+
+// Fold one event into a client's running summary.
+function newieFold(prev: any, x: any, eventId: number | null, receivedAt: string, clientKey: string) {
+  const p = prev ?? {};
+  const status = x.status ?? p.status ?? 'unknown';
+  const row: any = {
+    client_key: clientKey,
+    status: ['paying', 'overdue', 'failed', 'paused', 'ended', 'unknown'].includes(status) ? status : 'unknown',
+    last_paid_at: p.last_paid_at ?? null,
+    last_amount: p.last_amount ?? null,
+    currency: x.currency ?? p.currency ?? null,
+    next_due_at: x.nextDueAt ?? p.next_due_at ?? null,
+    ends_at: x.endsAt ?? p.ends_at ?? null,
+    subscription_id: x.subscriptionId ?? p.subscription_id ?? null,
+    product: x.product ?? p.product ?? null,
+    email: x.email ?? p.email ?? null,
+    updated_at: new Date().toISOString(),
+    raw_last_event_id: eventId ?? p.raw_last_event_id ?? null,
+  };
+  if (x.paid) {
+    row.last_paid_at = x.paidAt ?? receivedAt;
+    if (x.amount !== null && x.amount !== undefined) row.last_amount = x.amount;
+  }
+  if (row.status === 'ended' && !row.ends_at) row.ends_at = receivedAt;
+  if (row.status === 'paying' && !x.endsAt && x.status === 'paying' && p.status === 'ended') row.ends_at = null;   // came back
+  return row;
+}
+
+async function newieHook(req: Request, url: URL) {
+  const want = String(Deno.env.get('NEWIE_HOOK_KEY') ?? '');
+  const got = String(url.searchParams.get('k') ?? '');
+  if (want.length < 16 || !newieSafeEq(got, want)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const text = await req.text();
+  if (text.length > NEWIE_MAX_BYTES) return json({ ok: false, error: 'too_large' }, 413);
+  const raw = newieParseBody(text);
+  const hookEvent = String(url.searchParams.get('e') ?? '').replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64) || null;
+  const x = newieExtract(raw, hookEvent);
+  const m = await newieMatch(x.emails);
+  const receivedAt = new Date().toISOString();
+  const extracted = { ...x, emails: undefined };
+  const { data: ins, error } = await admin.from('newie_events').insert({
+    received_at: receivedAt, event: x.event, email: m?.email ?? x.email, name: x.name, status: x.status, amount: x.amount,
+    client_key: m?.clientKey ?? null, matched_by: m?.by ?? null, raw, extracted,
+  }).select('id').single();
+  if (error) {
+    // never lose an event: retry with the raw payload only (still listed as unmatched for Omar)
+    logEfError('newieHook', m?.clientKey ?? null, 'insert_failed', error.message ?? String(error));
+    const { error: e2 } = await admin.from('newie_events').insert({ received_at: receivedAt, raw }).select('id').single();
+    if (e2) return json({ ok: false, error: 'write_failed' }, 500);
+    return ok({ received: true, matched: false });
+  }
+  if (m) {
+    const { data: prev } = await admin.from('client_payments').select('*').eq('client_key', m.clientKey).maybeSingle();
+    const row = newieFold(prev, { ...x, email: m.email }, ins?.id ?? null, receivedAt, m.clientKey);
+    const { error: uErr } = await admin.from('client_payments').upsert(row, { onConflict: 'client_key' });
+    if (uErr) logEfError('newieHook', m.clientKey, 'summary_failed', uErr.message ?? String(uErr));
+  }
+  return ok({ received: true, matched: !!m });
+}
+
+// Rebuild one client's summary from all of its events (after a coach link).
+async function newieRebuild(clientKey: string) {
+  const { data: evs } = await admin.from('newie_events').select('id, received_at, extracted, email').eq('client_key', clientKey).order('id', { ascending: true });
+  if (!evs || !evs.length) { await admin.from('client_payments').delete().eq('client_key', clientKey); return; }
+  let row: any = null;
+  for (const e of evs) row = newieFold(row, { ...(e.extracted ?? {}), email: e.email ?? e.extracted?.email ?? null }, e.id, e.received_at, clientKey);
+  await admin.from('client_payments').upsert(row, { onConflict: 'client_key' });
+}
+
+async function coachPayments(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const [sumR, unR, lastR] = await Promise.all([
+    admin.from('client_payments').select('client_key, status, last_paid_at, last_amount, currency, next_due_at, ends_at, subscription_id, product, email, updated_at'),
+    admin.from('newie_events').select('id, received_at, event, email, name, status, amount').is('client_key', null).order('id', { ascending: false }).limit(300),
+    admin.from('newie_events').select('received_at').order('id', { ascending: false }).limit(1),
+  ]);
+  if (sumR.error || unR.error) return err('read_failed');
+  const groups = new Map<string, any>();
+  for (const e of (unR.data ?? [])) {
+    const k = e.email ?? '';
+    const g = groups.get(k) ?? { email: e.email ?? null, name: null, events: 0, lastEvent: e.event ?? null, lastAt: e.received_at, lastStatus: e.status ?? null, amount: null };
+    g.events += 1;
+    if (!g.name && e.name) g.name = e.name;
+    if (g.amount === null && e.amount !== null && e.amount !== undefined) g.amount = e.amount;
+    groups.set(k, g);
+  }
+  return ok({
+    payments: sumR.data ?? [],
+    unmatched: [...groups.values()],
+    lastEventAt: lastR.data?.[0]?.received_at ?? null,
+    hookReady: String(Deno.env.get('NEWIE_HOOK_KEY') ?? '').length >= 16,
+  });
+}
+
+async function coachPaymentLink(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const email = String(body?.email ?? '').trim().toLowerCase();
+  if (!NEWIE_EMAIL_RE.test(email)) return err('bad_email');
+  const key = String(body?.client ?? '').trim().toLowerCase();
+  if (!NEWIE_KEY_RE.test(key)) return err('bad_client');
+  const { data: c } = await admin.from('clients').select('storage_key').eq('storage_key', key).maybeSingle();
+  if (!c) return err('unknown_client');
+  const { error: mErr } = await admin.from('newie_email_map').upsert({ email, client_key: key, created_at: new Date().toISOString() }, { onConflict: 'email' });
+  if (mErr) return err('write_failed');
+  const { data: evs } = await admin.from('newie_events').select('id, client_key').eq('email', email);
+  const touched = new Set<string>([key]);
+  for (const e of (evs ?? [])) if (e.client_key) touched.add(e.client_key);
+  if ((evs ?? []).length) {
+    const { error: uErr } = await admin.from('newie_events').update({ client_key: key, matched_by: 'coach' }).eq('email', email);
+    if (uErr) return err('write_failed');
+  }
+  for (const k of touched) await newieRebuild(k);
+  return ok({ email, client: key, events: (evs ?? []).length });
+}
+// ── NEWIE PAYMENTS V1 END ──

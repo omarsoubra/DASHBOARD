@@ -267,11 +267,25 @@ function build(now = Date.now()) {
   ] };
   const expected = { priya_n: { v: 1, key: 'priya_n', start_date: dayBack(60), start_weight: 64.2, weeks: 12, tdee0: 2100, slope: 16, water_kg: 0, daily_kcal: Array.from({ length: 84 }, () => 1800), curve: Array.from({ length: 85 }, (_, i) => Math.round((64.2 - i * 0.03) * 100) / 100) } };
 
+  // ── Newie payments (coachPayments) ──
+  const payments = { ok: true, hookReady: true, lastEventAt: iso(now - 2 * 3600e3), payments: [
+    { client_key: 'marcus_vell', status: 'paying', last_paid_at: iso(now - 5 * DAY), last_amount: 150, currency: 'AUD', next_due_at: iso(now + 9 * DAY), ends_at: null, subscription_id: 'sub_m', product: '1:1 Coaching', email: 'marcus@example.com', updated_at: iso(now - 5 * DAY) },
+    { client_key: 'priya_n', status: 'overdue', last_paid_at: iso(now - 18 * DAY), last_amount: 150, currency: 'AUD', next_due_at: iso(now - 4 * DAY), ends_at: null, subscription_id: 'sub_p', product: '1:1 Coaching', email: 'priya@example.com', updated_at: iso(now - DAY), raw_last_event_id: 41 },
+    { client_key: 'isla_b', status: 'failed', last_paid_at: null, last_amount: null, currency: 'AUD', next_due_at: iso(now - DAY), ends_at: null, subscription_id: 'sub_i', product: '16 week plan', email: 'isla@example.com', updated_at: iso(now - DAY), raw_last_event_id: 42 },
+    { client_key: 'nadia_k', status: 'paying', last_paid_at: iso(now - 20 * DAY), last_amount: 99, currency: 'AUD', next_due_at: iso(now - 6 * DAY), ends_at: null, subscription_id: 'sub_n', product: '1:1 Coaching', email: 'nadia@example.com', updated_at: iso(now - 20 * DAY) },
+    { client_key: 'diego_f', status: 'paused', last_paid_at: iso(now - 30 * DAY), last_amount: 150, currency: 'AUD', next_due_at: null, ends_at: null, subscription_id: 'sub_d', product: '1:1 Coaching', email: 'diego@example.com', updated_at: iso(now - 6 * DAY) },
+    { client_key: 'grace_o', status: 'failed', last_paid_at: iso(now - 90 * DAY), last_amount: 150, currency: 'AUD', next_due_at: iso(now - 40 * DAY), ends_at: null, subscription_id: 'sub_g', product: '12 week plan', email: 'grace@example.com', updated_at: iso(now - 40 * DAY) },
+    { client_key: 'jonah_r', status: 'ended', last_paid_at: iso(now - 35 * DAY), last_amount: 600, currency: 'AUD', next_due_at: null, ends_at: iso(now - 2 * DAY), subscription_id: 'sub_j', product: '16 week plan', email: 'jonah@example.com', updated_at: iso(now - 2 * DAY) },
+  ], unmatched: [
+    { email: 'sam.new@example.com', name: 'Sam New', events: 2, lastEvent: 'paid_payment', lastAt: iso(now - 3 * 3600e3), lastStatus: 'paying', amount: 150 },
+    { email: null, name: null, events: 1, lastEvent: 'changed_payment', lastAt: iso(now - 26 * 3600e3), lastStatus: null, amount: null },
+  ] };
+
   const rosterTs = now - 3 * DAY;
   const registry = { schemaVersion: 1, generatedAt: dAgo(1), generatedBy: 'coach_ui_fixture', clientCount: R.length, clients: R.map((c) => ({ storageKey: c.storageKey, programUrl: c.programUrl })) };
 
   return {
-    now, roster: R, rosterTs, dashboard: D, drafts, testimonials, health, accounts, intakes, cwv, programs, weightLogs, photos, food, expected, progressionHistory, registry,
+    now, roster: R, rosterTs, dashboard: D, drafts, testimonials, payments, health, accounts, intakes, cwv, programs, weightLogs, photos, food, expected, progressionHistory, registry,
     pageStatus: { elena_p: 404 },                   // clients/<key>/index.html HEAD -> 404 for Elena only ("client page not loading")
     ciTs: { priya: ciTs('priya_n'), isla: ciTs('isla_b'), tomasz: ciTs('tomasz_b'), ravi: ciTs('ravi_m') },
   };
