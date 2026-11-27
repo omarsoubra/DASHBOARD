@@ -680,6 +680,12 @@ Deno.serve(async (req) => {
       case 'testimonialFormGet':   return testimonialFormGet(body);
       case 'testimonialSubmit':    return testimonialSubmit(body);
       case 'testimonialsGet':      return testimonialsGet(body);
+      case 'coachMediaUploadUrl':  return coachMediaUploadUrl(body);   // COACH MEDIA (2026-11-27)
+      case 'coachMediaCreate':     return coachMediaCreate(body);
+      case 'coachMediaList':       return coachMediaList(body);
+      case 'coachMediaDelete':     return coachMediaDelete(body);
+      case 'clientMediaList':      return clientMediaList(body);
+      case 'clientMediaSeen':      return clientMediaSeen(body);
       default: return err('unknown_type');
     }
   } catch (e) {
@@ -3232,6 +3238,157 @@ async function intakeGet(body: any) {
   const { linked_client_id: _omit, ...fields } = intake as any;   // raw client UUID never leaves the server
   return ok({ intake: fields, linkedStorageKey });
 }
+
+// ── COACH MEDIA: video / voice-note / Loom feedback on a check-in (Omar 2026-11-27, CoachVault parity) ─────────────
+// Omar records (or uploads, or pastes a Loom link) inside the check-in review; it lands in that client's app.
+// Files live in the PRIVATE `coach-media` bucket under `<client_key>/<uuid>.<ext>`. Nothing is ever public:
+//   coach   coachMediaUploadUrl  { coachToken, client, kind, mime, bytes }     -> one signed upload URL for a fresh path
+//           coachMediaCreate     { coachToken, client, kind, path|url, ... }   -> the row (file must already be uploaded)
+//           coachMediaList       { coachToken, client }                        -> that client's media + signed URLs
+//           coachMediaDelete     { coachToken, id }                            -> hidden from the client, file removed
+//   client  clientMediaList      { token, storageKey }  -> ONLY their own rows, signed URLs that expire (MEDIA_URL_TTL_SEC)
+//           clientMediaSeen      { token, storageKey, id } -> stamps seen_at on their OWN row only
+// The client's key always comes from the verified token, never from the body. Storage paths never leave the server.
+const MEDIA_BUCKET = 'coach-media';
+const MEDIA_URL_TTL_SEC = 60 * 60;                  // a 5-minute video still plays after a pause; re-listed after that
+const MEDIA_MAX_BYTES = 50 * 1024 * 1024;           // = the bucket's file_size_limit (Supabase free-plan cap)
+const MEDIA_MAX_SEC = 5 * 60;
+const MEDIA_KEY_RE = /^[a-z0-9_]{1,64}$/;
+const MEDIA_MIME: Record<string, { kind: 'video' | 'audio'; ext: string }> = {
+  'video/mp4': { kind: 'video', ext: 'mp4' }, 'video/quicktime': { kind: 'video', ext: 'mov' }, 'video/webm': { kind: 'video', ext: 'webm' },
+  'audio/mp4': { kind: 'audio', ext: 'm4a' }, 'audio/x-m4a': { kind: 'audio', ext: 'm4a' }, 'audio/aac': { kind: 'audio', ext: 'aac' },
+  'audio/mpeg': { kind: 'audio', ext: 'mp3' }, 'audio/webm': { kind: 'audio', ext: 'webm' }, 'audio/ogg': { kind: 'audio', ext: 'ogg' },
+};
+const LOOM_RE = /^https:\/\/(www\.)?loom\.com\/(share|embed)\/([0-9a-f]{20,40})(\?[^\s"'<>]*)?$/i;
+const MEDIA_COLS = 'id, client_key, kind, storage_path, url, mime_type, bytes_size, checkin_ts, week, duration_sec, created_at, seen_at';
+function mediaMime(m: unknown): string { return String(m ?? '').split(';')[0].trim().toLowerCase(); }
+function mediaPathOk(key: string, p: unknown): p is string {
+  return typeof p === 'string' && new RegExp('^' + key + '/[0-9a-f-]{36}\\.(mp4|mov|webm|m4a|aac|mp3|ogg)$').test(p);
+}
+async function mediaClientExists(key: string): Promise<boolean> {
+  const { data } = await admin.from('clients').select('id').eq('storage_key', key).maybeSingle();
+  return !!data;
+}
+// One batched signing call; each row gets { url, urlExpiresAt } and loses storage_path.
+async function mediaShape(rows: any[], forCoach: boolean) {
+  const paths = rows.map((r) => r.storage_path).filter(Boolean) as string[];
+  const signed: Record<string, string> = {};
+  if (paths.length) {
+    const { data, error } = await admin.storage.from(MEDIA_BUCKET).createSignedUrls(paths, MEDIA_URL_TTL_SEC);
+    if (error) logEfError('media', null, 'sign_failed', error.message);
+    for (const s of (data ?? [])) if (s && (s as any).signedUrl && !(s as any).error) signed[(s as any).path] = (s as any).signedUrl;
+  }
+  const exp = new Date(Date.now() + MEDIA_URL_TTL_SEC * 1000).toISOString();
+  return rows.map((r) => {
+    const out: Record<string, unknown> = {
+      id: r.id, kind: r.kind, mime: r.mime_type ?? null, durationSec: r.duration_sec ?? null,
+      checkinTs: r.checkin_ts ?? null, week: r.week ?? null, createdAt: r.created_at, seenAt: r.seen_at ?? null,
+      url: r.kind === 'loom' ? r.url : (signed[r.storage_path] ?? null),
+      urlExpiresAt: r.kind === 'loom' ? null : (signed[r.storage_path] ? exp : null),
+    };
+    if (forCoach) out.bytes = r.bytes_size ?? null;
+    return out;
+  });
+}
+async function coachMediaUploadUrl(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const key = String(body?.client ?? '').toLowerCase();
+  if (!MEDIA_KEY_RE.test(key)) return err('bad_client');
+  const mime = mediaMime(body?.mime), m = MEDIA_MIME[mime];
+  if (!m || m.kind !== body?.kind) return err('bad_type', { allowed: Object.keys(MEDIA_MIME) });
+  const bytes = Number(body?.bytes);
+  if (!(bytes > 0)) return err('bad_size');
+  if (bytes > MEDIA_MAX_BYTES) return err('too_big', { maxBytes: MEDIA_MAX_BYTES });
+  if (!(await mediaClientExists(key))) return err('unknown_client');
+  const path = `${key}/${crypto.randomUUID()}.${m.ext}`;
+  const { data, error } = await admin.storage.from(MEDIA_BUCKET).createSignedUploadUrl(path);
+  if (error || !data?.signedUrl) return err('upload_url_failed', { detail: error?.message });
+  return ok({ path, uploadUrl: data.signedUrl, maxBytes: MEDIA_MAX_BYTES });
+}
+async function coachMediaCreate(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const key = String(body?.client ?? '').toLowerCase();
+  if (!MEDIA_KEY_RE.test(key)) return err('bad_client');
+  const kind = String(body?.kind ?? '');
+  if (!['video', 'audio', 'loom'].includes(kind)) return err('bad_kind');
+  if (!(await mediaClientExists(key))) return err('unknown_client');
+  const dur = body?.durationSec == null || body.durationSec === '' ? null : Math.round(Number(body.durationSec));
+  if (dur !== null && !(dur >= 0 && dur <= MEDIA_MAX_SEC + 30)) return err('too_long', { maxSec: MEDIA_MAX_SEC });
+  const week = body?.week == null || body.week === '' ? null : Math.round(Number(body.week));
+  const row: Record<string, unknown> = {
+    client_key: key, kind, duration_sec: dur, week: Number.isFinite(week as number) ? week : null,
+    checkin_ts: body?.checkinTs ? String(body.checkinTs).slice(0, 64) : null,
+  };
+  if (kind === 'loom') {
+    const url = String(body?.url ?? '').trim();
+    if (!LOOM_RE.test(url)) return err('bad_loom_url');
+    row.url = url;
+  } else {
+    const path = body?.path;
+    if (!mediaPathOk(key, path)) return err('bad_path');          // only a path under THIS client's folder
+    const mime = mediaMime(body?.mime), m = MEDIA_MIME[mime];
+    if (!m || m.kind !== kind || !path.endsWith('.' + m.ext)) return err('bad_type');
+    const dir = path.slice(0, path.lastIndexOf('/')), name = path.slice(path.lastIndexOf('/') + 1);
+    const { data: listed } = await admin.storage.from(MEDIA_BUCKET).list(dir, { search: name });
+    const obj = (listed ?? []).find((f: any) => f.name === name);
+    if (!obj) return err('not_uploaded');
+    const size = Number((obj as any)?.metadata?.size ?? 0) || null;
+    if (size && size > MEDIA_MAX_BYTES) { await admin.storage.from(MEDIA_BUCKET).remove([path]); return err('too_big'); }
+    const { data: dup } = await admin.from('coach_media').select('id').eq('storage_path', path).maybeSingle();
+    if (dup) return err('already_saved');
+    Object.assign(row, { storage_path: path, mime_type: mime, bytes_size: size });
+  }
+  const { data, error } = await admin.from('coach_media').insert(row).select(MEDIA_COLS).single();
+  if (error || !data) { logEfError('coachMediaCreate', key, 'insert_failed', String(error?.message)); return err('save_failed'); }
+  return ok({ media: (await mediaShape([data], true))[0] });
+}
+async function coachMediaList(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const key = String(body?.client ?? '').toLowerCase();
+  if (!MEDIA_KEY_RE.test(key)) return err('bad_client');
+  const { data, error } = await admin.from('coach_media').select(MEDIA_COLS)
+    .eq('client_key', key).is('deleted_at', null).order('created_at', { ascending: false }).limit(50);
+  if (error) return err('read_failed');
+  return ok({ media: await mediaShape(data ?? [], true), signedUrlTtlSec: MEDIA_URL_TTL_SEC });
+}
+async function coachMediaDelete(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const id = String(body?.id ?? '').toLowerCase();
+  if (!UUID_RE.test(id)) return err('bad_id');
+  const { data: row } = await admin.from('coach_media').select('id, storage_path, deleted_at').eq('id', id).maybeSingle();
+  if (!row) return err('not_found');
+  if (!row.deleted_at) {
+    const { error } = await admin.from('coach_media').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+    if (error) return err('delete_failed');
+  }
+  if (row.storage_path) await admin.storage.from(MEDIA_BUCKET).remove([row.storage_path]);   // file gone; row kept as a record
+  return ok({ id });
+}
+async function clientMediaList(body: any) {
+  const v = await verifyClientToken(body?.token, body?.storageKey);
+  if (!v.ok) return err(v.reason ?? 'unauthorized');
+  const key = String(v.storageKey).toLowerCase();
+  const gate = await requireCapability(key, 'manual_coach_review');
+  if (!gate.ok) return capabilityDenied(gate.reason);
+  const { data, error } = await admin.from('coach_media').select(MEDIA_COLS)
+    .eq('client_key', key).is('deleted_at', null).order('created_at', { ascending: false }).limit(20);
+  if (error) return err('read_failed');
+  return ok({ media: await mediaShape(data ?? [], false), signedUrlTtlSec: MEDIA_URL_TTL_SEC });
+}
+async function clientMediaSeen(body: any) {
+  const v = await verifyClientToken(body?.token, body?.storageKey);
+  if (!v.ok) return err(v.reason ?? 'unauthorized');
+  const key = String(v.storageKey).toLowerCase();
+  const gate = await requireCapability(key, 'manual_coach_review');
+  if (!gate.ok) return capabilityDenied(gate.reason);
+  const id = String(body?.id ?? '').toLowerCase();
+  if (!UUID_RE.test(id)) return err('bad_id');
+  const { data, error } = await admin.from('coach_media').update({ seen_at: new Date().toISOString() })
+    .eq('id', id).eq('client_key', key).is('seen_at', null).is('deleted_at', null).select('id');
+  if (error) return err('write_failed');
+  return ok({ updated: (data ?? []).length });
+}
+// ── end COACH MEDIA ──
 
 // ── COACH: one intake's baseline photos as short-lived signed URLs (Omar 2026-10-19, physique agent) ──
 // READ-ONLY, coach-only. Lets the onboarding autopilot assess a NEW intake's photos before it is linked to a client

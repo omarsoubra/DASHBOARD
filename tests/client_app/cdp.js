@@ -45,12 +45,12 @@ class Conn {
   }
 }
 
-async function launch() {
+async function launch(extraArgs) {   // extraArgs: optional Chrome flags (e.g. fake camera for the coach media test)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sbo-app-test-'));
   const proc = spawn(findChrome(), [
     '--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir, '--no-first-run',
     '--no-default-browser-check', '--disable-extensions', '--disable-background-networking',
-    '--disable-component-update', '--window-size=390,844', 'about:blank',
+    '--disable-component-update', '--window-size=390,844', ...(extraArgs || []), 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   const wsUrl = await new Promise((res, rej) => {
     let buf = '';

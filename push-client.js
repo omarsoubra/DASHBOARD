@@ -692,6 +692,20 @@
     } catch (e) {}
   }
 
+  // COACH VIDEO / VOICE FEEDBACK (2026-11-27): feedback-client.js, next to this file, same login. Omar's newest video,
+  // voice note or Loom on Home, all of them in the Coach tab. It only draws on V2 pages.
+  function bootFeedback(opts) {
+    try {
+      var api = String(opts.pushUrl || '').replace(/\/push$/, '/api');
+      var start = function () { try { window.LockedInFeedback.boot({ storageKey: opts.storageKey, getToken: opts.getToken, apiUrl: api }); } catch (e) {} };
+      if (window.LockedInFeedback) return start();
+      var s = document.createElement('script');
+      s.src = String(opts.swUrl || '../../sw.js').replace(/sw\.js$/, 'feedback-client.js');
+      s.async = true; s.onload = start;
+      document.head.appendChild(s);
+    } catch (e) {}
+  }
+
   window.LockedInPush = {
     current: null,
     mount: function (opts) {
@@ -707,6 +721,7 @@
       bootCheckin(opts || {});
       bootTidy(opts || {});
       bootFood(opts || {});   // every V2 page since 2026-11-19 (food-client.js keeps its own OFF list)
+      bootFeedback(opts || {});
       return p;
     },
   };
