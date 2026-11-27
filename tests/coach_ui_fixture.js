@@ -1,6 +1,6 @@
 // Fake coach-dashboard backend data for tests/coach_ui.test.js. Every name, phone and email here is MADE UP.
 // Shapes mirror supabase/functions/api/index.ts exactly (dashboard(), rosterGet(), checkinDraftsGet(), healthGet(),
-// accountList(), intakeList(), coachWorkoutCompletions(), clientProgram(), weightLog(), photosGet(), progressionHistory())
+// accountList(), intakeList(), coachWorkoutCompletions(), clientProgram(), weightLog(), photosGet(), progressionHistory(), coachClientHistory())
 // and supabase/functions/push/handler.ts coachPushStatus(). All dates are relative to `now`, so the fixture never ages.
 //
 // Each client is built to land on ONE specific Today-queue source (see EXPECT below):
@@ -267,11 +267,45 @@ function build(now = Date.now()) {
   ] };
   const expected = { priya_n: { v: 1, key: 'priya_n', start_date: dayBack(60), start_weight: 64.2, weeks: 12, tdee0: 2100, slope: 16, water_kg: 0, daily_kcal: Array.from({ length: 84 }, () => 1800), curve: Array.from({ length: 85 }, (_, i) => Math.round((64.2 - i * 0.03) * 100) / 100) } };
 
+  // ── full history (coachClientHistory, detail:true): Strength / Compare check-ins / Trends (2026-11-27) ──
+  // priya: Lower A (phase 2, day 0) logged 29/22/15/8/1 days ago. Latest session: hip thrust heavier (up), RDL fewer reps (attention),
+  //        walking lunge swapped for Bulgarian split squat (replaced), leg curl skipped (attention), calf raise logged in lb and heavier (up).
+  //        Day 2 (phase 2, day 1, no name in the program) 10 and 3 days ago. Six check-ins, weeks 1-6.
+  // tomasz: one deadlift, ONE check-in. hana: no history answer at all (the page falls back to the 90-day summary, which is empty).
+  const wrow = (d, ex, weight, sets, reps, o) => Object.assign({ logged_at: dAgo(d, 8), exercise_name: ex, prescribed_exercise_name: null, weight, sets_done: sets, reps_done: reps, rpe: '8', phase_key: '2', day_index: 0 }, o || {});
+  const crow = (d, week, kg, energy, sleep, stress, diet, training, notes) => ({ submitted_at: dAgo(d, 9), week_number: week, weight_kg: kg, energy_1to10: energy, sleep_hours: sleep,
+    stress_1to10: stress, diet_adherence_1to10: diet, training_adherence_1to10: training, notes });
+  const history = {
+    priya_n: {
+      weights: [],
+      workouts: [
+        wrow(29, 'Hip Thrust', '95', '3', '8'), wrow(29, 'Romanian Deadlift', '70', '3', '8'), wrow(29, 'Walking Lunge', '20', '3', '10'),
+        wrow(22, 'Hip Thrust', '100', '3', '8'), wrow(22, 'Romanian Deadlift', '70', '3', '8'), wrow(22, 'Walking Lunge', '20', '3', '10'), wrow(22, 'Leg Curl', '40', '3', '12'),
+        wrow(15, 'Hip Thrust', '100', '3', '8'), wrow(15, 'Romanian Deadlift', '70', '3', '8'), wrow(15, 'Walking Lunge', '20', '3', '10'), wrow(15, 'Leg Curl', '40', '3', '12'),
+        wrow(10, 'Bench Press', '37.5', '3', '10', { day_index: 1 }),
+        wrow(8, 'Hip Thrust', '100', '3', '9, 9, 8'), wrow(8, 'Romanian Deadlift', '70', '3', '8'), wrow(8, 'Walking Lunge', '20', '3', '10'), wrow(8, 'Leg Curl', '40', '3', '12'),
+        wrow(8, 'Calf Raise', '100 lb', '3', '12'),
+        wrow(3, 'Bench Press', '40', '3', '10', { day_index: 1 }),
+        wrow(1, 'Hip Thrust', '105', '3', '8'), wrow(1, 'Romanian Deadlift', '70', '3', '8, 7, 6'),
+        wrow(1, 'Bulgarian Split Squat', '22', '3', '10', { prescribed_exercise_name: 'Walking Lunge' }), wrow(1, 'Calf Raise', '110 lbs', '3', '12'),
+      ],
+      checkins: [
+        crow(36, 1, 64.2, 5, 6.5, 7, 6, 7, 'First week, getting used to the food.'),
+        crow(29, 2, 64.0, 6, 7, 6, 7, 8, 'Better week.'),
+        crow(22, 3, 63.8, 6, 7, 5, 8, 8, 'Knee a bit sore on lunges.'),
+        crow(15, 4, 63.5, 7, 7.5, 5, 8, 9, 'Strong week.'),
+        crow(8, 5, 63.1, 7, 7.5, 4, 8, 8, 'Good week overall.'),
+        crow(1, 6, 62.8, 8, 7, 3, 9, 9, 'Hip thrust felt strong, a bit hungry at night. [PHOTO_FRONT:wk6] [PHOTO_SIDE:wk6]'),
+      ],
+    },
+    tomasz_b: { weights: [], workouts: [wrow(1, 'Deadlift', '140', '1', '5')], checkins: [crow(2, 3, 70.9, 7, 7.5, 4, 8, 8, 'Appetite is hard.')] },
+  };
+
   const rosterTs = now - 3 * DAY;
   const registry = { schemaVersion: 1, generatedAt: dAgo(1), generatedBy: 'coach_ui_fixture', clientCount: R.length, clients: R.map((c) => ({ storageKey: c.storageKey, programUrl: c.programUrl })) };
 
   return {
-    now, roster: R, rosterTs, dashboard: D, drafts, testimonials, health, accounts, intakes, cwv, programs, weightLogs, photos, food, expected, progressionHistory, registry,
+    now, roster: R, rosterTs, dashboard: D, history, drafts, testimonials, health, accounts, intakes, cwv, programs, weightLogs, photos, food, expected, progressionHistory, registry,
     pageStatus: { elena_p: 404 },                   // clients/<key>/index.html HEAD -> 404 for Elena only ("client page not loading")
     ciTs: { priya: ciTs('priya_n'), isla: ciTs('isla_b'), tomasz: ciTs('tomasz_b'), ravi: ciTs('ravi_m') },
   };
