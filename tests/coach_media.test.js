@@ -207,7 +207,7 @@ async function sendVideo(client, mime = 'video/mp4', bytes = 1234567, extra = {}
   console.log('\n[M6] WIRING');
   for (const ty of ['coachMediaUploadUrl', 'coachMediaCreate', 'coachMediaList', 'coachMediaDelete', 'clientMediaList', 'clientMediaSeen'])
     t('router: ' + ty, new RegExp("case '" + ty + "':\\s*return " + ty + '\\(body\\)').test(SRC));
-  const mig = fs.readFileSync('supabase/migrations/20261127120000_coach_media.sql', 'utf8');
+  const mig = fs.readFileSync('supabase/migrations/20261127120100_coach_media.sql', 'utf8');
   t('migration: coach_media with RLS on, no policies', /create table if not exists public\.coach_media/.test(mig) && /enable row level security/.test(mig) && !/create policy/i.test(mig));
   t('migration: coach-media bucket is PRIVATE with a 50 MB cap', /'coach-media', 'coach-media', false, 52428800/.test(mig));
 

@@ -244,7 +244,7 @@ const NOTHING_PRIVATE = (o, keys) => { const s = JSON.stringify(o); return keys.
   const body = (n) => { const s = SRC.indexOf('async function ' + n + '('); return SRC.slice(s, SRC.indexOf('\n}\n', s)); };
   t('every coach action starts with verifyCoachToken', cases.filter((n) => /Coach|Mod|SettingsPut|MemberSet|ReviewMark/.test(n)).every((n) => /^async function \w+\(body: any\) \{\n  if \(!verifyCoachToken\(body\?\.coachToken\)\) return err\('unauthorized'\);/.test(body(n))));
   t('every client action goes through commClient (token + entitlement)', ['communityFeed', 'communityJoin', 'communityReact', 'communityComment', 'communityPost', 'communityDelete'].every((n) => body(n).includes('await commClient(body)')));
-  t('migration: 5 tables, RLS on, no policies', (() => { const m = fs.readFileSync('supabase/migrations/20261127120000_community.sql', 'utf8'); return (m.match(/create table if not exists/g) || []).length === 5 && (m.match(/enable row level security/g) || []).length === 5 && !/create policy/i.test(m); })());
+  t('migration: 5 tables, RLS on, no policies', (() => { const m = fs.readFileSync('supabase/migrations/20261127120200_community.sql', 'utf8'); return (m.match(/create table if not exists/g) || []).length === 5 && (m.match(/enable row level security/g) || []).length === 5 && !/create policy/i.test(m); })());
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

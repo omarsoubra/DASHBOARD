@@ -1,6 +1,6 @@
 -- ============================================================================
 -- LOCKED IN Coach media V1: video / voice-note / Loom feedback (Omar 2026-11-27)
--- Migration: 20261127120000_coach_media
+-- Migration: 20261127120100_coach_media
 --
 -- ONE new table + ONE new PRIVATE storage bucket. No existing table, column,
 -- row, constraint, index, policy, bucket or function is altered.

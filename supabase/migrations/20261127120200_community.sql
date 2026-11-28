@@ -1,6 +1,6 @@
 -- ============================================================================
 -- LOCKED IN Community V1 (Omar 2026-11-27, CoachVault parity)
--- Migration: 20261127120000_community
+-- Migration: 20261127120200_community
 --
 -- FIVE new tables. No existing table, column, row, constraint, index, policy or
 -- function is altered.

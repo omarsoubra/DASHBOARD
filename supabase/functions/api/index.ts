@@ -4852,7 +4852,7 @@ async function coachPaymentLink(body: any) {
 // ── NEWIE PAYMENTS V1 END ──
 // ── COMMUNITY V1 (Omar 2026-11-27, CoachVault parity) ─────────────────────────────────────────────────────────────────
 // An in-app feed (coach announcements + wins, client wins when the coach allows it) with likes and comments, and a
-// leaderboard of how consistently clients log (7 days / 30 days / all time). Tables: migration 20261127120000_community.
+// leaderboard of how consistently clients log (7 days / 30 days / all time). Tables: migration 20261127120200_community.
 //
 // PRIVACY (paying clients): a client is shown to OTHER clients only while they opted in AND the coach has them visible.
 // Checked here at read time, so hiding someone also hides everything they wrote. Other clients get a name ("First L.")
