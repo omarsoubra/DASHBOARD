@@ -701,6 +701,11 @@
       if (window.LockedInFeedback) return start();
       var s = document.createElement('script');
       s.src = String(opts.swUrl || '../../sw.js').replace(/sw\.js$/, 'feedback-client.js');
+      s.async = true; s.onload = start;
+      document.head.appendChild(s);
+    } catch (e) {}
+  }
+
   // COMMUNITY (2026-11-27): community-client.js, next to this file, same login - a Community card on Home and a
   // full-screen feed + leaderboard. V2 pages only; isolated like the others (a failure here touches nothing above).
   function bootCommunity(opts) {

@@ -36,8 +36,7 @@ if ((process.env.LI_REAL_PHOTOS || '').split(',').filter(Boolean).length === 2) 
 // Reads the page may make while merely viewing. Anything else is treated as a write.
 const READ_TYPES = ['dashboard', 'rosterGet', 'checkinDraftsGet', 'healthGet', 'coachSettingsGet', 'accountList', 'intakeList', 'coachWorkoutCompletions',
   'clientProgram', 'progressionHistory', 'progressionCompute', 'weightLog', 'photosGet', 'foodLogGet', 'testimonialsGet', 'overrideGet', 'coachPushStatus', 'registryGetPrivate',
-  'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'coachMediaList', 'coachPayments'];
-  'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'communityCoachGet'];
+  'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'coachMediaList', 'coachPayments', 'communityCoachGet'];
 
 // Static third-party assets coach_dashboard.html links in <head>; served from local stubs, never fetched.
 const CHART_STUB = `(function(){function C(ctx,cfg){this.ctx=ctx;this.config=cfg||{};this.data=(cfg&&cfg.data)||{};this.options=(cfg&&cfg.options)||{};C.__instances.push(this);}

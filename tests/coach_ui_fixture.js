@@ -318,8 +318,7 @@ function build(now = Date.now()) {
   const registry = { schemaVersion: 1, generatedAt: dAgo(1), generatedBy: 'coach_ui_fixture', clientCount: R.length, clients: R.map((c) => ({ storageKey: c.storageKey, programUrl: c.programUrl })) };
 
   return {
-    now, roster: R, rosterTs, dashboard: D, drafts, testimonials, payments, health, accounts, intakes, cwv, programs, weightLogs, photos, food, expected, progressionHistory, registry,
-    now, roster: R, rosterTs, dashboard: D, history, drafts, testimonials, health, accounts, intakes, cwv, programs, weightLogs, photos, food, expected, progressionHistory, registry,
+    now, roster: R, rosterTs, dashboard: D, history, drafts, payments, testimonials, health, accounts, intakes, cwv, programs, weightLogs, photos, food, expected, progressionHistory, registry,
     pageStatus: { elena_p: 404 },                   // clients/<key>/index.html HEAD -> 404 for Elena only ("client page not loading")
     ciTs: { priya: ciTs('priya_n'), isla: ciTs('isla_b'), tomasz: ciTs('tomasz_b'), ravi: ciTs('ravi_m') },
   };
