@@ -8,14 +8,14 @@ if (i < 0 || j < 0) throw new Error('locate coachClientHistory');
 const js = ts.transpileModule(SRC.slice(i, j), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 
 const T = { clients: [{ id: 'c1', storage_key: 'bishoy_shaker' }], weight_logs: [], workout_log_entries: [], check_ins: [] };
-const writes = [];
+const writes = [], cols = [];
 for (let n = 0; n < 2345; n++) T.workout_log_entries.push({ client_key: 'bishoy_shaker', logged_at: new Date(Date.UTC(2026, 6, 1) + (2345 - n) * 60000).toISOString(), exercise_name: 'Bench', weight: '80', sets_done: '3', reps_done: '8', phase_key: 'phase1' });
 T.workout_log_entries.push({ client_key: 'someone_else', logged_at: '2026-07-02T00:00:00Z', exercise_name: 'X' });
 T.weight_logs.push({ client_key: 'bishoy_shaker', logged_at: '2026-07-01T00:00:00Z', weight_kg: 80 }, { client_key: 'bishoy_shaker', logged_at: '2026-09-01T00:00:00Z', weight_kg: 77 });
 function from(t) {
   const q = { f: [], r: null, o: null, single: false };
   const b = {
-    select: () => b, eq: (c, v) => { q.f.push([c, v]); return b; }, order: (c, o) => { q.o = [c, o.ascending]; return b; },
+    select: (c) => { cols.push([t, c]); return b; }, eq: (c, v) => { q.f.push([c, v]); return b; }, order: (c, o) => { q.o = [c, o.ascending]; return b; },
     range: (a, z) => { q.r = [a, z]; return b; }, maybeSingle: () => { q.single = true; return b; },
     insert: () => { writes.push(t); return b; }, update: () => { writes.push(t); return b; }, upsert: () => { writes.push(t); return b; }, delete: () => { writes.push(t); return b; },
     then: (res) => {
@@ -49,6 +49,12 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
   t('only this client', r.workouts.every((w) => w.exercise_name === 'Bench'));
   t('oldest first', r.workouts[0].logged_at < r.workouts[2344].logged_at && r.weights[0].weight_kg === 80);
   t('read-only', writes.length === 0, writes);
+  const colsOf = (tb) => cols.filter((x) => x[0] === tb).map((x) => x[1]);
+  t('default reply unchanged: no notes / swap / day columns', colsOf('check_ins').every((c) => !/notes/.test(c)) && colsOf('workout_log_entries').every((c) => !/prescribed|day_index|rpe/.test(c)), cols);
+  cols.length = 0;
+  const d = (await M.h({ coachToken: 'coach', storageKey: 'bishoy_shaker', detail: true })).__body;
+  t('detail:true adds swap, rpe, day and check-in notes', d.ok && colsOf('workout_log_entries').every((c) => /prescribed_exercise_name, rpe, day_index/.test(c)) && colsOf('check_ins').every((c) => /, notes$/.test(c)), cols);
+  t('detail:true still read-only', writes.length === 0, writes);
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

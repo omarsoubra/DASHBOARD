@@ -161,6 +161,8 @@ const INIT = String.raw`
       case 'photosGet': return { ok: true, photos: per(FX.photos, b, []), signedUrlTtlSec: 3600, baselineIntakeIds: [], multipleBaselines: false };
       case 'overrideGet': return { ok: true };
       case 'coachMediaList': return { ok: true, media: b.client === 'priya_n' ? [{ id: '0f0f0f0f-0000-4000-8000-000000000001', kind: 'audio', durationSec: 48, week: 5, createdAt: new Date(Date.now() - 6 * 864e5).toISOString(), seenAt: null, url: '/__fixture/none.m4a' }] : [] };
+      case 'coachClientHistory': { U.hist = U.hist || []; U.hist.push({ key: b.storageKey, detail: b.detail === true }); var h = per(FX.history, b, null);
+        return h ? Object.assign({ ok: true, storageKey: b.storageKey }, h) : { ok: false, error: 'read_failed' }; }
       case 'checkinDraftMark': {
         var d = drafts.filter(function (x) { return x.client_key === b.clientKey && x.checkin_ts === b.checkinTs; })[0];
         if (!d) return { ok: false, error: 'not_found' };
@@ -967,6 +969,103 @@ const knownBug = (name, holds, detail) => {
         t('unknown client key -> "Client not found"', /Client not found/.test(await txt('#v2-cl-detail')));
         await go('#/clients', 300);
       });
+      // ── COACHVAULT VIEWS (2026-11-27): Strength / Compare check-ins / Trends on the client page ──
+      const cvRows = () => ev(`[].map.call(document.querySelectorAll('#v2-cv-strength tr.v2-cv-ex'), function (r) { return [r.getAttribute('data-cv-ex'), r.getAttribute('data-cv-st')]; })`);
+      // cell of exercise `ex`, row label `lbl` ('Set 1', 'Volume', 'Exercise done'), column i (0 = target, 1 = newest session)
+      const cvCell = (ex, lbl, i) => ev(`(function () { var rows = [].slice.call(document.querySelectorAll('#v2-cv-strength tbody tr')), on = false;
+        for (var k = 0; k < rows.length; k++) { var r = rows[k];
+          if (r.classList.contains('v2-cv-ex')) { on = r.getAttribute('data-cv-ex') === ${J(ex)}; continue; }
+          if (on && r.cells[0].textContent.trim() === ${J(lbl)}) return r.cells[1 + ${i}].textContent.trim(); }
+        return null; })()`);
+      const cvCols = () => count('#v2-cv-strength thead th');
+      const thText = (sel) => ev(`(document.querySelector(${J(sel)}) || {}).textContent || ''`);   // headers are upper-cased by CSS
+      await step('Strength: client page button -> table, headline, swaps, missing sessions, lb', async () => {
+        await go('#/clients/priya_n', 500);
+        const links = await ev(`[].map.call(document.querySelectorAll('#v2-cl-detail .v2-cd-cvbar a[data-cv]'), function (a) { return a.textContent + '|' + a.getAttribute('href'); })`);
+        t('client page has Strength / Compare check-ins / Trends buttons', links.join(',') === 'Strength|#/clients/priya_n/strength,Compare check-ins|#/clients/priya_n/compare,Trends|#/clients/priya_n/trends', links);
+        await click('#v2-cl-detail .v2-cd-cvbar a[data-cv="strength"]'); await idle(700);
+        t('opens a full-width view (#v2-cv shown, client page hidden, Back link)', (await ev(`location.hash`)) === '#/clients/priya_n/strength' && (await visible('#v2-cv')) && (await ev(`document.getElementById('v2-cl-detail').hidden`))
+          && (await ev(`document.querySelector('#v2-cv .v2-back').getAttribute('href')`)) === '#/clients/priya_n', await ev(`location.hash`));
+        t('reads the full history once with detail:true', (await ev(`(__ui.hist || []).filter(function (h) { return h.key === 'priya_n' && h.detail; }).length`)) === 1, await ev(`__ui.hist`));
+        t('headline: 2 moved up, 2 need attention, 1 replaced', (await txt('#v2-cv-headline')) === 'Lower A: 2 exercises moved up, 2 need attention, 1 was replaced.', await txt('#v2-cv-headline'));
+        const rows = await cvRows();
+        t('needs-attention exercises first (RDL fewer reps, leg curl not logged), then program order', J(rows) === J([['Romanian Deadlift', 'attn'], ['Leg Curl', 'attn'], ['Hip Thrust', 'up'], ['Walking Lunge', 'swap'], ['Calf Raise', 'up']]), rows);
+        t('default: last 4 sessions + set + target columns, newest highlighted', (await cvCols()) === 6 && /latest/.test(await thText('#v2-cv-strength thead th.is-new')), await cvCols());
+        t('cell = reps × kg (Hip Thrust newest set 1 = 8 × 105 kg)', (await cvCell('Hip Thrust', 'Set 1', 1)) === '8 × 105 kg', await cvCell('Hip Thrust', 'Set 1', 1));
+        t('per-set reps kept (RDL newest set 3 = 6 × 70 kg)', (await cvCell('Romanian Deadlift', 'Set 3', 1)) === '6 × 70 kg', await cvCell('Romanian Deadlift', 'Set 3', 1));
+        t('target reps from the program (Hip Thrust 8-10, 4 sets: set 4 not logged)', (await cvCell('Hip Thrust', 'Set 1', 0)) === '8-10 reps' && (await cvCell('Hip Thrust', 'Set 4', 1)) === '—', [await cvCell('Hip Thrust', 'Set 1', 0), await cvCell('Hip Thrust', 'Set 4', 1)]);
+        t('volume row (3 × 8 × 105 = 2,520 kg)', (await cvCell('Hip Thrust', 'Volume', 1)) === '2,520 kg', await cvCell('Hip Thrust', 'Volume', 1));
+        t('missing session shows — (Leg Curl newest)', (await cvCell('Leg Curl', 'Set 1', 1)) === '—' && (await cvCell('Leg Curl', 'Set 1', 2)) === '12 × 40 kg', [await cvCell('Leg Curl', 'Set 1', 1), await cvCell('Leg Curl', 'Set 1', 2)]);
+        t('swap shown on the planned exercise\'s row (↺ Bulgarian Split Squat)', (await cvCell('Walking Lunge', 'Exercise done', 1)) === '↺ Bulgarian Split Squat' && (await cvCell('Walking Lunge', 'Set 1', 1)) === '10 × 22 kg', await cvCell('Walking Lunge', 'Exercise done', 1));
+        t('pounds shown as logged, volume in kg (12 × 110 lb, 1,796 kg)', (await cvCell('Calf Raise', 'Set 1', 1)) === '12 × 110 lb' && (await cvCell('Calf Raise', 'Volume', 1)) === '1,796 kg', [await cvCell('Calf Raise', 'Set 1', 1), await cvCell('Calf Raise', 'Volume', 1)]);
+        await click('[data-cv-n="8"]'); await idle(150);
+        t('Last 8: all 5 sessions', (await cvCols()) === 7, await cvCols());
+        await click('[data-cv-n="2"]'); await idle(150);
+        t('Last 2: 2 sessions', (await cvCols()) === 4, await cvCols());
+        const chips = await ev(`[].map.call(document.querySelectorAll('#v2-cv-recent [data-cv-day]'), function (b) { return b.textContent + ':' + b.getAttribute('aria-pressed'); })`);
+        t('chips: days done in the last 7 days (Lower A pressed, Day 2)', J(chips) === J(['Lower A:true', 'Day 2:false']), chips);
+        t('dropdown lists every logged day', (await count('#v2-cv-day option')) === 2);
+        await click('#v2-cv-recent [data-cv-day="2|1"]'); await idle(150);
+        t('Day 2 picked: its own table + headline', (await txt('#v2-cv-headline')) === 'Day 2: 1 exercise moved up, 0 need attention, 0 were replaced.' && (await cvCell('Bench Press', 'Set 1', 1)) === '10 × 40 kg', await txt('#v2-cv-headline'));
+        await click('[data-cv-n="4"]'); await click('#v2-cv-recent [data-cv-day="2|0"]'); await idle(100);
+        await click('#v2-cv .v2-back'); await idle(500);
+        t('Back returns to the client page', (await ev(`location.hash`)) === '#/clients/priya_n' && (await visible('#v2-cl-detail .v2-cd[data-key="priya_n"]')) && !(await visible('#v2-cv')));
+      }, { shot: 'cv_strength' });
+      await step('Compare check-ins: vs previous / 4 weeks / 12 weeks / start, words, photos, print', async () => {
+        await go('#/clients/priya_n/compare', 800);
+        const heads = await ev(`[].map.call(document.querySelectorAll('#v2-cv-cmp thead th'), function (x) { return x.textContent; })`);
+        t('default: latest check-in vs previous (week 5 | week 6 | change)', heads.length === 4 && /^Week 5 · /.test(heads[1]) && /^Week 6 · /.test(heads[2]) && heads[3] === 'Change', heads);
+        const ch = (q) => ev(`(function () { var c = document.querySelector('#v2-cv-cmp tr[data-cv-q="${q}"] td:last-child span'); return c ? c.className + '|' + c.textContent : null; })()`);
+        t('energy up = green (+1)', (await ch('energy')) === 'v2-cv-up|+1', await ch('energy'));
+        t('stress down = green (−1, lower is better)', (await ch('stress')) === 'v2-cv-up|−1', await ch('stress'));
+        t('sleep down = red (−0.5 h)', (await ch('sleep')) === 'v2-cv-down|−0.5 h', await ch('sleep'));
+        t('weight change shown without good/bad colour (−0.3 kg)', (await ch('kg')) === 'v2-cv-flat|−0.3 kg', await ch('kg'));
+        const words = await ev(`[].map.call(document.querySelectorAll('#v2-cv-words blockquote'), function (b) { return b.textContent; })`);
+        t('"In their words": both answers, photo markers removed', words.length === 2 && /Good week overall/.test(words[0]) && /Hip thrust felt strong/.test(words[1]) && !/PHOTO_/.test(words.join('')), words);
+        t('photos of both check-ins side by side (wk5 front | wk6 front, wk6 side)', (await count('#v2-cv-photos img')) === 3 && (await count('#v2-cv-photos .v2-ph-tile.is-empty')) === 1, await txt('#v2-cv-photos'));
+        await click('#v2-cv-photos [data-cv-ph="0"]'); await idle(200);
+        t('a photo opens full screen (check-in review lightbox)', await visible('#v2-ph-lb'));
+        await click('#v2-ph-lb .lb-x'); await idle(100);
+        const modes = await ev(`[].map.call(document.querySelectorAll('#v2-cv-modes [data-cv-mode]'), function (b) { return b.getAttribute('data-cv-mode') + ':' + (b.disabled ? 'off' : b.getAttribute('aria-pressed')); })`);
+        t('chips: previous pressed, 12 weeks off (not that much history)', J(modes) === J(['prev:true', '4w:false', '12w:off', 'start:false']), modes);
+        await click('[data-cv-mode="4w"]'); await idle(300);
+        t('vs 4 weeks before -> week 2', /^Week 2 · /.test(await thText('#v2-cv-cmp thead th:nth-child(2)')), await thText('#v2-cv-cmp thead th:nth-child(2)'));
+        await click('[data-cv-mode="start"]'); await idle(300);
+        t('vs starting -> week 1, energy +3', /^Week 1 · /.test(await thText('#v2-cv-cmp thead th:nth-child(2)')) && (await ch('energy')) === 'v2-cv-up|+3', await ch('energy'));
+        await ev(`(function () { var s = document.getElementById('v2-cv-ci'); s.selectedIndex = 3; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`); await idle(300);
+        t('pick another check-in (week 3): starting still week 1', /^Week 3 · /.test(await thText('#v2-cv-cmp thead th:nth-child(3)')) && /^Week 1 · /.test(await thText('#v2-cv-cmp thead th:nth-child(2)')));
+        await click('#v2-cv-print'); await idle(100);
+        t('Print opens the print dialog', (await ev(`__ui.dialogs.filter(function (d) { return d === 'print'; }).length`)) >= 1);
+        t('print hides the buttons (print stylesheet)', /v2-cv-noprint/.test(await ev(`[].map.call(document.querySelectorAll('style'), function (s) { return s.textContent; }).join('')`).then((x) => (x.match(/@media print \{\s*body\.v2-cv-on \.v2-cv-noprint[^}]*\}/) || [''])[0])));
+      }, { shot: 'cv_compare' });
+      await step('Trends: one line per check-in question, start / end / average / change', async () => {
+        await click('#v2-cv .v2-cv-nav a[href$="/trends"]'); await idle(500);
+        t('nav switches view (#/clients/priya_n/trends)', (await ev(`location.hash`)) === '#/clients/priya_n/trends');
+        t('5 charts (meals, training, energy, stress, sleep), each an SVG line', (await count('#v2-cv-trends [data-cv-trend]')) === 5 && (await count('#v2-cv-trends [data-cv-trend] svg path')) === 5);
+        const dd = (q, k) => txt(`[data-cv-trend="${q}"] dd[data-k="${k}"]`);
+        t('energy: start 5, end 8, average 6.5, change +3', (await dd('energy', 'start')) === '5' && (await dd('energy', 'end')) === '8' && (await dd('energy', 'avg')) === '6.5' && (await dd('energy', 'change')) === '+3',
+          [await dd('energy', 'start'), await dd('energy', 'end'), await dd('energy', 'avg'), await dd('energy', 'change')]);
+        t('stress falling = good (green −4)', /v2-cv-up/.test(await ev(`document.querySelector('[data-cv-trend="stress"] dd[data-k="change"] span').className`)) && (await dd('stress', 'change')) === '−4');
+        t('sleep in hours', (await dd('sleep', 'start')) === '6.5 h' && (await dd('sleep', 'end')) === '7 h');
+      }, { shot: 'cv_trends' });
+      await step('One check-in only (Tomasz), no logs at all (Hana), 90-day fallback (Ben)', async () => {
+        await go('#/clients/tomasz_b/compare', 700);
+        t('one check-in: note + single column, every chip off', (await visible('#v2-cv-only')) && (await count('#v2-cv-cmp thead th')) === 2 && (await count('#v2-cv-modes [data-cv-mode]:not([disabled])')) === 0);
+        t('one check-in: no photos message', /No progress photos with this check-in/.test(await txt('#v2-cv-photos')), await txt('#v2-cv-photos'));
+        await go('#/clients/tomasz_b/trends', 400);
+        t('one check-in: trends show the dot, change —', (await count('[data-cv-trend] svg circle')) === 5 && (await txt('[data-cv-trend="energy"] dd[data-k="change"]')) === '—');
+        await go('#/clients/tomasz_b/strength', 400);
+        t('one session: "First time" with nothing to compare', (await txt('#v2-cv-headline')) === 'Day 1: 0 exercises moved up, 0 need attention, 0 were replaced.' && J(await cvRows()) === J([['Deadlift', 'new']]), await txt('#v2-cv-headline'));
+        for (const v of ['strength', 'compare', 'trends']) {
+          await go('#/clients/hana_s/' + v, 500);
+          t(`no logs (Hana) ${v}: empty state + "last 90 days" note`, (await exists(`[data-cv-empty="${v}"]`)) && /last 90 days/.test(await txt('#v2-cv-body')), await txt('#v2-cv-body'));
+        }
+        await go('#/clients/ben_t/strength', 500);
+        t('history read failed (Ben): 90-day summary used, says so', /last 90 days/.test(await txt('#v2-cv-body')) && /^Day 1: /.test(await txt('#v2-cv-headline')) && (await cvCell('Bench Press', 'Set 1', 1)) === '8 × 70 kg', await txt('#v2-cv-body'));
+        await go('#/clients/priya_n/history', 400);
+        t('leaving a view for a normal tab hides it', !(await visible('#v2-cv')) && (await visible('#v2-cl-detail .v2-cd[data-key="priya_n"]')));
+        await go('#/clients', 300);
+      });
       await step('Add client form', async () => {
         await go('#/clients', 300);
         await click('#v2-cl-list .v2-btn.primary'); await idle(200);
@@ -1171,7 +1270,8 @@ const knownBug = (name, holds, detail) => {
         await go('#/today');
       }, { shot: 'today' });
       for (const [name, hash] of [['activity', '#/activity'], ['renewals', '#/renewals'], ['clients', '#/clients'], ['client_overview', '#/clients/priya_n'], ['client_progress', '#/clients/kwame_a/progress'],
-        ['client_training', '#/clients/priya_n/training'], ['checkins', '#/check-ins'], ['checkin_review', '#/check-ins/priya_n/' + encodeURIComponent(FX.ciTs.priya)],
+        ['client_training', '#/clients/priya_n/training'], ['client_strength', '#/clients/priya_n/strength'], ['client_compare', '#/clients/priya_n/compare'], ['client_trends', '#/clients/priya_n/trends'],
+        ['checkins', '#/check-ins'], ['checkin_review', '#/check-ins/priya_n/' + encodeURIComponent(FX.ciTs.priya)],
         ['onboarding', '#/onboarding'], ['admin', '#/admin']]) {
         await step('Phone: ' + name, async () => {
           await go(hash, 600);
@@ -1186,6 +1286,11 @@ const knownBug = (name, holds, detail) => {
         t('journey panel opens full-width', await visible('#v2-tq-panel'));
         await shot('journey_panel');
         await click('#v2-tq-panel [data-tqclose]');
+      });
+      await step('Phone: page load straight onto a view (#/clients/priya_n/trends)', async () => {
+        await boot('?fresh=1&direct=1#/clients/priya_n/trends');   // a new query: a hash-only change would not reload
+        t('view drawn on first load', (await visible('#v2-cv')) && (await count('#v2-cv-trends [data-cv-trend]')) === 5 && (await ev(`document.getElementById('v2-cl-detail').hidden && document.getElementById('v2-cl-list').hidden`)));
+        t('no horizontal page scroll', await ev(`document.documentElement.scrollWidth <= window.innerWidth + 1`), await ev(`[document.documentElement.scrollWidth, window.innerWidth]`));
       });
     }
 

@@ -14387,6 +14387,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   var FROM_ENGINE = { overview: 'overview', progress: 'progress', program: 'nutrition', history: 'history',
                       'v2-checkins': 'checkins', 'v2-account': 'account' };
   var tabOf = {};            // storageKey → V2 tab
+  var CV_VIEWS = { strength: 1, compare: 1, trends: 1 };   // full-width views drawn by ui-v2-cv-js (#/clients/<key>/<view>)
   var current = null;        // storageKey whose detail is open (mirrors _cdOwnerKey while on a client route)
   var listScroll = 0;
 
@@ -14770,6 +14771,8 @@ window.addEventListener('beforeinstallprompt', (e) => {
               '<button class="cd3-more-item" onclick="openReviewModal(\'' + k + '\');_cd3CloseMoreMenus()">Log review</button>' +
             '</div></div></div></div>' +
       quickStats(c) +
+      '<div class="v2-cd-cvbar">' + [['strength', 'Strength'], ['compare', 'Compare check-ins'], ['trends', 'Trends']].map(function (v) {
+        return '<a class="v2-btn sm" data-cv="' + v[0] + '" href="' + base + '/' + v[0] + '">' + v[1] + '</a>'; }).join('') + '</div>' +
       '<nav class="v2-cd-tabs" role="tablist">' + TABS.map(function (t) {
         return '<a role="tab" class="v2-cd-tab' + (t[0] === tab ? ' active' : '') + '" aria-selected="' + (t[0] === tab) + '" href="' +
           (t[0] === 'overview' ? base : base + '/' + t[0]) + '">' + t[1] + '</a>'; }).join('') + '</nav>' +
@@ -14885,9 +14888,12 @@ window.addEventListener('beforeinstallprompt', (e) => {
   }
   function onRoute() {
     var r = parse();
+    var cvOn = !!(r && r.key && r.tab && CV_VIEWS[r.tab] && findClient(r.key));
+    if (UIV2.cv) UIV2.cv.show(cvOn ? r.key : null, cvOn ? r.tab : null);
     if (!r) { leaveDetail(); return; }
     if (!r.key) { leaveDetail(); showList(); return; }
     if (!findClient(r.key)) return showNotFound(r.key);
+    if (cvOn) { listEl.hidden = true; detailEl.hidden = true; closeMenu(); return; }
     var tab = r.tab && ENGINE[r.tab] ? r.tab : 'overview';
     if (r.tab && (!ENGINE[r.tab] || r.tab === 'overview')) {
       try { history.replaceState(null, '', location.pathname + location.search + '#/clients/' + encodeURIComponent(r.key) + (tab === 'overview' ? '' : '/' + tab)); } catch (e) {}
@@ -15343,6 +15349,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
     });
     return sec;
   }
+  UIV2.phx = { load: phLoad, pick: phPick, label: phLabel, open: lbOpen, views: PH_VIEWS };   // reused by ui-v2-cv-js (Compare check-ins)
   // ── FOOD (Omar 2026-11-19): what the client ate in the 7 days up to this check-in ──
   // Plan meals they ticked + foods they logged themselves ("Log food" in the client app), day total against the
   // plan's calories for that day (clients/<key>/expected.json). Read only; one foodLogGet per client per 5 min.
@@ -15623,6 +15630,470 @@ window.addEventListener('beforeinstallprompt', (e) => {
   onRoute();
 })();
 // ─── UI_V2 PHASE 3 END ─────────────────────────────────────────────────────
+</script>
+<style id="ui-v2-cv-css">
+/* ─── COACHVAULT VIEWS CSS (Omar 2026-11-27): Strength · Compare check-ins · Trends ─── scoped to #v2-cv / .v2-cd-cvbar */
+.v2-cd-cvbar { display: flex; gap: 8px; flex-wrap: wrap; margin: -4px 0 16px; }
+#v2-cv[hidden] { display: none !important; }
+#v2-cv .v2-cd-top { margin-bottom: 12px; }
+.v2-cv-nav { display: inline-flex; background: var(--v2-ws); border-radius: 9px; padding: 3px; gap: 2px; }
+.v2-cv-nav a { padding: 6px 12px; border-radius: 7px; font: 600 12px 'Inter', system-ui, sans-serif; color: var(--v2-ink2); text-decoration: none; white-space: nowrap; }
+.v2-cv-nav a[aria-current="page"] { background: var(--v2-card); color: var(--v2-ink); box-shadow: 0 1px 3px rgba(20,22,30,.12); }
+.v2-cv-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+.v2-cv-bar label { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--v2-muted); font-weight: 500; }
+.v2-cv-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.v2-cv-chips > span { font-size: 12px; color: var(--v2-muted); }
+.v2-cv-chip { border: 1px solid var(--v2-line); background: var(--v2-card); border-radius: 14px; height: 28px; padding: 0 12px; font: 600 12px 'Inter', system-ui, sans-serif; color: var(--v2-ink2); cursor: pointer; white-space: nowrap; }
+.v2-cv-chip[aria-pressed="true"] { background: var(--v2-ink); border-color: var(--v2-ink); color: #fff; }
+.v2-cv-chip:disabled { opacity: .4; cursor: default; }
+.v2-cv-seg { display: inline-flex; background: var(--v2-ws); border-radius: 9px; padding: 3px; gap: 2px; }
+.v2-cv-seg button { border: 0; background: transparent; padding: 6px 12px; border-radius: 7px; font: 600 12px 'Inter', system-ui, sans-serif; color: var(--v2-ink2); cursor: pointer; white-space: nowrap; }
+.v2-cv-seg button[aria-pressed="true"] { background: var(--v2-card); color: var(--v2-ink); box-shadow: 0 1px 3px rgba(20,22,30,.12); }
+.v2-cv-seg button:disabled { opacity: .4; cursor: default; }
+.v2-cv-head { font-size: 17px; font-weight: 600; letter-spacing: -.01em; color: var(--v2-ink); margin: 0 0 14px; text-wrap: balance; }
+.v2-cv-note { font-size: 12.5px; color: var(--v2-muted); margin: 0 0 12px; }
+.v2-cv-empty { padding: 28px 20px; text-align: center; color: var(--v2-muted); }
+.v2-cv-empty b { display: block; color: var(--v2-ink); font-size: 15px; margin-bottom: 4px; }
+.v2-cv-scroll { overflow-x: auto; }
+.v2-cv-tbl { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.v2-cv-tbl th, .v2-cv-tbl td { padding: 7px 12px; text-align: left; border-bottom: 1px solid var(--v2-line2); white-space: nowrap; }
+.v2-cv-tbl thead th { font-size: 11px; font-weight: 600; color: var(--v2-muted); text-transform: uppercase; letter-spacing: .04em; background: var(--v2-ws); position: sticky; top: 0; }
+.v2-cv-tbl td.is-new, .v2-cv-tbl th.is-new { background: var(--v2-accent-soft); }
+.v2-cv-tbl thead th.is-new { color: var(--v2-accent-ink); }
+.v2-cv-tbl tr.v2-cv-ex td { background: var(--v2-card); padding-top: 16px; border-bottom: 1px solid var(--v2-line); white-space: normal; }
+.v2-cv-tbl tr.v2-cv-ex b { font-size: 14px; color: var(--v2-ink); margin-right: 8px; }
+.v2-cv-tbl tr.v2-cv-ex .v2-cv-why { font-size: 12px; color: var(--v2-muted); margin-left: 6px; }
+.v2-cv-tbl tr.v2-cv-vol td { font-weight: 600; color: var(--v2-ink); }
+.v2-cv-tbl tr.v2-cv-done td { font-size: 12px; color: var(--v2-blue); }
+.v2-cv-tbl td.lbl { color: var(--v2-ink2); }
+.v2-cv-tbl td.miss { color: var(--v2-muted); }
+.v2-cv-up { color: var(--v2-accent-ink); font-weight: 600; }
+.v2-cv-down { color: var(--v2-red); font-weight: 600; }
+.v2-cv-flat { color: var(--v2-muted); }
+.v2-cv-words { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 16px 16px; }
+.v2-cv-words blockquote { margin: 0; background: var(--v2-ws); border-radius: 10px; padding: 12px 14px; font-size: 13.5px; color: var(--v2-ink); white-space: pre-wrap; }
+.v2-cv-words blockquote span { display: block; font-size: 11px; font-weight: 600; color: var(--v2-muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; white-space: normal; }
+.v2-cv-sec { margin-bottom: 16px; }
+.v2-cv-sec h2 { font: 600 15px/1.3 'Inter', system-ui, sans-serif; margin: 0; padding: 16px 16px 10px; color: var(--v2-ink); }
+.v2-cv-ph { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 0 16px 16px; }
+.v2-cv-ph .v2-ph-tile { max-height: 420px; }
+.v2-cv-ph .v2-cv-phh { font-size: 11px; font-weight: 600; color: var(--v2-muted); text-transform: uppercase; letter-spacing: .04em; }
+.v2-cv-phnote { padding: 0 16px 16px; margin: 0; color: var(--v2-muted); font-size: 13px; }
+.v2-cv-trends { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.v2-cv-tr { padding: 14px 16px; display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 12px; align-items: center; }
+.v2-cv-tr h3 { grid-column: 1 / -1; margin: 0; font: 600 14px 'Inter', system-ui, sans-serif; color: var(--v2-ink); }
+.v2-cv-tr h3 span { font-weight: 500; color: var(--v2-muted); font-size: 12px; margin-left: 6px; }
+.v2-cv-tr svg { width: 100%; height: 96px; display: block; overflow: visible; }
+.v2-cv-tr dl { margin: 0; display: grid; grid-template-columns: auto auto; gap: 4px 10px; font-size: 12.5px; }
+.v2-cv-tr dt { color: var(--v2-muted); }
+.v2-cv-tr dd { margin: 0; text-align: right; font-weight: 600; color: var(--v2-ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) {
+  .v2-cv-trends { grid-template-columns: minmax(0, 1fr); }
+  .v2-cv-tr { grid-template-columns: minmax(0, 1fr); }
+  .v2-cv-words { grid-template-columns: minmax(0, 1fr); }
+  .v2-cv-tbl th, .v2-cv-tbl td { padding: 6px 8px; }
+}
+@media print {
+  body.v2-cv-on .v2-cv-noprint { display: none !important; }
+  body.v2-cv-on .v2-cv-tbl thead th { position: static; }
+  body.v2-cv-on .v2-card { box-shadow: none; break-inside: avoid; }
+  body.v2-cv-on .v2-cv-ph .v2-ph-tile { max-height: 300px; }
+}
+/* ─── COACHVAULT VIEWS CSS END ─── */
+</style>
+<script id="ui-v2-cv-js">
+// ─── COACHVAULT VIEWS (Omar 2026-11-27): Strength · Compare check-ins · Trends ─────────────────────────────────────
+// Read-only views on the V2 client page, each a route (#/clients/<key>/strength | compare | trends) that Phase 2's
+// router hands to UIV2.cv.show(). Data: one coachClientHistory read per client (detail:true: every set with its swap
+// and day, every check-in with the client's words), cached 5 min; if that read fails or the API is older, the
+// dashboard's 90-day summary is used and the page says so. Program day names and target reps come from the existing
+// clientProgram read (_pgLoadProgram). Photos reuse the check-in review's loader + lightbox (UIV2.phx). No writes.
+(function () {
+  var UIV2 = window.UIV2;
+  if (!UIV2 || !UIV2.enabled) return;
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  };
+  var enc = encodeURIComponent, DAY = 864e5;
+  var findClient = function (key) { return ((typeof COACH !== 'undefined' && COACH.clients) || []).find(function (c) { return c.storageKey === key; }) || null; };
+  var dash = function (key) { return (typeof _dashboardData !== 'undefined' && _dashboardData && _dashboardData[key]) || null; };
+  var CV = UIV2.cv = {};
+  var VIEWS = { strength: 'Strength', compare: 'Compare check-ins', trends: 'Trends' };
+  var page = $('v2-page-clients');
+  var root = document.createElement('div'); root.id = 'v2-cv'; root.hidden = true;
+  if (page) page.appendChild(root);
+  var S = { key: null, view: null, data: null, prog: null, tok: 0, day: {}, n: 4, ciA: {}, mode: {} };
+
+  // ── data ──
+  var HIST = {}, TTL = 5 * 60 * 1000;
+  function num(v) { if (v === null || v === undefined || v === '') return null; var n = Number(v); return isFinite(n) ? n : null; }
+  function ms(ts) { var t = Date.parse(ts || ''); return isNaN(t) ? null : t; }
+  function sydDay(t) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date(t)); } catch (e) { return new Date(t).toISOString().slice(0, 10); } }
+  function dayLabel(day) { return new Date(day + 'T00:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }); }
+  function shortDate(t) { return new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Australia/Sydney' }); }
+  function stripTokens(s) { return String(s == null ? '' : s).replace(/\s*\[PHOTO_[A-Z]+:[^\]]*\]/g, '').trim(); }
+  function shape(key, j) {
+    var sum = dash(key) || {};
+    var full = !!(j && j.ok !== false && Array.isArray(j.workouts) && Array.isArray(j.checkins));
+    // an older API (no detail columns) has no day / swap per set: the 90-day summary has both, so use that instead
+    var fullW = full && (!j.workouts.length || 'day_index' in j.workouts[0]);
+    var W = fullW
+      ? j.workouts.map(function (r) { return { t: ms(r.logged_at), ex: String(r.exercise_name || '').trim(), rx: r.prescribed_exercise_name ? String(r.prescribed_exercise_name).trim() : null, w: r.weight, s: r.sets_done, r: r.reps_done, phase: r.phase_key, day: r.day_index }; })
+      : (sum.recentWorkouts || []).map(function (r) { return { t: ms(r.timestamp), ex: String(r.exerciseName || '').trim(), rx: r.prescribedExerciseName ? String(r.prescribedExerciseName).trim() : null, w: r.weightActual, s: r.setsActual, r: r.repsActual, phase: r.phase, day: r.dayIdx }; });
+    var sumNotes = {};
+    (sum.recentCheckIns || []).forEach(function (c) { sumNotes[ms(c.timestamp)] = c.notes; });
+    var C = full
+      ? j.checkins.map(function (r) { var t = ms(r.submitted_at); return { t: t, week: r.week_number, kg: num(r.weight_kg), energy: num(r.energy_1to10), sleep: num(r.sleep_hours), stress: num(r.stress_1to10), diet: num(r.diet_adherence_1to10), training: num(r.training_adherence_1to10), notes: r.notes !== undefined ? r.notes : sumNotes[t] }; })
+      : (sum.recentCheckIns || []).map(function (r) { return { t: ms(r.timestamp), week: r.week, kg: num(r.weightKg), energy: num(r.energy1to10), sleep: num(r.sleepHours), stress: num(r.stress1to10), diet: num(r.dietAdherence1to10), training: num(r.trainingAdherence1to10), notes: r.notes }; });
+    var byT = function (a, b) { return a.t - b.t; };
+    return { workouts: W.filter(function (r) { return r.t != null && r.ex; }).sort(byT), checkins: C.filter(function (r) { return r.t != null; }).sort(byT),
+             partialW: !fullW, partialC: !full, noSum: !dash(key) };
+  }
+  function load(key) {
+    var h = HIST[key];
+    if (h && h.data && Date.now() - h.at < TTL) return Promise.resolve(h.data);
+    if (h && h.p) return h.p;
+    var p = Promise.resolve().then(function () { return coachFetch('coachClientHistory', { storageKey: key, detail: true }); })
+      .then(function (j) { return shape(key, j); }, function () { return shape(key, null); })
+      .then(function (d) { HIST[key] = { at: Date.now(), data: d }; return d; });
+    HIST[key] = { p: p };
+    return p;
+  }
+  function loadProgram(key) {
+    if (typeof _pgLoadProgram !== 'function') return Promise.resolve(null);
+    return Promise.resolve().then(function () { return _pgLoadProgram(key); }).catch(function () { return null; });
+  }
+
+  // ── strength maths ──
+  function list(v) { return String(v == null ? '' : v).split(/[,;]/).map(function (x) { return x.trim(); }).filter(Boolean); }
+  function load1(text) {             // one logged load -> { n, unit, kg } ; kg null when it is not a number (BW, band...)
+    var m = /^(\d+(?:\.\d+)?)\s*(kgs?|lbs?|pounds?)?\.?\s*$/i.exec(String(text || '').trim());
+    if (!m) return { n: null, unit: '', kg: null, text: String(text || '').trim() };
+    var n = Number(m[1]), lb = !!m[2] && /^(lb|pound)/i.test(m[2]);
+    return { n: n, unit: lb ? 'lb' : 'kg', kg: lb ? n * 0.45359237 : n, text: '' };
+  }
+  function setsOf(row) {
+    var reps = list(row.r), ws = list(row.w), n = parseInt(row.s, 10);
+    var x = reps.length === 1 && /^(\d+)\s*[x×]\s*(\d+)$/i.exec(reps[0]);       // legacy "3x8" in the reps box
+    if (x) { n = +x[1]; reps = [x[2]]; }
+    var count = Math.max(reps.length, ws.length, n > 0 && n <= 20 ? n : 0);
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var r = reps.length ? reps[Math.min(i, reps.length - 1)] : '', w = ws.length ? ws[Math.min(i, ws.length - 1)] : '';
+      var ld = load1(w), rn = /^\d+(\.\d+)?$/.test(r) ? Number(r) : null;
+      out.push({ reps: rn, repsText: r, ld: ld });
+    }
+    return out;
+  }
+  function fmtN(n) { return String(Math.round(n * 100) / 100); }
+  function cellText(st) {
+    if (!st) return '';
+    var w = st.ld.n != null ? fmtN(st.ld.n) + ' ' + st.ld.unit : st.ld.text;
+    var r = st.reps != null ? fmtN(st.reps) : st.repsText;
+    return r && w ? r + ' × ' + w : (r || w || '✓');
+  }
+  function volume(sets) {
+    var v = 0, any = false;
+    sets.forEach(function (s) { if (s.reps != null && s.ld.kg != null) { v += s.reps * s.ld.kg; any = true; } });
+    return any ? v : null;
+  }
+  function best(sets) {             // heaviest load and the reps done at it; total reps
+    var top = null, at = 0, tot = 0;
+    sets.forEach(function (s) {
+      if (s.reps != null) tot += s.reps;
+      if (s.ld.kg == null) return;
+      if (top == null || s.ld.kg > top + 1e-9) { top = s.ld.kg; at = s.reps || 0; }
+      else if (Math.abs(s.ld.kg - top) < 1e-9) at += s.reps || 0;
+    });
+    return { top: top, at: at, tot: tot };
+  }
+  function status(slot, sessions) {
+    var L = sessions[0], lr = L && L.ex[slot];
+    if (!lr) return { k: 'attn', why: 'Not logged last session' };
+    if (lr.rx) return { k: 'swap', why: 'Did ' + lr.ex + ' instead' };
+    var prev = null;
+    for (var i = 1; i < sessions.length && !prev; i++) { var p = sessions[i].ex[slot]; if (p && !p.rx && p.ex === lr.ex) prev = p; }
+    if (!prev) return { k: 'new', why: 'First time logged' };
+    var a = best(setsOf(lr)), b = best(setsOf(prev));
+    if (a.top != null && b.top != null) {
+      if (a.top > b.top + 1e-9) return { k: 'up', why: 'More weight than last time' };
+      if (a.top < b.top - 1e-9) return { k: 'attn', why: 'Less weight than last time' };
+      if (a.at > b.at) return { k: 'up', why: 'More reps at the same weight' };
+      if (a.at < b.at) return { k: 'attn', why: 'Fewer reps at the same weight' };
+      return { k: 'same', why: 'Same as last time' };
+    }
+    if (a.tot > b.tot) return { k: 'up', why: 'More reps than last time' };
+    if (a.tot < b.tot) return { k: 'attn', why: 'Fewer reps than last time' };
+    return { k: 'same', why: 'Same as last time' };
+  }
+  var CHIP = { up: ['green', 'Moved up'], attn: ['red', 'Needs attention'], swap: ['blue', 'Replaced'], same: ['grey', 'Same as last time'], new: ['grey', 'First time'] };
+  function progDay(prog, phase, day) {
+    try { var ph = prog && prog.phases && prog.phases[String(phase)]; var d = ph && Array.isArray(ph.days) ? ph.days[day] : null; return d && typeof d === 'object' ? d : null; } catch (e) { return null; }
+  }
+  function strengthModel(d, prog) {
+    var days = {}, order = [];
+    d.workouts.forEach(function (r) {
+      var hasDay = r.day != null && r.day !== '' && isFinite(Number(r.day));
+      var k = hasDay ? String(r.phase == null ? '' : r.phase) + '|' + Number(r.day) : 'other';
+      var g = days[k] || (days[k] = { key: k, phase: hasDay ? r.phase : null, day: hasDay ? Number(r.day) : null, rows: [], last: 0 });
+      if (order.indexOf(k) < 0) order.push(k);
+      g.rows.push(r); if (r.t > g.last) g.last = r.t;
+    });
+    var phases = {};
+    order.forEach(function (k) { if (days[k].phase != null) phases[String(days[k].phase)] = 1; });
+    var multi = Object.keys(phases).length > 1;
+    var out = order.map(function (k) {
+      var g = days[k], pd = g.day != null ? progDay(prog, g.phase, g.day) : null;
+      var name = k === 'other' ? 'Other logs' : String((pd && (pd.name || pd.label || pd.title)) || ('Day ' + (g.day + 1)));
+      g.label = name + (multi && g.phase != null && k !== 'other' ? ' · Phase ' + g.phase : '');
+      g.prog = pd;
+      return g;
+    });
+    return out.sort(function (a, b) { return b.last - a.last; });
+  }
+  function sessionsOf(g) {
+    var by = {};
+    g.rows.forEach(function (r) {
+      var day = sydDay(r.t), s = by[day] || (by[day] = { day: day, t: r.t, ex: {} });
+      s.ex[r.rx || r.ex] = r;                             // a swap fills the slot of the exercise it replaced
+      if (r.t > s.t) s.t = r.t;
+    });
+    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.t - a.t; });
+  }
+  function strengthHtml(key, d, prog) {
+    var note = d.partialW ? '<p class="v2-cv-note">Showing the last 90 days only (the full history did not load).</p>' : '';
+    var days = strengthModel(d, prog);
+    if (!days.length) return note + '<div class="v2-card v2-cv-empty" data-cv-empty="strength"><b>No workouts logged yet.</b>Sets the client logs in the app show here, session by session.</div>';
+    var sel = days.filter(function (g) { return g.key === S.day[key]; })[0] || days[0];
+    S.day[key] = sel.key;
+    var weekAgo = Date.now() - 7 * DAY, recent = days.filter(function (g) { return g.last >= weekAgo; });
+    var bar = '<div class="v2-cv-bar v2-cv-noprint"><label>Workout <select class="v2-select" id="v2-cv-day" aria-label="Workout day">' +
+      days.map(function (g) { return '<option value="' + esc(g.key) + '"' + (g === sel ? ' selected' : '') + '>' + esc(g.label) + '</option>'; }).join('') + '</select></label>' +
+      (recent.length ? '<span class="v2-cv-chips" id="v2-cv-recent"><span>Done in the last 7 days:</span>' + recent.map(function (g) {
+        return '<button type="button" class="v2-cv-chip" data-cv-day="' + esc(g.key) + '" aria-pressed="' + (g === sel) + '">' + esc(g.label) + '</button>'; }).join('') + '</span>' : '') +
+      '<span class="v2-cv-seg" role="group" aria-label="Sessions shown" id="v2-cv-n">' + [2, 4, 8].map(function (n) {
+        return '<button type="button" data-cv-n="' + n + '" aria-pressed="' + (S.n === n) + '">Last ' + n + '</button>'; }).join('') + '</span></div>';
+    var sessions = sessionsOf(sel), shown = sessions.slice(0, S.n);
+    // slots: the program's exercises for this day first (in order), then anything else logged, newest session first
+    var slots = [], target = {};
+    if (sel.prog && Array.isArray(sel.prog.exercises)) sel.prog.exercises.forEach(function (e) {
+      var n = String((e && e.name) || '').trim(); if (!n || slots.indexOf(n) >= 0) return;
+      slots.push(n); target[n] = { sets: parseInt(e.sets, 10) || 0, reps: e.reps != null ? String(e.reps) : '' };
+    });
+    sessions.forEach(function (s) { Object.keys(s.ex).forEach(function (n) { if (slots.indexOf(n) < 0) slots.push(n); }); });
+    var info = slots.map(function (n, i) { return { slot: n, i: i, st: status(n, sessions) }; });
+    var cnt = { up: 0, attn: 0, swap: 0 };
+    info.forEach(function (x) { if (cnt[x.st.k] != null) cnt[x.st.k]++; });
+    info.sort(function (a, b) { return ((a.st.k === 'attn' ? 0 : 1) - (b.st.k === 'attn' ? 0 : 1)) || a.i - b.i; });
+    var head = '<p class="v2-cv-head" id="v2-cv-headline">' + esc(sel.label) + ': ' + cnt.up + (cnt.up === 1 ? ' exercise' : ' exercises') + ' moved up, ' +
+      cnt.attn + (cnt.attn === 1 ? ' needs' : ' need') + ' attention, ' + cnt.swap + (cnt.swap === 1 ? ' was' : ' were') + ' replaced.</p>';
+    var cols = shown.length;
+    var th = '<thead><tr><th>Exercise / set</th><th>Target</th>' + shown.map(function (s, i) {
+      return '<th class="' + (i === 0 ? 'is-new' : '') + '">' + esc(dayLabel(s.day)) + (i === 0 ? ' · latest' : '') + '</th>'; }).join('') + '</tr></thead>';
+    var body = info.map(function (x) {
+      var slot = x.slot, cells = shown.map(function (s) { var r = s.ex[slot]; return r ? setsOf(r) : null; });
+      var nSets = Math.max(target[slot] ? target[slot].sets : 0, Math.max.apply(null, cells.map(function (c) { return c ? c.length : 0; }).concat([0])));
+      var chip = CHIP[x.st.k];
+      var h = '<tr class="v2-cv-ex" data-cv-ex="' + esc(slot) + '" data-cv-st="' + x.st.k + '"><td colspan="' + (cols + 2) + '"><b>' + esc(slot) + '</b><span class="v2-chip ' + chip[0] + '">' + chip[1] + '</span>' +
+        '<span class="v2-cv-why">' + esc(x.st.why) + '</span></td></tr>';
+      if (shown.some(function (s) { var r = s.ex[slot]; return r && r.rx; })) {
+        h += '<tr class="v2-cv-done"><td class="lbl">Exercise done</td><td></td>' + shown.map(function (s, i) {
+          var r = s.ex[slot]; return '<td class="' + (i === 0 ? 'is-new' : '') + '">' + (r && r.rx ? '↺ ' + esc(r.ex) : r ? 'As planned' : '') + '</td>'; }).join('') + '</tr>';
+      }
+      for (var k = 0; k < Math.max(nSets, 1); k++) {
+        h += '<tr><td class="lbl">Set ' + (k + 1) + '</td><td>' + esc(target[slot] && target[slot].reps && (!target[slot].sets || k < target[slot].sets) ? target[slot].reps + ' reps' : '—') + '</td>' +
+          shown.map(function (s, i) {
+            var c = cells[i], t = c && c[k] ? cellText(c[k]) : '';
+            return '<td class="' + (i === 0 ? 'is-new' : '') + (t ? '' : ' miss') + '"' + (!c ? ' title="Not logged this session"' : '') + '>' + (t ? esc(t) : '—') + '</td>';
+          }).join('') + '</tr>';
+      }
+      h += '<tr class="v2-cv-vol"><td class="lbl">Volume</td><td></td>' + shown.map(function (s, i) {
+        var c = cells[i], v = c ? volume(c) : null;
+        return '<td class="' + (i === 0 ? 'is-new' : '') + '">' + (v != null ? Math.round(v).toLocaleString('en-AU') + ' kg' : '—') + '</td>'; }).join('') + '</tr>';
+      return h;
+    }).join('');
+    var lbs = d.workouts.some(function (r) { return list(r.w).some(function (w) { return load1(w).unit === 'lb'; }); });
+    return note + bar + head +
+      '<div class="v2-card v2-cv-scroll"><table class="v2-cv-tbl" id="v2-cv-strength">' + th + '<tbody>' + body + '</tbody></table></div>' +
+      '<p class="v2-cv-note" style="margin-top:10px">Each cell is reps × weight as the client logged it. Volume = reps × kg added up' + (lbs ? ' (pounds turned into kg)' : '') + '. ' +
+      'Moved up = more weight, or more reps at the same weight, than the session before.</p>';
+  }
+
+  // ── check-ins ──
+  var QS = [['diet', 'Meals on plan', 1, 10], ['training', 'Training', 1, 10], ['energy', 'Energy', 1, 10], ['stress', 'Stress', -1, 10], ['sleep', 'Sleep (hours)', 1, 0]];
+  function ciName(ci) { return (ci.week != null && ci.week !== '' ? 'Week ' + ci.week + ' · ' : '') + shortDate(ci.t); }
+  function fmtV(v, q) { return v == null ? '—' : (q === 'kg' ? v.toFixed(1) + ' kg' : q === 'sleep' ? fmtN(v) + ' h' : fmtN(v) + '/10'); }
+  function change(a, b, dir, unit) {
+    if (a == null || b == null) return '<span class="v2-cv-flat">—</span>';
+    var dlt = Math.round((b - a) * 10) / 10;
+    if (!dlt) return '<span class="v2-cv-flat">no change</span>';
+    var cls = !dir ? 'v2-cv-flat' : (dlt > 0) === (dir > 0) ? 'v2-cv-up' : 'v2-cv-down';
+    return '<span class="' + cls + '">' + (dlt > 0 ? '+' : '−') + fmtN(Math.abs(dlt)) + (unit || '') + '</span>';
+  }
+  function pickB(list, a, mode) {
+    var older = list.filter(function (c) { return c.t < a.t; });          // list is newest first
+    if (!older.length) return null;
+    if (mode === 'prev') return older[0];
+    if (mode === 'start') return older[older.length - 1];
+    var target = a.t - (mode === '4w' ? 28 : 84) * DAY, bestC = null, bd = Infinity;
+    older.forEach(function (c) { if (c.t > target + 3.5 * DAY) return; var dd = Math.abs(c.t - target); if (dd < bd) { bd = dd; bestC = c; } });
+    return bestC;
+  }
+  var MODES = [['prev', 'vs previous'], ['4w', 'vs 4 weeks before'], ['12w', 'vs 12 weeks before'], ['start', 'vs starting']];
+  function compareHtml(key, d) {
+    var note = d.partialC ? '<p class="v2-cv-note">Showing the last 90 days only (the full history did not load).</p>' : '';
+    var desc = d.checkins.slice().reverse();
+    if (!desc.length) return note + '<div class="v2-card v2-cv-empty" data-cv-empty="compare"><b>No check-ins yet.</b>Once the client sends check-ins you can put any two side by side here.</div>';
+    var a = desc.filter(function (c) { return c.t === S.ciA[key]; })[0] || desc[0];
+    S.ciA[key] = a.t;
+    var mode = S.mode[key] || 'prev';
+    if (!pickB(desc, a, mode)) mode = MODES.map(function (m) { return m[0]; }).filter(function (m) { return pickB(desc, a, m); })[0] || 'prev';
+    S.mode[key] = mode;
+    var b = pickB(desc, a, mode);
+    var bar = '<div class="v2-cv-bar v2-cv-noprint"><label>Check-in <select class="v2-select" id="v2-cv-ci" aria-label="Check-in to compare">' +
+      desc.map(function (c) { return '<option value="' + c.t + '"' + (c === a ? ' selected' : '') + '>' + esc(ciName(c)) + '</option>'; }).join('') + '</select></label>' +
+      '<span class="v2-cv-chips" id="v2-cv-modes">' + MODES.map(function (m) {
+        return '<button type="button" class="v2-cv-chip" data-cv-mode="' + m[0] + '" aria-pressed="' + (b && mode === m[0]) + '"' + (pickB(desc, a, m[0]) ? '' : ' disabled') + '>' + m[1] + '</button>'; }).join('') + '</span></div>';
+    var only = desc.length === 1 ? '<p class="v2-cv-note" id="v2-cv-only">Only one check-in so far. You can compare once the next one comes in.</p>' : '';
+    var cols = b ? [b, a] : [a];
+    var row = function (label, q, dir, unit) {
+      return '<tr data-cv-q="' + q + '"><td class="lbl">' + label + '</td>' + cols.map(function (c, i) {
+        return '<td class="' + (i === cols.length - 1 ? 'is-new' : '') + '">' + esc(fmtV(c[q], q)) + '</td>'; }).join('') +
+        (b ? '<td>' + change(b[q], a[q], dir, unit) + '</td>' : '') + '</tr>';
+    };
+    var tbl = '<div class="v2-card v2-cv-scroll v2-cv-sec"><table class="v2-cv-tbl" id="v2-cv-cmp"><thead><tr><th></th>' + cols.map(function (c, i) {
+        return '<th class="' + (i === cols.length - 1 ? 'is-new' : '') + '">' + esc(ciName(c)) + '</th>'; }).join('') + (b ? '<th>Change</th>' : '') + '</tr></thead><tbody>' +
+      row('Weight', 'kg', 0, ' kg') + QS.map(function (q) { return row(q[1], q[0], q[2], q[0] === 'sleep' ? ' h' : ''); }).join('') + '</tbody></table></div>';
+    var words = '<div class="v2-card v2-cv-sec"><h2>In their words</h2><div class="v2-cv-words" id="v2-cv-words">' + cols.map(function (c) {
+      var t = stripTokens(c.notes);
+      return '<blockquote><span>' + esc(ciName(c)) + '</span>' + (t ? esc(t) : '<i class="v2-muted">Nothing written.</i>') + '</blockquote>'; }).join('') + '</div></div>';
+    var photos = '<div class="v2-card v2-cv-sec"><h2>Progress photos</h2><div id="v2-cv-photos"><p class="v2-cv-phnote">Loading photos…</p></div></div>';
+    return note + bar + only + tbl + words + photos;
+  }
+  function fillPhotos(key, cols) {
+    var box = $('v2-cv-photos'), PX = UIV2.phx;
+    if (!box) return;
+    if (!PX) { box.innerHTML = '<p class="v2-cv-phnote">Photos are not available here.</p>'; return; }
+    var tok = S.tok;
+    PX.load(key).then(function (groups) {
+      if (tok !== S.tok || !box.isConnected) return;
+      var gs = cols.map(function (c) { return PX.pick(groups, c.week, new Date(c.t).toISOString()).cur; });
+      if (!gs.some(Boolean)) { box.innerHTML = '<p class="v2-cv-phnote" data-cv-nophotos="1">No progress photos with ' + (cols.length > 1 ? 'these check-ins' : 'this check-in') + '.</p>'; return; }
+      var items = [], views = PX.views.filter(function (v) { return gs.some(function (g) { return g && g[v]; }); });
+      var html = '<div class="v2-cv-ph" style="grid-template-columns:repeat(' + cols.length + ',minmax(0,1fr))">' +
+        cols.map(function (c) { return '<div class="v2-cv-phh">' + esc(ciName(c)) + '</div>'; }).join('');
+      views.forEach(function (v) {
+        gs.forEach(function (g, i) {
+          if (!g || !g[v]) { html += '<div class="v2-ph-tile is-empty">' + esc(v) + ' —</div>'; return; }
+          var cap = ciName(cols[i]) + ' · ' + v;
+          items.push({ url: g[v], cap: cap });
+          html += '<button type="button" class="v2-ph-tile" data-cv-ph="' + (items.length - 1) + '" aria-label="Open ' + esc(cap) + '"><img src="' + esc(g[v]) + '" alt="' + esc(cap) + '" loading="lazy"><span class="v2-ph-tag">' + esc(v) + '</span></button>';
+        });
+      });
+      box.innerHTML = html + '</div>';
+      box.onclick = function (e) { var t = e.target.closest('[data-cv-ph]'); if (t) PX.open(items, +t.getAttribute('data-cv-ph')); };
+    }, function (err) {
+      if (tok !== S.tok || !box.isConnected) return;
+      box.innerHTML = '<p class="v2-cv-phnote">Couldn\'t load photos (' + esc(String((err && err.message) || err).slice(0, 80)) + ').</p>';
+    });
+  }
+
+  // ── trends ──
+  function spark(pts, lo, hi, dir) {
+    var W = 320, H = 96, P = 8;
+    var t0 = pts[0].t, t1 = pts[pts.length - 1].t, span = t1 - t0 || 1;
+    var x = function (p) { return pts.length === 1 ? W / 2 : P + (p.t - t0) / span * (W - 2 * P); };
+    var y = function (v) { return H - P - (v - lo) / ((hi - lo) || 1) * (H - 2 * P); };
+    var d = pts.map(function (p, i) { return (i ? 'L' : 'M') + x(p).toFixed(1) + ',' + y(p.v).toFixed(1); }).join(' ');
+    var end = pts[pts.length - 1], col = pts.length > 1 && dir && end.v !== pts[0].v ? ((end.v > pts[0].v) === (dir > 0) ? 'var(--v2-accent-ink)' : 'var(--v2-red)') : 'var(--v2-ink2)';
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="trend">' +
+      '<line x1="0" x2="' + W + '" y1="' + (H - P) + '" y2="' + (H - P) + '" stroke="var(--v2-line)" stroke-width="1"/>' +
+      '<line x1="0" x2="' + W + '" y1="' + P + '" y2="' + P + '" stroke="var(--v2-line2)" stroke-width="1"/>' +
+      (pts.length > 1 ? '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>' : '') +
+      pts.map(function (p, i) { return '<circle cx="' + x(p).toFixed(1) + '" cy="' + y(p.v).toFixed(1) + '" r="' + (i === pts.length - 1 ? 3.5 : 2.2) + '" fill="' + (i === pts.length - 1 ? col : 'var(--v2-muted)') + '"><title>' + esc(shortDate(p.t) + ': ' + fmtN(p.v)) + '</title></circle>'; }).join('') +
+      '</svg>';
+  }
+  function trendsHtml(key, d) {
+    var note = d.partialC ? '<p class="v2-cv-note">Showing the last 90 days only (the full history did not load).</p>' : '';
+    if (!d.checkins.length) return note + '<div class="v2-card v2-cv-empty" data-cv-empty="trends"><b>No check-ins yet.</b>Each check-in question gets its own line here once answers come in.</div>';
+    var cards = QS.map(function (q) {
+      var pts = d.checkins.filter(function (c) { return c[q[0]] != null; }).map(function (c) { return { t: c.t, v: c[q[0]] }; });
+      if (!pts.length) return '<div class="v2-card v2-cv-tr" data-cv-trend="' + q[0] + '"><h3>' + q[1] + '</h3><p class="v2-cv-note" style="margin:0">No answers yet.</p></div>';
+      var vals = pts.map(function (p) { return p.v; });
+      var lo = q[3] ? 1 : Math.max(0, Math.floor(Math.min.apply(null, vals)) - 1), hi = q[3] ? 10 : Math.ceil(Math.max.apply(null, vals)) + 1;
+      var avg = vals.reduce(function (s, v) { return s + v; }, 0) / vals.length;
+      var unit = q[0] === 'sleep' ? ' h' : '';
+      return '<div class="v2-card v2-cv-tr" data-cv-trend="' + q[0] + '"><h3>' + q[1] + '<span>' + pts.length + ' check-in' + (pts.length === 1 ? '' : 's') + (q[2] < 0 ? ' · lower is better' : '') + '</span></h3>' +
+        spark(pts, lo, hi, q[2]) +
+        '<dl><dt>Start</dt><dd data-k="start">' + fmtN(vals[0]) + unit + '</dd><dt>End</dt><dd data-k="end">' + fmtN(vals[vals.length - 1]) + unit + '</dd>' +
+        '<dt>Average</dt><dd data-k="avg">' + (Math.round(avg * 10) / 10) + unit + '</dd><dt>Change</dt><dd data-k="change">' + (vals.length > 1 ? change(vals[0], vals[vals.length - 1], q[2], unit) : '<span class="v2-cv-flat">—</span>') + '</dd></dl></div>';
+    }).join('');
+    return note + '<div class="v2-cv-trends" id="v2-cv-trends">' + cards + '</div>';
+  }
+
+  // ── page ──
+  function paint() {
+    var body = $('v2-cv-body'); if (!body || !S.data) return;
+    var key = S.key, html;
+    try {
+      html = S.view === 'strength' ? strengthHtml(key, S.data, S.prog) : S.view === 'compare' ? compareHtml(key, S.data) : trendsHtml(key, S.data);
+    } catch (e) { console.warn('[ui-v2] coachvault view failed', e); html = '<div class="v2-card v2-cv-empty"><b>Couldn\'t draw this view.</b></div>'; }
+    body.innerHTML = html;
+    if (S.view === 'compare' && S.data.checkins.length) {
+      var desc = S.data.checkins.slice().reverse(), a = desc.filter(function (c) { return c.t === S.ciA[key]; })[0] || desc[0], b = pickB(desc, a, S.mode[key]);
+      fillPhotos(key, b ? [b, a] : [a]);
+    }
+  }
+  function render() {
+    var key = S.key, c = findClient(key); if (!c) return;
+    var name = c.displayName || key, tok = S.tok = S.tok + 1;
+    root.innerHTML = '<div class="v2-cd-top v2-cv-noprint"><a class="v2-back" href="#/clients/' + enc(key) + '">← ' + esc(name) + '</a></div>' +
+      '<header class="v2-pagehead"><div><h1>' + VIEWS[S.view] + '</h1><p>' + esc(name) + (c.programType ? ' · ' + esc(c.programType) : '') + '</p></div>' +
+      '<div class="v2-head-actions v2-cv-noprint"><nav class="v2-cv-nav" aria-label="Client views">' + Object.keys(VIEWS).map(function (v) {
+        return '<a href="#/clients/' + enc(key) + '/' + v + '"' + (v === S.view ? ' aria-current="page"' : '') + '>' + VIEWS[v] + '</a>'; }).join('') + '</nav>' +
+      (S.view === 'compare' ? '<button type="button" class="v2-btn" id="v2-cv-print">Print</button>' : '') + '</div></header>' +
+      '<div id="v2-cv-body"><div class="v2-card v2-cv-empty">Loading…</div></div>';
+    try { document.title = name + ' · ' + VIEWS[S.view] + ' · ' + document.title.split(' · ').pop(); var tb = $('v2-topbar-title'); if (tb) tb.textContent = name; } catch (e) {}
+    S.data = null;
+    Promise.all([load(key), S.view === 'strength' ? loadProgram(key) : null]).then(function (r) {
+      if (tok !== S.tok || S.key !== key) return;
+      S.data = r[0]; S.prog = r[1]; paint();
+    });
+  }
+  CV.show = function (key, view) {
+    if (!key || !VIEWS[view]) {
+      if (S.key) { S.key = null; S.tok++; root.hidden = true; root.innerHTML = ''; document.body.classList.remove('v2-cv-on'); }
+      return;
+    }
+    var same = S.key === key && S.view === view;
+    S.key = key; S.view = view; root.hidden = false; document.body.classList.add('v2-cv-on');
+    if (!same) { render(); window.scrollTo(0, 0); }
+  };
+  root.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-cv-day],[data-cv-n],[data-cv-mode],#v2-cv-print'); if (!b || b.disabled) return;
+    if (b.id === 'v2-cv-print') { window.print(); return; }
+    if (b.hasAttribute('data-cv-day')) S.day[S.key] = b.getAttribute('data-cv-day');
+    if (b.hasAttribute('data-cv-n')) S.n = +b.getAttribute('data-cv-n');
+    if (b.hasAttribute('data-cv-mode')) S.mode[S.key] = b.getAttribute('data-cv-mode');
+    paint();
+  });
+  root.addEventListener('change', function (e) {
+    if (e.target.id === 'v2-cv-day') { S.day[S.key] = e.target.value; paint(); }
+    if (e.target.id === 'v2-cv-ci') { S.ciA[S.key] = +e.target.value; paint(); }
+  });
+  // first load straight onto a view (Phase 2 routed it before this script existed), and a late dashboard load
+  var prevRenderCC = window.renderCommandCentre;
+  window.renderCommandCentre = function () {
+    var out = prevRenderCC.apply(this, arguments);
+    try { if (S.key && S.data && S.data.noSum && (S.data.partialW || S.data.partialC) && dash(S.key)) { delete HIST[S.key]; render(); } } catch (e) { console.warn('[ui-v2] coachvault refresh failed', e); }
+    return out;
+  };
+  var m = /^#\/clients\/([^/]+)\/([a-z]+)/.exec(location.hash || '');
+  if (m && VIEWS[m[2]] && findClient(decodeURIComponent(m[1]))) CV.show(decodeURIComponent(m[1]), m[2]);
+})();
+// ─── COACHVAULT VIEWS END ──────────────────────────────────────────────────
 </script>
 <script id="ui-v2-p4-js">
 // ─── UI_V2 PHASE 4: ADMIN + OPERATIONS ─────────────────────────────────────

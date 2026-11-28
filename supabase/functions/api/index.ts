@@ -1438,11 +1438,14 @@ async function coachClientHistory(body: any) {
   if (!CI_KEY_RE.test(key)) return err('bad_storageKey');
   const { data: client } = await admin.from('clients').select('id').eq('storage_key', key).maybeSingle();
   if (!client?.id) return err('unknown_client');
+  // detail:true (coach dashboard Strength / Compare check-ins / Trends, 2026-11-27) also returns the swap, RPE and day
+  // of each set and the client's written check-in answers. Without it the reply is exactly as before (journey.py).
+  const more = body?.detail === true;
   try {
     const [weights, workouts, checkins] = await Promise.all([
       readAll('weight_logs', 'logged_at, weight_kg', 'client_key', key, 'logged_at'),
-      readAll('workout_log_entries', 'logged_at, exercise_name, weight, sets_done, reps_done, phase_key', 'client_key', key, 'logged_at'),
-      readAll('check_ins', 'submitted_at, week_number, weight_kg, energy_1to10, sleep_hours, stress_1to10, diet_adherence_1to10, training_adherence_1to10', 'client_key', key, 'submitted_at'),
+      readAll('workout_log_entries', 'logged_at, exercise_name, weight, sets_done, reps_done, phase_key' + (more ? ', prescribed_exercise_name, rpe, day_index' : ''), 'client_key', key, 'logged_at'),
+      readAll('check_ins', 'submitted_at, week_number, weight_kg, energy_1to10, sleep_hours, stress_1to10, diet_adherence_1to10, training_adherence_1to10' + (more ? ', notes' : ''), 'client_key', key, 'submitted_at'),
     ]);
     return ok({ storageKey: key, weights, workouts, checkins });
   } catch (e) {
