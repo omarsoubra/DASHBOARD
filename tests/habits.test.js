@@ -13,7 +13,7 @@ const path = require('path');
 const nodeCrypto = require('crypto');
 const ROOT = path.join(__dirname, '..');
 const SRC = fs.readFileSync(path.join(ROOT, 'supabase/functions/api/index.ts'), 'utf8');
-const MIG = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261127120000_habits.sql'), 'utf8');
+const MIG = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261127120300_habits.sql'), 'utf8');
 
 function grab(startRe, endMarker) {
   const i = SRC.search(startRe); if (i < 0) throw new Error('locate ' + startRe);

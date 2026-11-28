@@ -5021,7 +5021,7 @@ async function commClient(body: any): Promise<{ key: string; client: any; client
 // step target. A part with nothing to measure (no habits ticked yet, no Apple Health steps) is left out and the others
 // share its weight. The coach sets each client's habits (client_habits); none set = HB_DEFAULT.
 // Client calls: verified token -> its OWN key only (habitsGet / habitTick). Coach calls: coach token (habitsCoachGet /
-// habitsCoachSet / habitScoresGet). Ticks live in habit_ticks (migration 20261127120000_habits).
+// habitsCoachSet / habitScoresGet). Ticks live in habit_ticks (migration 20261127120300_habits).
 const HB_ID_RE = /^[a-z0-9_]{1,24}$/;
 const HB_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HB_WHEN = ['morning', 'later'];

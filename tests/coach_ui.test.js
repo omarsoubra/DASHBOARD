@@ -37,7 +37,6 @@ if ((process.env.LI_REAL_PHOTOS || '').split(',').filter(Boolean).length === 2) 
 const READ_TYPES = ['dashboard', 'rosterGet', 'checkinDraftsGet', 'healthGet', 'coachSettingsGet', 'accountList', 'intakeList', 'coachWorkoutCompletions',
   'clientProgram', 'progressionHistory', 'progressionCompute', 'weightLog', 'photosGet', 'foodLogGet', 'testimonialsGet', 'overrideGet', 'coachPushStatus', 'registryGetPrivate',
   'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'coachMediaList', 'coachPayments', 'communityCoachGet'];
-  'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet'];
 READ_TYPES.push('habitsCoachGet', 'habitScoresGet');   // HABITS + SCORE (2026-11-27)
 
 // Static third-party assets coach_dashboard.html links in <head>; served from local stubs, never fetched.

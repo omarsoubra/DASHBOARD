@@ -1,6 +1,6 @@
 -- ============================================================================
 -- LOCKED IN Habits + day streak + weekly score (Omar 2026-11-27, CoachVault parity)
--- Migration: 20261127120000_habits
+-- Migration: 20261127120300_habits
 --
 -- TWO new tables. No existing table, column, row, constraint, index, policy or
 -- function is altered.
