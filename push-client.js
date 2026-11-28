@@ -692,6 +692,20 @@
     } catch (e) {}
   }
 
+  // HABITS + STREAK + SCORE (2026-11-27): habits-client.js, next to this file, same login. "Today" habit checklist, day
+  // streak and the weekly score on Home. It only draws on V2 pages.
+  function bootHabits(opts) {
+    try {
+      var api = String(opts.pushUrl || '').replace(/\/push$/, '/api');
+      var start = function () { try { window.LockedInHabits.boot({ storageKey: opts.storageKey, getToken: opts.getToken, apiUrl: api }); } catch (e) {} };
+      if (window.LockedInHabits) return start();
+      var s = document.createElement('script');
+      s.src = String(opts.swUrl || '../../sw.js').replace(/sw\.js$/, 'habits-client.js');
+      s.async = true; s.onload = start;
+      document.head.appendChild(s);
+    } catch (e) {}
+  }
+
   window.LockedInPush = {
     current: null,
     mount: function (opts) {
@@ -707,6 +721,7 @@
       bootCheckin(opts || {});
       bootTidy(opts || {});
       bootFood(opts || {});   // every V2 page since 2026-11-19 (food-client.js keeps its own OFF list)
+      bootHabits(opts || {});   // V2 pages only (habits-client.js checks)
       return p;
     },
   };
