@@ -1,0 +1,64 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# Connect Newie (client payments) to the LOCKED IN api
+# ══════════════════════════════════════════════════════════════════════════════
+# Manual only. Omar pastes his Newie token once as the repo secret
+# NEWIE_API_TOKEN (Newie app -> Provider settings), then clicks "Run workflow":
+#   test    - is the token good? (nothing is registered)
+#   create  - register the payment / subscription hooks (prints the hook ids)
+#   destroy - remove one hook by id (from a create run's log)
+# The token and NEWIE_HOOK_KEY are never printed (scripts/newie_hooks.py masks them).
+
+name: Connect Newie payments
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'test, create or destroy'
+        required: true
+        default: 'test'
+      hook_id:
+        description: 'Only for destroy: the hook id to remove'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newie-hooks
+  cancel-in-progress: false
+
+jobs:
+  newie:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run newie_hooks.py
+        env:
+          NEWIE_API_TOKEN: ${{ secrets.NEWIE_API_TOKEN }}
+          NEWIE_HOOK_KEY: ${{ secrets.NEWIE_HOOK_KEY }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          ACTION: ${{ github.event.inputs.action }}
+          HOOK_ID: ${{ github.event.inputs.hook_id }}
+        run: |
+          set -euo pipefail
+          [ -n "${NEWIE_API_TOKEN}" ] || { echo "::error::Add the repo secret NEWIE_API_TOKEN (Newie app -> Provider settings) first"; exit 1; }
+          case "${ACTION}" in
+            test)
+              python3 scripts/newie_hooks.py test ;;
+            create)
+              [ -n "${NEWIE_HOOK_KEY}" ] || { echo "::error::NEWIE_HOOK_KEY secret is not set"; exit 1; }
+              [ -n "${SUPABASE_PROJECT_REF}" ] || { echo "::error::SUPABASE_PROJECT_REF secret is not set"; exit 1; }
+              echo "::add-mask::${NEWIE_HOOK_KEY}"
+              export NEWIE_RECEIVER_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/api?type=newieHook&k=${NEWIE_HOOK_KEY}"
+              python3 scripts/newie_hooks.py create ;;
+            destroy)
+              [[ "${HOOK_ID}" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "::error::hook_id must be a plain id"; exit 1; }
+              python3 scripts/newie_hooks.py destroy --id "${HOOK_ID}" ;;
+            *)
+              echo "::error::action must be test, create or destroy"; exit 1 ;;
+          esac
