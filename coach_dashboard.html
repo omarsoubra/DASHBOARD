@@ -15494,6 +15494,8 @@ window.addEventListener('beforeinstallprompt', (e) => {
     } else side.lastChild.insertAdjacentHTML('beforeend', '<p class="v2-muted">No draft available.</p>');
     if (!rd) side.lastChild.insertAdjacentHTML('beforeend', '<button type="button" class="v2-btn sm v2-ci-compose" data-compose="' + esc(key) + '">Message via WhatsApp / SMS…</button>' +
       '');
+    // D2. Video / voice / Loom reply that lands in the client's app (coach-media-js, Omar 2026-11-27)
+    if (window.CoachMedia) { try { side.appendChild(CoachMedia.section(key, iso, phWeek)); } catch (e) { console.warn('[coach media]', e); } }
     // E. Outcome + coach note
     var fld = function (label, el, req) { var w = document.createElement('label'); w.className = 'v2-ci-field'; w.innerHTML = '<span>' + label + (req ? ' <em>*</em>' : '') + '</span>'; if (el) w.appendChild(el); return w; };
     side.insertAdjacentHTML('beforeend', section('Outcome', '', 'sec-outcome'));
@@ -16312,6 +16314,273 @@ window.addEventListener('beforeinstallprompt', (e) => {
   setInterval(function () { if (!document.hidden) load(false); }, 60 * 1000);
 })();
 // ─── NEWIE PAYMENTS V1 END ─────────────────────────────────────────────────
+<script id="coach-media-js">
+// ─── COACH MEDIA (Omar 2026-11-27): video / voice-note / Loom reply from inside the check-in review ───────────────────
+// "An in-dashboard Loom: record there, lands in client app." CoachMedia.section(key, iso, week) returns the
+// "Video or voice reply" section the V2 review puts at the top of its side column. Record a camera video, a screen
+// video (with the mic) or a voice note in the browser (MediaRecorder, max 5 min), upload an MP4 / MOV, or paste a Loom
+// link; preview, re-record, Send (with upload progress). The file goes straight to the PRIVATE coach-media bucket on a
+// one-off signed upload URL (coachMediaUploadUrl), then coachMediaCreate saves it. Lists what this client already has,
+// with Delete. The client sees it on Home ("Omar's feedback on your check-in") via feedback-client.js.
+// iPhone playback: prefers MP4 (H.264 + AAC), which Safari and Chrome record. A browser that can only make WebM gets a
+// warning, because some iPhones cannot play WebM.
+(function () {
+  'use strict';
+  var MAX_SEC = 300, MAX_BYTES = 50 * 1024 * 1024;
+  var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+  var LOOM_RE = /^https:\/\/(www\.)?loom\.com\/(share|embed)\/([0-9a-f]{20,40})(\?[^\s"'<>]*)?$/i;
+  var VIDEO_TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  var AUDIO_TYPES = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
+  function pickType(kind) {
+    var list = kind === 'audio' ? AUDIO_TYPES : VIDEO_TYPES;
+    if (!window.MediaRecorder || typeof MediaRecorder.isTypeSupported !== 'function') return null;
+    for (var i = 0; i < list.length; i++) if (MediaRecorder.isTypeSupported(list[i])) return list[i];
+    return null;
+  }
+  var baseType = function (m) { return String(m || '').split(';')[0].trim().toLowerCase(); };
+  var mmss = function (s) { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); };
+  var fmtDay = function (iso) { try { return new Date(iso).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }); } catch (e) { return ''; } };
+  var KIND_LABEL = { video: 'Video', audio: 'Voice note', loom: 'Loom video' };
+  var api = function (type, body) { return coachFetch(type, body); };
+
+  function css() {
+    if (document.getElementById('cm-css')) return;
+    var s = document.createElement('style'); s.id = 'cm-css';
+    s.textContent = [
+      '.cm-acts{display:flex;flex-wrap:wrap;gap:6px}',
+      '.cm-acts .v2-btn{display:inline-flex;align-items:center;gap:6px}',
+      '.cm-panel{margin-top:10px;border:1px solid var(--v2-line);border-radius:10px;padding:10px;background:var(--v2-ws)}',
+      '.cm-panel video,.cm-item video{display:block;width:100%;max-height:260px;border-radius:8px;background:#0c0d13}',
+      '.cm-panel audio,.cm-item audio{display:block;width:100%}',
+      '.cm-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}',
+      '.cm-time{font:600 13px "DM Mono",monospace;color:var(--v2-ink)}.cm-time.is-rec::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--v2-red);margin-right:6px;vertical-align:1px}',
+      '.cm-note{margin:8px 0 0;font-size:12.5px;color:var(--v2-muted)}.cm-note.is-warn{color:var(--v2-amber)}.cm-note.is-err{color:var(--v2-red)}',
+      '.cm-prog{flex:1 1 120px;height:6px;border-radius:3px;background:var(--v2-line);overflow:hidden}.cm-prog i{display:block;height:100%;width:0;background:var(--v2-accent-ink);transition:width .2s}',
+      '.cm-loom{display:flex;gap:6px}.cm-loom input{flex:1;min-width:0;height:30px;border:1px solid var(--v2-line);border-radius:6px;padding:0 8px;font:13px Inter,system-ui,sans-serif}',
+      '.cm-list{margin-top:12px;border-top:1px solid var(--v2-line2);padding-top:8px}',
+      '.cm-list h4{margin:0 0 6px;font:600 12px Inter,system-ui,sans-serif;color:var(--v2-muted);text-transform:uppercase;letter-spacing:.04em}',
+      '.cm-item{padding:6px 0;border-bottom:1px solid var(--v2-line2)}.cm-item:last-child{border-bottom:0}',
+      '.cm-row{display:flex;align-items:center;gap:8px;font-size:13px}.cm-row b{font-weight:600}.cm-row .cm-meta{color:var(--v2-muted);flex:1;min-width:0}',
+      '.cm-item .cm-play{margin-top:6px}',
+    ].join('');
+    document.head.appendChild(s);
+  }
+
+  function section(key, iso, week) {
+    css();
+    var co = typeof COACH !== 'undefined' ? COACH : window.COACH;   // top-level const in the dashboard, not on window
+    var c = ((co && co.clients) || []).find(function (x) { return x.storageKey === key; });
+    var first = String((c && c.displayName) || key).split(' ')[0];
+    var sec = document.createElement('section'); sec.className = 'v2-ci-sec sec-media';
+    sec.innerHTML = '<h3>Video or voice reply <span class="v2-ph-sub">lands in ' + esc(first) + '\'s app</span></h3>' +
+      '<div class="cm-acts">' +
+        '<button type="button" class="v2-btn sm" data-cm="video">● Record video</button>' +
+        (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia ? '<button type="button" class="v2-btn sm" data-cm="screen">Record screen</button>' : '') +
+        '<button type="button" class="v2-btn sm" data-cm="audio">Record voice note</button>' +
+        '<button type="button" class="v2-btn sm" data-cm="file">Upload video</button>' +
+        '<button type="button" class="v2-btn sm" data-cm="loom">Paste Loom link</button>' +
+        '<input type="file" accept="video/mp4,video/quicktime,video/webm,audio/mp4,audio/x-m4a,audio/mpeg,audio/aac" hidden data-cm-file>' +
+      '</div><div class="cm-work"></div><div class="cm-list" hidden></div>';
+    var work = sec.querySelector('.cm-work'), listEl = sec.querySelector('.cm-list'), fileIn = sec.querySelector('[data-cm-file]');
+    var S = { stream: null, rec: null, chunks: [], timer: null, t0: 0, blob: null, mime: null, kind: null, dur: 0, url: null, busy: false };
+
+    function stopStream() { if (S.stream) S.stream.getTracks().forEach(function (tr) { try { tr.stop(); } catch (e) {} }); S.stream = null; }
+    function reset() {
+      if (S.rec && S.rec.state !== 'inactive') { S.rec.onstop = null; try { S.rec.stop(); } catch (e) {} }
+      clearInterval(S.timer); stopStream();
+      if (S.url) { try { URL.revokeObjectURL(S.url); } catch (e) {} }
+      S.rec = null; S.chunks = []; S.blob = null; S.url = null; S.dur = 0; S.busy = false; S.run = (S.run || 0) + 1;
+      work.innerHTML = '';
+    }
+    function note(text, cls) { var p = work.querySelector('.cm-note.is-live'); if (!p) { p = document.createElement('p'); p.className = 'cm-note is-live'; work.appendChild(p); } p.className = 'cm-note is-live' + (cls ? ' ' + cls : ''); p.textContent = text; }
+    function webmWarning(mime) {
+      return /webm/.test(mime) ? 'This browser saves WebM, which some iPhones can\'t play. Chrome or Safari on a Mac save MP4, which plays on every phone.' : '';
+    }
+
+    // ── record (camera / screen / voice) ──
+    function getStream(mode) {
+      var md = navigator.mediaDevices;
+      if (!md || !md.getUserMedia) return Promise.reject(new Error('This browser can\'t record. Use Chrome or Safari.'));
+      if (mode === 'audio') return md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      if (mode === 'video') return md.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: { echoCancellation: true, noiseSuppression: true } });
+      return md.getDisplayMedia({ video: { frameRate: 30 }, audio: false }).then(function (screen) {
+        return md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (mic) {
+          return new MediaStream(screen.getVideoTracks().concat(mic.getAudioTracks()));
+        }, function () { return screen; });                       // no mic: screen only
+      });
+    }
+    function startRecording(mode) {
+      reset();
+      var kind = mode === 'audio' ? 'audio' : 'video', type = pickType(kind);
+      if (!type) { work.innerHTML = '<p class="cm-note is-err">This browser can\'t record ' + (kind === 'audio' ? 'voice notes' : 'video') + '. Use Chrome or Safari, or upload a file.</p>'; return; }
+      work.innerHTML = '<div class="cm-panel">' + (kind === 'video' ? '<video class="cm-live" muted playsinline autoplay></video>' : '<p class="cm-note" style="margin:0">Recording a voice note…</p>') +
+        '<div class="cm-bar"><span class="cm-time is-rec">0:00 / ' + mmss(MAX_SEC) + '</span><button type="button" class="v2-btn sm primary" data-cm-stop>Stop</button><button type="button" class="v2-btn sm" data-cm-cancel>Cancel</button></div></div>';
+      note(mode === 'screen' ? 'Pick the screen or window to share.' : 'Allow the ' + (kind === 'audio' ? 'microphone' : 'camera and microphone') + ' if asked.');
+      var run = S.run;
+      getStream(mode).then(function (stream) {
+        if (!sec.isConnected || run !== S.run) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        S.stream = stream; S.kind = kind; S.mime = type;
+        var live = work.querySelector('.cm-live'); if (live) { live.srcObject = stream; try { live.play(); } catch (e) {} }
+        var opts = { mimeType: type, audioBitsPerSecond: 96000 }; if (kind === 'video') opts.videoBitsPerSecond = 1000000;   // ~40 MB for 5 min
+        var rec; try { rec = new MediaRecorder(stream, opts); } catch (e) { rec = new MediaRecorder(stream); S.mime = rec.mimeType || type; }
+        S.rec = rec; S.chunks = [];
+        rec.ondataavailable = function (e) { if (e.data && e.data.size) S.chunks.push(e.data); };
+        rec.onstop = function () { finishRecording(); };
+        stream.getVideoTracks().forEach(function (tr) { tr.addEventListener('ended', function () { if (S.rec && S.rec.state === 'recording') S.rec.stop(); }); });   // "Stop sharing"
+        rec.start(1000);
+        S.t0 = Date.now();
+        note(webmWarning(S.mime), 'is-warn'); if (!webmWarning(S.mime)) { var n = work.querySelector('.cm-note.is-live'); if (n) n.remove(); }
+        S.timer = setInterval(function () {
+          if (!sec.isConnected) { reset(); return; }                // review closed mid-recording
+          var s = (Date.now() - S.t0) / 1000, el = work.querySelector('.cm-time');
+          if (el) el.textContent = mmss(s) + ' / ' + mmss(MAX_SEC);
+          if (s >= MAX_SEC && S.rec && S.rec.state === 'recording') S.rec.stop();
+        }, 250);
+      }).catch(function (e) {
+        if (run !== S.run) return;
+        stopStream();
+        var msg = e && e.name === 'NotAllowedError' ? 'The browser wasn\'t allowed to use the ' + (kind === 'audio' ? 'microphone' : mode === 'screen' ? 'screen' : 'camera') + '. Allow it in the address bar and try again.'
+          : (e && e.message) || 'Couldn\'t start recording.';
+        work.innerHTML = '<p class="cm-note is-err">' + esc(msg) + '</p>';
+      });
+    }
+    function finishRecording() {
+      clearInterval(S.timer);
+      S.dur = Math.min(MAX_SEC, Math.round((Date.now() - S.t0) / 1000));
+      stopStream();
+      var type = baseType(S.mime || (S.rec && S.rec.mimeType));
+      S.blob = new Blob(S.chunks, { type: type }); S.mime = type; S.rec = null;
+      showPreview('Recorded ' + mmss(S.dur));
+    }
+    // ── upload a file ──
+    function pickedFile(f) {
+      reset();
+      if (!f) return;
+      var type = baseType(f.type) || (/\.mov$/i.test(f.name) ? 'video/quicktime' : /\.mp4$/i.test(f.name) ? 'video/mp4' : /\.m4a$/i.test(f.name) ? 'audio/mp4' : '');
+      var kind = /^audio\//.test(type) ? 'audio' : /^video\//.test(type) ? 'video' : null;
+      if (!kind) { work.innerHTML = '<p class="cm-note is-err">That file isn\'t a video or audio file.</p>'; return; }
+      if (f.size > MAX_BYTES) { work.innerHTML = '<p class="cm-note is-err">That file is ' + Math.round(f.size / 1048576) + ' MB. The limit is 50 MB, about 5 minutes. Trim it or record here.</p>'; return; }
+      S.blob = f; S.mime = type; S.kind = kind; S.dur = 0;
+      showPreview(f.name);
+    }
+    function showPreview(label) {
+      S.url = URL.createObjectURL(S.blob);
+      work.innerHTML = '<div class="cm-panel">' + (S.kind === 'audio' ? '<audio controls preload="metadata" class="cm-prev"></audio>' : '<video controls playsinline preload="metadata" class="cm-prev"></video>') +
+        '<div class="cm-bar"><span class="cm-time">' + esc(label) + '</span><button type="button" class="v2-btn sm primary" data-cm-send>Send to ' + esc(first) + '</button>' +
+        '<button type="button" class="v2-btn sm" data-cm-again>' + (S.blob instanceof File ? 'Pick another' : 'Re-record') + '</button><button type="button" class="v2-btn sm" data-cm-cancel>Cancel</button></div></div>';
+      var pv = work.querySelector('.cm-prev'); pv.src = S.url;
+      pv.addEventListener('loadedmetadata', function () {
+        if (isFinite(pv.duration) && pv.duration > 0) {
+          if (!S.dur) S.dur = Math.round(pv.duration);
+          if (pv.duration > MAX_SEC + 1) { note('That is ' + mmss(pv.duration) + ' long. The limit is 5 minutes.', 'is-err'); var b = work.querySelector('[data-cm-send]'); if (b) b.disabled = true; }
+        }
+      });
+      if (webmWarning(S.mime)) note(webmWarning(S.mime), 'is-warn');
+      S.again = S.blob instanceof File ? 'file' : (S.kind === 'audio' ? 'audio' : S.lastMode || 'video');
+    }
+    function send() {
+      if (S.busy || !S.blob) return;
+      S.busy = true;
+      var btns = work.querySelectorAll('button'); btns.forEach(function (b) { b.disabled = true; });
+      var bar = work.querySelector('.cm-bar');
+      bar.insertAdjacentHTML('beforeend', '<span class="cm-prog" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100"><i></i></span><span class="cm-pct">0%</span>');
+      var prog = bar.querySelector('.cm-prog i'), pct = bar.querySelector('.cm-pct');
+      var fail = function (msg) { S.busy = false; btns.forEach(function (b) { b.disabled = false; }); note(msg, 'is-err'); };
+      api('coachMediaUploadUrl', { client: key, kind: S.kind, mime: S.mime, bytes: S.blob.size }).then(function (u) {
+        if (!u || !u.ok) throw new Error(u && u.error === 'too_big' ? 'Too big: the limit is 50 MB.' : 'Couldn\'t start the upload (' + ((u && u.error) || 'no reply') + ').');
+        return new Promise(function (res, rej) {
+          var x = new XMLHttpRequest();
+          x.open('PUT', u.uploadUrl);
+          x.setRequestHeader('Content-Type', S.mime); x.setRequestHeader('x-upsert', 'false');
+          x.upload.onprogress = function (e) { if (e.lengthComputable) { var p = Math.round(e.loaded / e.total * 100); prog.style.width = p + '%'; pct.textContent = p + '%'; bar.querySelector('.cm-prog').setAttribute('aria-valuenow', p); } };
+          x.onload = function () { if (x.status >= 200 && x.status < 300) { prog.style.width = '100%'; pct.textContent = '100%'; res(u.path); } else rej(new Error('Upload failed (' + x.status + '). Try again.')); };
+          x.onerror = function () { rej(new Error('Upload failed. Check your connection and try again.')); };
+          x.send(S.blob);
+        });
+      }).then(function (path) {
+        return api('coachMediaCreate', { client: key, kind: S.kind, path: path, mime: S.mime, durationSec: S.dur || null, checkinTs: iso || null, week: week == null ? null : week });
+      }).then(function (r) {
+        if (!r || !r.ok) throw new Error('Uploaded, but couldn\'t save it (' + ((r && r.error) || 'no reply') + ').');
+        reset();
+        work.innerHTML = '<p class="cm-note">Sent. ' + esc(first) + ' will see it on the Home screen of the app.</p>';
+        loadList();
+      }).catch(function (e) { fail((e && e.message) || 'Something went wrong.'); });
+    }
+    // ── Loom link ──
+    function loomPanel() {
+      reset();
+      work.innerHTML = '<div class="cm-panel"><div class="cm-loom"><input type="url" placeholder="https://www.loom.com/share/…" aria-label="Loom link" data-cm-loom-in>' +
+        '<button type="button" class="v2-btn sm primary" data-cm-loom-send>Send</button><button type="button" class="v2-btn sm" data-cm-cancel>Cancel</button></div></div>';
+      var inp = work.querySelector('[data-cm-loom-in]'); inp.focus();
+    }
+    function sendLoom() {
+      var inp = work.querySelector('[data-cm-loom-in]'), url = String(inp && inp.value || '').trim();
+      if (!LOOM_RE.test(url)) { note('That doesn\'t look like a Loom share link (https://www.loom.com/share/…).', 'is-err'); return; }
+      if (S.busy) return; S.busy = true;
+      api('coachMediaCreate', { client: key, kind: 'loom', url: url, checkinTs: iso || null, week: week == null ? null : week }).then(function (r) {
+        S.busy = false;
+        if (!r || !r.ok) { note('Couldn\'t save it (' + ((r && r.error) || 'no reply') + ').', 'is-err'); return; }
+        reset(); work.innerHTML = '<p class="cm-note">Sent. ' + esc(first) + ' will see it on the Home screen of the app.</p>'; loadList();
+      }, function () { S.busy = false; note('Couldn\'t save it. Check your connection.', 'is-err'); });
+    }
+    // ── already sent ──
+    var items = [];
+    function loadList() {
+      return api('coachMediaList', { client: key }).then(function (r) {
+        if (!sec.isConnected || !r || !r.ok) return;
+        items = Array.isArray(r.media) ? r.media : [];
+        renderList();
+      }, function () {});
+    }
+    function renderList() {
+      listEl.hidden = !items.length;
+      listEl.innerHTML = items.length ? '<h4>Sent to ' + esc(first) + '</h4>' + items.map(function (m) {
+        var meta = [fmtDay(m.createdAt), m.week != null ? 'week ' + m.week : '', m.durationSec ? mmss(m.durationSec) : ''].filter(Boolean).join(' · ');
+        return '<div class="cm-item" data-id="' + esc(m.id) + '"><div class="cm-row"><b>' + esc(KIND_LABEL[m.kind] || m.kind) + '</b><span class="cm-meta">' + esc(meta) + '</span>' +
+          (m.seenAt ? '<span class="v2-chip green">Played</span>' : '<span class="v2-chip grey">Not played yet</span>') +
+          '<button type="button" class="v2-btn sm" data-cm-view>Play</button><button type="button" class="v2-btn sm" data-cm-del>Delete</button></div></div>';
+      }).join('') : '';
+    }
+    function viewItem(row) {
+      var m = items.filter(function (x) { return x.id === row.dataset.id; })[0]; if (!m) return;
+      var old = row.querySelector('.cm-play'); if (old) { old.remove(); return; }
+      var box = document.createElement('div'); box.className = 'cm-play';
+      if (m.kind === 'loom') { var a = document.createElement('a'); a.href = m.url; a.target = '_blank'; a.rel = 'noopener'; a.className = 'v2-link'; a.textContent = 'Open in Loom ↗'; box.appendChild(a); }
+      else { var v = document.createElement(m.kind === 'audio' ? 'audio' : 'video'); v.controls = true; v.setAttribute('playsinline', ''); v.preload = 'metadata'; if (m.url) v.src = m.url; box.appendChild(v); }
+      row.appendChild(box);
+    }
+    function delItem(row) {
+      var m = items.filter(function (x) { return x.id === row.dataset.id; })[0]; if (!m) return;
+      if (!window.confirm('Delete this ' + (KIND_LABEL[m.kind] || 'video').toLowerCase() + '? ' + first + ' won\'t see it any more, and the file is removed for good.')) return;
+      api('coachMediaDelete', { id: m.id }).then(function (r) {
+        if (r && r.ok) { items = items.filter(function (x) { return x.id !== m.id; }); renderList(); }
+        else note('Couldn\'t delete it (' + ((r && r.error) || 'no reply') + ').', 'is-err');
+      }, function () { note('Couldn\'t delete it. Check your connection.', 'is-err'); });
+    }
+
+    sec.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b || b.disabled) return;
+      var mode = b.getAttribute('data-cm');
+      if (mode === 'video' || mode === 'screen' || mode === 'audio') { S.lastMode = mode; return startRecording(mode); }
+      if (mode === 'file') { fileIn.value = ''; return fileIn.click(); }
+      if (mode === 'loom') return loomPanel();
+      if (b.hasAttribute('data-cm-stop')) { if (S.rec && S.rec.state === 'recording') S.rec.stop(); return; }
+      if (b.hasAttribute('data-cm-cancel')) return reset();
+      if (b.hasAttribute('data-cm-send')) return send();
+      if (b.hasAttribute('data-cm-again')) { var again = S.again; if (again === 'file') { fileIn.value = ''; return fileIn.click(); } return startRecording(again); }
+      if (b.hasAttribute('data-cm-loom-send')) return sendLoom();
+      var row = b.closest('.cm-item');
+      if (row && b.hasAttribute('data-cm-view')) return viewItem(row);
+      if (row && b.hasAttribute('data-cm-del')) return delItem(row);
+    });
+    sec.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.matches('[data-cm-loom-in]')) { e.preventDefault(); sendLoom(); } });
+    fileIn.addEventListener('change', function () { pickedFile(fileIn.files && fileIn.files[0]); });
+    loadList();
+    return sec;
+  }
+  window.CoachMedia = { section: section, pickType: pickType };
+})();
+// ─── COACH MEDIA END ───────────────────────────────────────────────────────
 </script>
 </body>
 </html>

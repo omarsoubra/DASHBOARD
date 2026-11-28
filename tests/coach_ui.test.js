@@ -37,6 +37,7 @@ if ((process.env.LI_REAL_PHOTOS || '').split(',').filter(Boolean).length === 2) 
 const READ_TYPES = ['dashboard', 'rosterGet', 'checkinDraftsGet', 'healthGet', 'coachSettingsGet', 'accountList', 'intakeList', 'coachWorkoutCompletions',
   'clientProgram', 'progressionHistory', 'progressionCompute', 'weightLog', 'photosGet', 'foodLogGet', 'testimonialsGet', 'overrideGet', 'coachPushStatus', 'registryGetPrivate',
   'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'coachPayments'];
+  'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'coachMediaList'];
 
 // Static third-party assets coach_dashboard.html links in <head>; served from local stubs, never fetched.
 const CHART_STUB = `(function(){function C(ctx,cfg){this.ctx=ctx;this.config=cfg||{};this.data=(cfg&&cfg.data)||{};this.options=(cfg&&cfg.options)||{};C.__instances.push(this);}
@@ -125,6 +126,7 @@ const INIT = String.raw`
       case 'foodLogGet': { if (window.__foodFail) return { ok: false, error: 'read_failed' }; return { ok: true, storageKey: b.client, days: per(FX.food, b, []) }; }
       case 'photosGet': return { ok: true, photos: per(FX.photos, b, []), signedUrlTtlSec: 3600, baselineIntakeIds: [], multipleBaselines: false };
       case 'overrideGet': return { ok: true };
+      case 'coachMediaList': return { ok: true, media: b.client === 'priya_n' ? [{ id: '0f0f0f0f-0000-4000-8000-000000000001', kind: 'audio', durationSec: 48, week: 5, createdAt: new Date(Date.now() - 6 * 864e5).toISOString(), seenAt: null, url: '/__fixture/none.m4a' }] : [] };
       case 'checkinDraftMark': {
         var d = drafts.filter(function (x) { return x.client_key === b.clientKey && x.checkin_ts === b.checkinTs; })[0];
         if (!d) return { ok: false, error: 'not_found' };
@@ -939,6 +941,9 @@ const knownBug = (name, holds, detail) => {
         t('a day with extras is open and names the food, amount and calories', /Extra\s*Tim Tam[\s\S]*2 biscuits[\s\S]*190 kcal/i.test(await txt('#v2-ci-panel .sec-food details[open]')), await txt('#v2-ci-panel .sec-food details[open]'));
         t('a day well over the plan is marked', (await count('#v2-ci-panel .sec-food .v2-fd-kcal .is-over')) === 1 && /2,300/.test(await txt('#v2-ci-panel .sec-food .v2-fd-kcal .is-over')));
         t('one foodLogGet for the review', await ev(`__ui.calls.filter(function (c) { return c.type === 'foodLogGet'; }).length`) === 1);
+        // Video / voice / Loom reply (coach-media-js, Omar 2026-11-27): in the side column, with what she already has.
+        t('"Video or voice reply · lands in Priya\'s app" in the side column with record / upload / Loom', /Video or voice reply\s*lands in Priya's app/.test(await txt('#v2-ci-panel .v2-ci-side .sec-media')) && (await count('#v2-ci-panel .sec-media [data-cm]')) >= 4, await txt('#v2-ci-panel .v2-ci-side'));
+        t('media: coachMediaList for Priya; her voice note listed as Not played yet', await ev(`__ui.calls.filter(function (c) { return c.type === 'coachMediaList'; }).length`) >= 1 && /Voice note[\s\S]*week 5 · 0:48[\s\S]*Not played yet/i.test(await txt('#v2-ci-panel .sec-media .cm-list')), await txt('#v2-ci-panel .sec-media'));
         await ev(`document.querySelector('#v2-ci-panel .sec-food').scrollIntoView({ block: 'center' }); 1`); await idle(100); await shot('checkin_review_food');
         await ev(`document.querySelector('#v2-ci-panel .v2-ci-main').scrollIntoView(); var sc = document.querySelector('#v2-ci-panel'); if (sc) sc.scrollTop = 0; 1`);
         t('Photos section sits right under the suggested reply', await ev(`(function(){ var s = document.querySelectorAll('#v2-ci-panel .v2-ci-main > .v2-ci-sec'); return s[0].classList.contains('sec-reply') && s[1].classList.contains('sec-photos'); })()`));
