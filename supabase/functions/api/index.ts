@@ -4855,6 +4855,7 @@ async function coachPaymentLink(body: any) {
   return ok({ email, client: key, events: (evs ?? []).length });
 }
 // ── NEWIE PAYMENTS V1 END ──
+
 // ── COMMUNITY V1 (Omar 2026-11-27, CoachVault parity) ─────────────────────────────────────────────────────────────────
 // An in-app feed (coach announcements + wins, client wins when the coach allows it) with likes and comments, and a
 // leaderboard of how consistently clients log (7 days / 30 days / all time). Tables: migration 20261127120200_community.
@@ -5014,183 +5015,6 @@ async function commFeed(viewer: string | null, shown: Set<string>, members: Reco
   });
 }
 async function commClient(body: any): Promise<{ key: string; client: any; clients: any[] } | Response> {
-// ── HABITS + DAY STREAK + WEEKLY SCORE (Omar 2026-11-27, CoachVault parity) ─────────────────────────────────────────────
-// The client app Home: a "Today" checklist (after waking / later today) the client ticks, a day streak (consecutive Sydney
-// days with ANY log: weigh-in, check-in, meal, workout, habit) and a score out of 100 for the last 7 days from four parts:
-// workouts done vs planned (roster trainingDaysPerWeek, else 4), days with meals logged, habits done %, steps vs their own
-// step target. A part with nothing to measure (no habits ticked yet, no Apple Health steps) is left out and the others
-// share its weight. The coach sets each client's habits (client_habits); none set = HB_DEFAULT.
-// Client calls: verified token -> its OWN key only (habitsGet / habitTick). Coach calls: coach token (habitsCoachGet /
-// habitsCoachSet / habitScoresGet). Ticks live in habit_ticks (migration 20261127120300_habits).
-const HB_ID_RE = /^[a-z0-9_]{1,24}$/;
-const HB_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const HB_WHEN = ['morning', 'later'];
-const HB_MAX = 10;
-const HB_DEFAULT = [
-  { id: 'water', label: 'Drink 500 ml of water', when: 'morning' },
-  { id: 'weigh', label: 'Weigh in', when: 'morning' },
-  { id: 'steps', label: 'Hit your step target', when: 'later' },
-  { id: 'protein', label: 'Hit your protein target', when: 'later' },
-  { id: 'sleep', label: '7+ hours sleep last night', when: 'later' },
-];
-const HB_LOOKBACK_DAYS = 120;      // the client's own streak counts back this far
-const HB_FLEET_DAYS = 60;          // the coach's client list (one read for everyone)
-const HB_TICK_BACK_DAYS = 2;       // a tick made offline may still land up to 2 days late
-const HB_PLANNED_DEFAULT = 4;      // same default as the dashboard (trainingDaysPerWeek || 4)
-const HB_WEIGHT = { workouts: 25, meals: 25, habits: 25, steps: 25 };
-
-type HbHabit = { id: string; label: string; when: string };
-type HbDay = { weigh?: boolean; meal?: boolean; workout?: boolean; ticks?: string[]; steps?: number | null };
-
-function hbAddDays(date: string, n: number): string {
-  return new Date(Date.parse(date + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
-}
-function hbMonday(date: string): string {
-  const dow = (new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7;   // 0 = Monday
-  return hbAddDays(date, -dow);
-}
-/** Coach input -> a clean habit list, or an error code. Ids are kept when valid, else made from the label. */
-function hbClean(list: unknown): { habits?: HbHabit[]; error?: string } {
-  if (!Array.isArray(list)) return { error: 'bad_habits' };
-  if (list.length > HB_MAX) return { error: 'too_many_habits' };
-  const out: HbHabit[] = [], seen = new Set<string>();
-  for (const h of list) {
-    if (!h || typeof h !== 'object') return { error: 'bad_habit' };
-    const label = String((h as any).label ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim();
-    if (!label || label.length > 60) return { error: 'bad_label' };
-    const when = String((h as any).when ?? '');
-    if (!HB_WHEN.includes(when)) return { error: 'bad_when' };
-    let id = String((h as any).id ?? '');
-    if (!HB_ID_RE.test(id)) id = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) || 'habit';
-    let base = id, n = 2;
-    while (seen.has(id)) id = base.slice(0, 21) + '_' + n++;
-    seen.add(id);
-    out.push({ id, label, when });
-  }
-  return { habits: out };
-}
-/** Done today for one habit: a tick, or the app saw it happen (weigh-in logged / step target reached). */
-function hbDone(day: HbDay | undefined, id: string, stepTarget: number | null): boolean {
-  if (!day) return false;
-  if ((day.ticks ?? []).includes(id)) return true;
-  if (id === 'weigh' && day.weigh) return true;
-  if (id === 'steps' && stepTarget && (day.steps ?? 0) >= stepTarget) return true;
-  return false;
-}
-function hbAuto(day: HbDay | undefined, id: string, stepTarget: number | null): boolean {
-  return !!day && ((id === 'weigh' && !!day.weigh) || (id === 'steps' && !!stepTarget && (day.steps ?? 0) >= stepTarget));
-}
-/** Pure maths (tests/habits.test.js): streak, 7-day score + its parts, the score 7 days earlier, this week's grid. */
-function hbStats(days: Record<string, HbDay>, today: string,
-                 opt: { habits: HbHabit[]; planned: number | null; stepTarget: number | null; lookback?: number }) {
-  const habits = opt.habits ?? [], ids = habits.map((h) => h.id), target = opt.stepTarget && opt.stepTarget > 0 ? opt.stepTarget : null;
-  const planned = Math.min(7, Math.max(1, Math.round(Number(opt.planned) || HB_PLANNED_DEFAULT)));
-  const active = (d: string) => { const x = days[d]; return !!x && !!(x.weigh || x.meal || x.workout || (x.ticks ?? []).length); };
-  // streak: an empty today does not break it (the day is not over); it counts back from yesterday instead
-  let streak = 0, d = active(today) ? today : hbAddDays(today, -1);
-  const lookback = opt.lookback ?? HB_LOOKBACK_DAYS;
-  while (streak < lookback && active(d)) { streak++; d = hbAddDays(d, -1); }
-  // habits only count from the first day the client ticked one (so the weeks before the feature are not misses)
-  let firstTick: string | null = null;
-  for (const [k, v] of Object.entries(days)) if ((v.ticks ?? []).some((t) => ids.includes(t)) && (!firstTick || k < firstTick)) firstTick = k;
-  const pct = (f: number) => Math.round(f * 100);
-  const score = (end: string) => {
-    const win: string[] = []; for (let i = 6; i >= 0; i--) win.push(hbAddDays(end, -i));
-    const done = win.filter((x) => days[x]?.workout).length;
-    const mealDays = win.filter((x) => days[x]?.meal).length;
-    const parts: Record<string, any> = {
-      workouts: { done, planned, pct: pct(Math.min(1, done / planned)) },
-      meals: { days: mealDays, of: 7, pct: pct(mealDays / 7) },
-      habits: null, steps: null,
-    };
-    const hDays = firstTick && ids.length ? win.filter((x) => x >= (firstTick as string)) : [];
-    if (hDays.length) {
-      const total = ids.length * hDays.length;
-      const hDone = hDays.reduce((a, x) => a + ids.filter((id) => hbDone(days[x], id, target)).length, 0);
-      parts.habits = { done: hDone, total, pct: pct(hDone / total) };
-    }
-    const st = win.map((x) => days[x]?.steps).filter((v): v is number => typeof v === 'number' && v >= 0);
-    if (target && st.length) {
-      const avg = Math.round(st.reduce((a, b) => a + b, 0) / st.length);
-      parts.steps = { avg, target, pct: pct(Math.min(1, avg / target)) };
-    }
-    let num = 0, den = 0;
-    for (const [k, w] of Object.entries(HB_WEIGHT)) if (parts[k]) { num += w * Math.min(100, parts[k].pct); den += w; }
-    return { score: den ? Math.round(num / den) : 0, parts };
-  };
-  const cur = score(today), prev = score(hbAddDays(today, -7));
-  const mon = hbMonday(today), week: string[] = []; for (let i = 0; i < 7; i++) week.push(hbAddDays(mon, i));
-  const elapsed = week.filter((x) => x <= today).length;
-  const grid = habits.map((h) => ({ id: h.id, done: week.map((x) => x > today ? null : hbDone(days[x], h.id, target)) }));
-  const gDone = grid.reduce((a, r) => a + r.done.filter((x) => x === true).length, 0);
-  return {
-    streak, activeToday: active(today), score: cur.score, parts: cur.parts, prevScore: prev.score, delta: cur.score - prev.score,
-    week: { days: week, rows: grid, done: gDone, total: habits.length * elapsed, pct: habits.length && elapsed ? pct(gDone / (habits.length * elapsed)) : null },
-  };
-}
-async function hbPlanned(): Promise<Record<string, number>> {
-  const { data } = await admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1).maybeSingle();
-  const out: Record<string, number> = {};
-  for (const c of Array.isArray(data?.roster_json) ? data.roster_json : []) {
-    const n = Number(c?.trainingDaysPerWeek);
-    if (c?.storageKey && n >= 1 && n <= 7) out[String(c.storageKey).toLowerCase()] = Math.round(n);
-  }
-  return out;
-}
-/** Everything the score + streak need, per client, from the tables the app already writes. clients = null -> everyone. */
-async function hbReport(clients: { id: string; key: string }[] | null, today: string, lookback: number) {
-  const since = hbAddDays(today, -lookback), sinceIso = new Date(Date.parse(since + 'T00:00:00Z') - 86400000).toISOString();
-  let list = clients;
-  if (!list) {
-    const { data } = await admin.from('clients').select('id, storage_key, is_internal');
-    list = (data ?? []).filter((c: any) => c.is_internal !== true && c.storage_key).map((c: any) => ({ id: c.id, key: String(c.storage_key) }));
-  }
-  const ids = list.map((c) => c.id), keys = list.map((c) => c.key), keyById: Record<string, string> = {};
-  for (const c of list) keyById[c.id] = c.key;
-  if (!list.length) return {};
-  const byId = <T>(q: any) => (clients ? q.in('client_id', ids) : q) as T;
-  const byKey = <T>(q: any) => (clients ? q.in('client_key', keys) : q) as T;
-  const [hb, tk, wl, ci, ml, wc, we, hd, planned, targets] = await Promise.all([
-    byId<any>(admin.from('client_habits').select('client_id, habits')),
-    pagedRows(() => byId<any>(admin.from('habit_ticks').select('client_id, local_date, habit_id').gte('local_date', since).order('id', { ascending: true }))),
-    pagedRows(() => byKey<any>(admin.from('weight_logs').select('client_key, logged_at').gte('logged_at', sinceIso).order('logged_at', { ascending: true }))),
-    pagedRows(() => byKey<any>(admin.from('check_ins').select('client_key, submitted_at').gte('submitted_at', sinceIso).order('submitted_at', { ascending: true }))),
-    pagedRows(() => byId<any>(admin.from('meal_logs').select('client_id, logged_at, meal_name, kcal').gte('logged_at', sinceIso).order('logged_at', { ascending: true }).order('id', { ascending: true }))),
-    pagedRows(() => byId<any>(admin.from('workout_completions').select('client_id, completed_at, local_date, status, revoked_at').gte('completed_at', sinceIso).order('completed_at', { ascending: true }))),
-    pagedRows(() => byKey<any>(admin.from('workout_log_entries').select('client_key, logged_at').gte('logged_at', sinceIso).order('logged_at', { ascending: true }).order('id', { ascending: true }))),
-    pagedRows(() => byId<any>(admin.from('health_daily').select('client_id, day, steps').gte('day', since).order('day', { ascending: true }))),
-    hbPlanned(),
-    healthTargetsFor(clients ? ids : null),
-  ]);
-  const days: Record<string, Record<string, HbDay>> = {};
-  const at = (key: string | undefined, d: string) => key ? ((days[key] ??= {})[d] ??= {}) : ({} as HbDay);
-  const syd = (iso: string) => sydneyDate(Date.parse(iso));
-  for (const r of tk.data ?? []) { const x = at(keyById[r.client_id], String(r.local_date).slice(0, 10)); (x.ticks ??= []).push(String(r.habit_id)); }
-  for (const r of wl.data ?? []) at(r.client_key, syd(r.logged_at)).weigh = true;
-  for (const r of ci.data ?? []) at(r.client_key, syd(r.submitted_at)).weigh = true;
-  const mealsBy: Record<string, any[]> = {};
-  for (const r of ml.data ?? []) (mealsBy[r.client_id] ??= []).push(r);
-  for (const [cid, rows] of Object.entries(mealsBy)) for (const d of foodLogDays(rows)) at(keyById[cid], d.day).meal = true;   // undo markers cancel
-  for (const r of wc.data ?? []) if (!r.revoked_at && r.status !== 'revoked') at(keyById[r.client_id], r.local_date ? String(r.local_date).slice(0, 10) : syd(r.completed_at)).workout = true;
-  for (const r of we.data ?? []) at(r.client_key, syd(r.logged_at)).workout = true;
-  for (const r of hd.data ?? []) if (r.steps != null) at(keyById[r.client_id], String(r.day).slice(0, 10)).steps = Number(r.steps);
-  const habitsOf: Record<string, HbHabit[]> = {};
-  for (const r of (hb as any).data ?? []) if (Array.isArray(r.habits) && keyById[r.client_id]) habitsOf[keyById[r.client_id]] = r.habits;
-  const out: Record<string, any> = {};
-  for (const c of list) {
-    const habits = habitsOf[c.key] ?? HB_DEFAULT, target = targets[c.key]?.steps ?? null, dd = days[c.key] ?? {};
-    const s = hbStats(dd, today, { habits, planned: planned[c.key] ?? null, stepTarget: target, lookback });
-    const recent: Record<string, string[]> = {}, auto: Record<string, string[]> = {};
-    for (let i = 0; i <= HB_TICK_BACK_DAYS; i++) {
-      const d = hbAddDays(today, -i);
-      recent[d] = habits.filter((h) => (dd[d]?.ticks ?? []).includes(h.id)).map((h) => h.id);
-      auto[d] = habits.filter((h) => hbAuto(dd[d], h.id, target)).map((h) => h.id);
-    }
-    out[c.key] = { habits, isDefault: !habitsOf[c.key], ticks: recent, auto, stepTarget: target, ...s };
-  }
-  return out;
-}
-async function habitsGet(body: any) {
   const v = await verifyClientToken(body?.token, body?.storageKey);
   if (!v.ok) return err(v.reason ?? 'unauthorized');
   const key = String(v.storageKey).toLowerCase();
@@ -5392,6 +5216,189 @@ async function communityReviewMark(body: any) {
   if (posts.length) await admin.from('community_posts').update({ reviewed_at: now }).in('id', posts).is('reviewed_at', null);
   if (comments.length) await admin.from('community_comments').update({ reviewed_at: now }).in('id', comments).is('reviewed_at', null);
   return ok({ posts: posts.length, comments: comments.length });
+}
+
+// ── HABITS + DAY STREAK + WEEKLY SCORE (Omar 2026-11-27, CoachVault parity) ─────────────────────────────────────────────
+// The client app Home: a "Today" checklist (after waking / later today) the client ticks, a day streak (consecutive Sydney
+// days with ANY log: weigh-in, check-in, meal, workout, habit) and a score out of 100 for the last 7 days from four parts:
+// workouts done vs planned (roster trainingDaysPerWeek, else 4), days with meals logged, habits done %, steps vs their own
+// step target. A part with nothing to measure (no habits ticked yet, no Apple Health steps) is left out and the others
+// share its weight. The coach sets each client's habits (client_habits); none set = HB_DEFAULT.
+// Client calls: verified token -> its OWN key only (habitsGet / habitTick). Coach calls: coach token (habitsCoachGet /
+// habitsCoachSet / habitScoresGet). Ticks live in habit_ticks (migration 20261127120300_habits).
+const HB_ID_RE = /^[a-z0-9_]{1,24}$/;
+const HB_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const HB_WHEN = ['morning', 'later'];
+const HB_MAX = 10;
+const HB_DEFAULT = [
+  { id: 'water', label: 'Drink 500 ml of water', when: 'morning' },
+  { id: 'weigh', label: 'Weigh in', when: 'morning' },
+  { id: 'steps', label: 'Hit your step target', when: 'later' },
+  { id: 'protein', label: 'Hit your protein target', when: 'later' },
+  { id: 'sleep', label: '7+ hours sleep last night', when: 'later' },
+];
+const HB_LOOKBACK_DAYS = 120;      // the client's own streak counts back this far
+const HB_FLEET_DAYS = 60;          // the coach's client list (one read for everyone)
+const HB_TICK_BACK_DAYS = 2;       // a tick made offline may still land up to 2 days late
+const HB_PLANNED_DEFAULT = 4;      // same default as the dashboard (trainingDaysPerWeek || 4)
+const HB_WEIGHT = { workouts: 25, meals: 25, habits: 25, steps: 25 };
+
+type HbHabit = { id: string; label: string; when: string };
+type HbDay = { weigh?: boolean; meal?: boolean; workout?: boolean; ticks?: string[]; steps?: number | null };
+
+function hbAddDays(date: string, n: number): string {
+  return new Date(Date.parse(date + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+}
+function hbMonday(date: string): string {
+  const dow = (new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7;   // 0 = Monday
+  return hbAddDays(date, -dow);
+}
+/** Coach input -> a clean habit list, or an error code. Ids are kept when valid, else made from the label. */
+function hbClean(list: unknown): { habits?: HbHabit[]; error?: string } {
+  if (!Array.isArray(list)) return { error: 'bad_habits' };
+  if (list.length > HB_MAX) return { error: 'too_many_habits' };
+  const out: HbHabit[] = [], seen = new Set<string>();
+  for (const h of list) {
+    if (!h || typeof h !== 'object') return { error: 'bad_habit' };
+    const label = String((h as any).label ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!label || label.length > 60) return { error: 'bad_label' };
+    const when = String((h as any).when ?? '');
+    if (!HB_WHEN.includes(when)) return { error: 'bad_when' };
+    let id = String((h as any).id ?? '');
+    if (!HB_ID_RE.test(id)) id = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) || 'habit';
+    let base = id, n = 2;
+    while (seen.has(id)) id = base.slice(0, 21) + '_' + n++;
+    seen.add(id);
+    out.push({ id, label, when });
+  }
+  return { habits: out };
+}
+/** Done today for one habit: a tick, or the app saw it happen (weigh-in logged / step target reached). */
+function hbDone(day: HbDay | undefined, id: string, stepTarget: number | null): boolean {
+  if (!day) return false;
+  if ((day.ticks ?? []).includes(id)) return true;
+  if (id === 'weigh' && day.weigh) return true;
+  if (id === 'steps' && stepTarget && (day.steps ?? 0) >= stepTarget) return true;
+  return false;
+}
+function hbAuto(day: HbDay | undefined, id: string, stepTarget: number | null): boolean {
+  return !!day && ((id === 'weigh' && !!day.weigh) || (id === 'steps' && !!stepTarget && (day.steps ?? 0) >= stepTarget));
+}
+/** Pure maths (tests/habits.test.js): streak, 7-day score + its parts, the score 7 days earlier, this week's grid. */
+function hbStats(days: Record<string, HbDay>, today: string,
+                 opt: { habits: HbHabit[]; planned: number | null; stepTarget: number | null; lookback?: number }) {
+  const habits = opt.habits ?? [], ids = habits.map((h) => h.id), target = opt.stepTarget && opt.stepTarget > 0 ? opt.stepTarget : null;
+  const planned = Math.min(7, Math.max(1, Math.round(Number(opt.planned) || HB_PLANNED_DEFAULT)));
+  const active = (d: string) => { const x = days[d]; return !!x && !!(x.weigh || x.meal || x.workout || (x.ticks ?? []).length); };
+  // streak: an empty today does not break it (the day is not over); it counts back from yesterday instead
+  let streak = 0, d = active(today) ? today : hbAddDays(today, -1);
+  const lookback = opt.lookback ?? HB_LOOKBACK_DAYS;
+  while (streak < lookback && active(d)) { streak++; d = hbAddDays(d, -1); }
+  // habits only count from the first day the client ticked one (so the weeks before the feature are not misses)
+  let firstTick: string | null = null;
+  for (const [k, v] of Object.entries(days)) if ((v.ticks ?? []).some((t) => ids.includes(t)) && (!firstTick || k < firstTick)) firstTick = k;
+  const pct = (f: number) => Math.round(f * 100);
+  const score = (end: string) => {
+    const win: string[] = []; for (let i = 6; i >= 0; i--) win.push(hbAddDays(end, -i));
+    const done = win.filter((x) => days[x]?.workout).length;
+    const mealDays = win.filter((x) => days[x]?.meal).length;
+    const parts: Record<string, any> = {
+      workouts: { done, planned, pct: pct(Math.min(1, done / planned)) },
+      meals: { days: mealDays, of: 7, pct: pct(mealDays / 7) },
+      habits: null, steps: null,
+    };
+    const hDays = firstTick && ids.length ? win.filter((x) => x >= (firstTick as string)) : [];
+    if (hDays.length) {
+      const total = ids.length * hDays.length;
+      const hDone = hDays.reduce((a, x) => a + ids.filter((id) => hbDone(days[x], id, target)).length, 0);
+      parts.habits = { done: hDone, total, pct: pct(hDone / total) };
+    }
+    const st = win.map((x) => days[x]?.steps).filter((v): v is number => typeof v === 'number' && v >= 0);
+    if (target && st.length) {
+      const avg = Math.round(st.reduce((a, b) => a + b, 0) / st.length);
+      parts.steps = { avg, target, pct: pct(Math.min(1, avg / target)) };
+    }
+    let num = 0, den = 0;
+    for (const [k, w] of Object.entries(HB_WEIGHT)) if (parts[k]) { num += w * Math.min(100, parts[k].pct); den += w; }
+    return { score: den ? Math.round(num / den) : 0, parts };
+  };
+  const cur = score(today), prev = score(hbAddDays(today, -7));
+  const mon = hbMonday(today), week: string[] = []; for (let i = 0; i < 7; i++) week.push(hbAddDays(mon, i));
+  const elapsed = week.filter((x) => x <= today).length;
+  const grid = habits.map((h) => ({ id: h.id, done: week.map((x) => x > today ? null : hbDone(days[x], h.id, target)) }));
+  const gDone = grid.reduce((a, r) => a + r.done.filter((x) => x === true).length, 0);
+  return {
+    streak, activeToday: active(today), score: cur.score, parts: cur.parts, prevScore: prev.score, delta: cur.score - prev.score,
+    week: { days: week, rows: grid, done: gDone, total: habits.length * elapsed, pct: habits.length && elapsed ? pct(gDone / (habits.length * elapsed)) : null },
+  };
+}
+async function hbPlanned(): Promise<Record<string, number>> {
+  const { data } = await admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1).maybeSingle();
+  const out: Record<string, number> = {};
+  for (const c of Array.isArray(data?.roster_json) ? data.roster_json : []) {
+    const n = Number(c?.trainingDaysPerWeek);
+    if (c?.storageKey && n >= 1 && n <= 7) out[String(c.storageKey).toLowerCase()] = Math.round(n);
+  }
+  return out;
+}
+/** Everything the score + streak need, per client, from the tables the app already writes. clients = null -> everyone. */
+async function hbReport(clients: { id: string; key: string }[] | null, today: string, lookback: number) {
+  const since = hbAddDays(today, -lookback), sinceIso = new Date(Date.parse(since + 'T00:00:00Z') - 86400000).toISOString();
+  let list = clients;
+  if (!list) {
+    const { data } = await admin.from('clients').select('id, storage_key, is_internal');
+    list = (data ?? []).filter((c: any) => c.is_internal !== true && c.storage_key).map((c: any) => ({ id: c.id, key: String(c.storage_key) }));
+  }
+  const ids = list.map((c) => c.id), keys = list.map((c) => c.key), keyById: Record<string, string> = {};
+  for (const c of list) keyById[c.id] = c.key;
+  if (!list.length) return {};
+  const byId = <T>(q: any) => (clients ? q.in('client_id', ids) : q) as T;
+  const byKey = <T>(q: any) => (clients ? q.in('client_key', keys) : q) as T;
+  const [hb, tk, wl, ci, ml, wc, we, hd, planned, targets] = await Promise.all([
+    byId<any>(admin.from('client_habits').select('client_id, habits')),
+    pagedRows(() => byId<any>(admin.from('habit_ticks').select('client_id, local_date, habit_id').gte('local_date', since).order('id', { ascending: true }))),
+    pagedRows(() => byKey<any>(admin.from('weight_logs').select('client_key, logged_at').gte('logged_at', sinceIso).order('logged_at', { ascending: true }))),
+    pagedRows(() => byKey<any>(admin.from('check_ins').select('client_key, submitted_at').gte('submitted_at', sinceIso).order('submitted_at', { ascending: true }))),
+    pagedRows(() => byId<any>(admin.from('meal_logs').select('client_id, logged_at, meal_name, kcal').gte('logged_at', sinceIso).order('logged_at', { ascending: true }).order('id', { ascending: true }))),
+    pagedRows(() => byId<any>(admin.from('workout_completions').select('client_id, completed_at, local_date, status, revoked_at').gte('completed_at', sinceIso).order('completed_at', { ascending: true }))),
+    pagedRows(() => byKey<any>(admin.from('workout_log_entries').select('client_key, logged_at').gte('logged_at', sinceIso).order('logged_at', { ascending: true }).order('id', { ascending: true }))),
+    pagedRows(() => byId<any>(admin.from('health_daily').select('client_id, day, steps').gte('day', since).order('day', { ascending: true }))),
+    hbPlanned(),
+    healthTargetsFor(clients ? ids : null),
+  ]);
+  const days: Record<string, Record<string, HbDay>> = {};
+  const at = (key: string | undefined, d: string) => key ? ((days[key] ??= {})[d] ??= {}) : ({} as HbDay);
+  const syd = (iso: string) => sydneyDate(Date.parse(iso));
+  for (const r of tk.data ?? []) { const x = at(keyById[r.client_id], String(r.local_date).slice(0, 10)); (x.ticks ??= []).push(String(r.habit_id)); }
+  for (const r of wl.data ?? []) at(r.client_key, syd(r.logged_at)).weigh = true;
+  for (const r of ci.data ?? []) at(r.client_key, syd(r.submitted_at)).weigh = true;
+  const mealsBy: Record<string, any[]> = {};
+  for (const r of ml.data ?? []) (mealsBy[r.client_id] ??= []).push(r);
+  for (const [cid, rows] of Object.entries(mealsBy)) for (const d of foodLogDays(rows)) at(keyById[cid], d.day).meal = true;   // undo markers cancel
+  for (const r of wc.data ?? []) if (!r.revoked_at && r.status !== 'revoked') at(keyById[r.client_id], r.local_date ? String(r.local_date).slice(0, 10) : syd(r.completed_at)).workout = true;
+  for (const r of we.data ?? []) at(r.client_key, syd(r.logged_at)).workout = true;
+  for (const r of hd.data ?? []) if (r.steps != null) at(keyById[r.client_id], String(r.day).slice(0, 10)).steps = Number(r.steps);
+  const habitsOf: Record<string, HbHabit[]> = {};
+  for (const r of (hb as any).data ?? []) if (Array.isArray(r.habits) && keyById[r.client_id]) habitsOf[keyById[r.client_id]] = r.habits;
+  const out: Record<string, any> = {};
+  for (const c of list) {
+    const habits = habitsOf[c.key] ?? HB_DEFAULT, target = targets[c.key]?.steps ?? null, dd = days[c.key] ?? {};
+    const s = hbStats(dd, today, { habits, planned: planned[c.key] ?? null, stepTarget: target, lookback });
+    const recent: Record<string, string[]> = {}, auto: Record<string, string[]> = {};
+    for (let i = 0; i <= HB_TICK_BACK_DAYS; i++) {
+      const d = hbAddDays(today, -i);
+      recent[d] = habits.filter((h) => (dd[d]?.ticks ?? []).includes(h.id)).map((h) => h.id);
+      auto[d] = habits.filter((h) => hbAuto(dd[d], h.id, target)).map((h) => h.id);
+    }
+    out[c.key] = { habits, isDefault: !habitsOf[c.key], ticks: recent, auto, stepTarget: target, ...s };
+  }
+  return out;
+}
+async function habitsGet(body: any) {
+  const v = await verifyClientToken(body?.token, body?.storageKey);
+  if (!v.ok) return err(v.reason ?? 'unauthorized');
+  const key = String(v.storageKey).toLowerCase();
+  const gate = await requireCapability(key, 'view_progress');
   if (!gate.ok || !gate.clientId) return capabilityDenied(gate.reason);
   const today = sydneyDate(Date.now());
   const r = (await hbReport([{ id: gate.clientId, key }], today, HB_LOOKBACK_DAYS))[key];

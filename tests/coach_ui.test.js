@@ -118,6 +118,7 @@ const INIT = String.raw`
     return { ok: true, settings: CMX.settings, posts: CMX.posts, review: review, members: CMX.members, leaderboard: CMX.board,
       leader: { name: 'Priya N.', initials: 'PN', key: 'priya_n', points: 81 },
       pointsRules: [{ label: 'Workout done', points: 3, perDay: 2 }, { label: 'Meal logged', points: 1, perDay: 5 }, { label: 'Weigh-in', points: 1, perDay: 1 }, { label: 'Weekly check-in', points: 5, perDay: 1 }] };
+  }
   // HABITS + SCORE (2026-11-27): priya has a custom list and a good week, kwame the default list and a poor one
   var HB_DEF = [{ id: 'water', label: 'Drink 500 ml of water', when: 'morning' }, { id: 'weigh', label: 'Weigh in', when: 'morning' },
     { id: 'steps', label: 'Hit your step target', when: 'later' }, { id: 'protein', label: 'Hit your protein target', when: 'later' }, { id: 'sleep', label: '7+ hours sleep last night', when: 'later' }];

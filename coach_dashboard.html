@@ -9852,7 +9852,7 @@ function _cd3ThisWeekCard(c, sum, metrics30) {
   const mealClass = meals14 < 4 ? 'miss' : (meals14 < 9 ? 'warn' : 'ok');
   const trainClass = workouts14 < Math.max(1, trainExpected - 3) ? 'miss' : (workouts14 < trainExpected - 1 ? 'warn' : 'ok');
 
-  const streak = metrics30.currentStreak || 0;
+  const streak = (window.LIHabitStreak && window.LIHabitStreak(c.storageKey)) ?? (metrics30.currentStreak || 0);   // habits' Sydney-date streak when known
   const activeDays = metrics30.totalActiveDays || 0;
 
   const meals14Val    = dataMissing ? '—' : (meals14 + '/14 days');
@@ -16796,6 +16796,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   setInterval(function () { if (!document.hidden) load(false); }, 60 * 1000);
 })();
 // ─── NEWIE PAYMENTS V1 END ─────────────────────────────────────────────────
+</script>
 <script id="coach-media-js">
 // ─── COACH MEDIA (Omar 2026-11-27): video / voice-note / Loom reply from inside the check-in review ───────────────────
 // "An in-dashboard Loom: record there, lands in client app." CoachMedia.section(key, iso, week) returns the
@@ -17273,6 +17274,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 (function () {
   var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
   var ONE = {}, ONE_TTL = 60e3, FLEET = { at: 0, data: null, p: null }, FLEET_TTL = 5 * 60e3, EDIT = {};
+  window.LIHabitStreak = function (k) { var r = (ONE[k] && ONE[k].d) || (FLEET.data && FLEET.data[k]); return r && typeof r.streak === 'number' ? r.streak : null; };   // one streak everywhere (This week card)
   var tone = function (s) { return s >= 70 ? 'green' : s >= 40 ? 'amber' : 'red'; };
   var k1 = function (n) { return n >= 1000 ? (Math.round(n / 100) / 10) + 'k' : String(Math.round(n)); };
   function css() {
@@ -17335,6 +17337,10 @@ window.addEventListener('beforeinstallprompt', (e) => {
       el = document.querySelector('[data-habits-key="' + key + '"]'); if (!el || EDIT[key]) return;
       if (!r || r.ok === false || !Array.isArray(r.habits)) { el.innerHTML = '<div class="cd3-empty">Habits and score are not available yet.</div>'; return; }
       el.innerHTML = view(key, r);
+      if (typeof r.streak === 'number') Array.prototype.forEach.call(document.querySelectorAll('.cd3-metric-row'), function (row) {   // keep "This week" on the same streak
+        var l = row.querySelector('.cd3-metric-label'), v = row.querySelector('.cd3-metric-val');
+        if (l && v && l.textContent === 'Streak' && v.textContent !== '—') { v.textContent = r.streak + 'd'; v.className = 'cd3-metric-val ' + (r.streak >= 5 ? 'ok' : r.streak >= 2 ? 'warn' : 'miss'); }
+      });
     });
   }
   function view(key, r) {

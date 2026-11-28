@@ -715,6 +715,11 @@
       if (window.LockedInCommunity) return start();
       var s = document.createElement('script');
       s.src = String(opts.swUrl || '../../sw.js').replace(/sw\.js$/, 'community-client.js');
+      s.async = true; s.onload = start;
+      document.head.appendChild(s);
+    } catch (e) {}
+  }
+
   // HABITS + STREAK + SCORE (2026-11-27): habits-client.js, next to this file, same login. "Today" habit checklist, day
   // streak and the weekly score on Home. It only draws on V2 pages.
   function bootHabits(opts) {
