@@ -695,6 +695,19 @@ Deno.serve(async (req) => {
       case 'coachMediaDelete':     return coachMediaDelete(body);
       case 'clientMediaList':      return clientMediaList(body);
       case 'clientMediaSeen':      return clientMediaSeen(body);
+      case 'communityFeed':        return communityFeed(body);       // COMMUNITY V1 (client): feed + leaderboard
+      case 'communityJoin':        return communityJoin(body);
+      case 'communityReact':       return communityReact(body);
+      case 'communityComment':     return communityComment(body);
+      case 'communityPost':        return communityPost(body);
+      case 'communityDelete':      return communityDelete(body);
+      case 'communityCoachGet':    return communityCoachGet(body);   // COMMUNITY V1 (coach token only)
+      case 'communityCoachPost':   return communityCoachPost(body);
+      case 'communityCoachComment': return communityCoachComment(body);
+      case 'communityModDelete':   return communityModDelete(body);
+      case 'communitySettingsPut': return communitySettingsPut(body);
+      case 'communityMemberSet':   return communityMemberSet(body);
+      case 'communityReviewMark':  return communityReviewMark(body);
       default: return err('unknown_type');
     }
   } catch (e) {
@@ -4834,3 +4847,364 @@ async function coachPaymentLink(body: any) {
   return ok({ email, client: key, events: (evs ?? []).length });
 }
 // ── NEWIE PAYMENTS V1 END ──
+// ── COMMUNITY V1 (Omar 2026-11-27, CoachVault parity) ─────────────────────────────────────────────────────────────────
+// An in-app feed (coach announcements + wins, client wins when the coach allows it) with likes and comments, and a
+// leaderboard of how consistently clients log (7 days / 30 days / all time). Tables: migration 20261127120000_community.
+//
+// PRIVACY (paying clients): a client is shown to OTHER clients only while they opted in AND the coach has them visible.
+// Checked here at read time, so hiding someone also hides everything they wrote. Other clients get a name ("First L.")
+// and initials, never a storage key, weight, photo or plan data. Likes are counts only (no names). Opted-out clients
+// can read and like; posting and commenting need the opt-in, because both show your name.
+//
+// Client actions: client token + storageKey, gated on the coaching entitlement (view_progress) like clientWeekGet.
+// Coach actions: coach token only. A client token can never reach a coach action (they check verifyCoachToken only).
+const COMM_KEY_RE = /^[a-z0-9_]{1,64}$/;
+const COMM_POST_MAX = 1000, COMM_COMMENT_MAX = 500, COMM_PRIZE_MAX = 160;
+const COMM_FEED_LIMIT = 50;
+const COMM_DAY_LIMIT = { post: 3, comment: 30 };
+// Points (shown to clients under "How points work"). Per-day caps keep it about showing up, not tapping.
+const COMM_POINTS = {
+  workout: { each: 3, perDay: 2, label: 'Workout done' },
+  meal:    { each: 1, perDay: 5, label: 'Meal logged' },
+  weighin: { each: 1, perDay: 1, label: 'Weigh-in' },
+  checkin: { each: 5, perDay: 1, label: 'Weekly check-in' },
+} as const;
+type CommKind = keyof typeof COMM_POINTS;
+type CommDays = Partial<Record<CommKind, string[]>>;   // Sydney YYYY-MM-DD, one entry per logged thing
+
+function commDisplayName(full: unknown): string {
+  const parts = String(full ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'Member';
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const first = cap(parts[0]).slice(0, 30);
+  return parts.length > 1 ? first + ' ' + parts[parts.length - 1].charAt(0).toUpperCase() + '.' : first;
+}
+function commInitials(name: string): string {
+  const p = String(name || '').replace(/\./g, '').trim().split(/\s+/).filter(Boolean);
+  return ((p[0] || '?').charAt(0) + (p.length > 1 ? p[p.length - 1].charAt(0) : '')).toUpperCase();
+}
+function commText(v: unknown, max: number): string | null {
+  const s = String(v ?? '').replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f​-‏‪-‮⁦-⁩]/g, '')
+    .replace(/\n{3,}/g, '\n\n').trim();
+  return s.length > max ? null : s;
+}
+/** Points from one client's logged days, counting days >= fromDay (null = all time). */
+function commPoints(days: CommDays, fromDay: string | null): number {
+  let total = 0;
+  for (const k of Object.keys(COMM_POINTS) as CommKind[]) {
+    const per: Record<string, number> = {};
+    for (const d of days[k] ?? []) if (d && (!fromDay || d >= fromDay)) per[d] = (per[d] ?? 0) + 1;
+    for (const n of Object.values(per)) total += Math.min(n, COMM_POINTS[k].perDay) * COMM_POINTS[k].each;
+  }
+  return total;
+}
+/** Ranked rows (ties share a rank). Members with 0 points are left off the board. */
+function commRank(members: { key: string; name: string }[], events: Record<string, CommDays>, fromDay: string | null) {
+  const rows = members.map((m) => ({ key: m.key, name: m.name, initials: commInitials(m.name), points: commPoints(events[m.key] ?? {}, fromDay) }))
+    .filter((r) => r.points > 0)
+    .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+  let rank = 0, prev = -1;
+  return rows.map((r, i) => { if (r.points !== prev) { rank = i + 1; prev = r.points; } return { rank, ...r }; });
+}
+function commWindows(nowMs: number) {
+  return { d7: sydneyDate(nowMs - 6 * 86400000), d30: sydneyDate(nowMs - 29 * 86400000), all: null as string | null };
+}
+
+async function commSettings() {
+  const { data } = await admin.from('community_settings').select('clients_can_post, prize_text, coach_name').eq('id', 1).maybeSingle();
+  return { clientsCanPost: data?.clients_can_post === true, prizeText: String(data?.prize_text ?? ''), coachName: String(data?.coach_name || 'Omar') };
+}
+async function commClients(): Promise<any[]> {
+  const { data } = await admin.from('clients').select('id, storage_key, display_name, is_internal');
+  return data ?? [];
+}
+async function commMemberMap(): Promise<Record<string, any>> {
+  const { data } = await admin.from('community_members').select('client_key, display_name, opted_in, asked_at, opted_at, visible, hidden_at');
+  const m: Record<string, any> = {};
+  for (const r of data ?? []) m[r.client_key] = r;
+  return m;
+}
+/** Keys other clients may see: opted in, coach-visible, a real (non-internal) client. */
+function commShownKeys(clients: any[], members: Record<string, any>): Set<string> {
+  const real = new Set(clients.filter((c: any) => c.is_internal !== true).map((c: any) => c.storage_key));
+  return new Set(Object.values(members).filter((m: any) => m.opted_in === true && m.visible !== false && real.has(m.client_key)).map((m: any) => m.client_key));
+}
+async function commEvents(keys: string[], clients: any[]): Promise<Record<string, CommDays>> {
+  const out: Record<string, CommDays> = {};
+  if (!keys.length) return out;
+  const idToKey: Record<string, string> = {};
+  for (const c of clients) if (keys.includes(c.storage_key)) idToKey[c.id] = c.storage_key;
+  const ids = Object.keys(idToKey);
+  const push = (key: string | undefined, k: CommKind, day: string) => { if (key) ((out[key] ??= {})[k] ??= []).push(day); };
+  const day = (iso: string) => sydneyDate(Date.parse(iso));
+  const [wc, ml, wt, ci] = await Promise.all([
+    ids.length ? pagedRows(() => admin.from('workout_completions').select('client_id, local_date, completed_at, status, revoked_at').in('client_id', ids).order('completed_at', { ascending: true })) : { data: [] },
+    ids.length ? pagedRows(() => admin.from('meal_logs').select('client_id, logged_at, meal_name').in('client_id', ids).order('logged_at', { ascending: true })) : { data: [] },
+    pagedRows(() => admin.from('weight_logs').select('client_key, logged_at').in('client_key', keys).order('logged_at', { ascending: true })),
+    pagedRows(() => admin.from('check_ins').select('client_key, submitted_at').in('client_key', keys).order('submitted_at', { ascending: true })),
+  ]);
+  for (const r of (wc as any).data ?? []) if (!r.revoked_at && r.status !== 'revoked') push(idToKey[r.client_id], 'workout', r.local_date || day(r.completed_at));
+  for (const r of (ml as any).data ?? []) if (String(r.meal_name ?? '').trim()) push(idToKey[r.client_id], 'meal', day(r.logged_at));   // empty name = an undo marker
+  for (const r of (wt as any).data ?? []) push(r.client_key, 'weighin', day(r.logged_at));
+  for (const r of (ci as any).data ?? []) push(r.client_key, 'checkin', day(r.submitted_at));
+  return out;
+}
+// The board is the same for everyone, so it is kept for 5 minutes per isolate; joining / hiding clears it.
+let COMM_BOARD: { at: number; sig: string; board: any } | null = null;
+async function commBoard(clients: any[], members: Record<string, any>, nowMs = Date.now()) {
+  const shown = commShownKeys(clients, members);
+  const list = [...shown].sort().map((k) => ({ key: k, name: String(members[k].display_name || 'Member') }));
+  const sig = list.map((m) => m.key + ':' + m.name).join('|');
+  if (COMM_BOARD && COMM_BOARD.sig === sig && nowMs - COMM_BOARD.at < 5 * 60000) return COMM_BOARD.board;
+  const events = await commEvents(list.map((m) => m.key), clients);
+  const w = commWindows(nowMs);
+  const board = { d7: commRank(list, events, w.d7), d30: commRank(list, events, w.d30), all: commRank(list, events, w.all) };
+  COMM_BOARD = { at: nowMs, sig, board };
+  return board;
+}
+async function commMyPoints(key: string, clients: any[], board: any, nowMs = Date.now()) {
+  const find = (rows: any[]) => rows.find((r: any) => r.key === key);
+  if (find(board.d7) || find(board.d30) || find(board.all)) {
+    return { d7: find(board.d7)?.points ?? 0, d30: find(board.d30)?.points ?? 0, all: find(board.all)?.points ?? 0 };
+  }
+  const ev = (await commEvents([key], clients))[key] ?? {}, w = commWindows(nowMs);
+  return { d7: commPoints(ev, w.d7), d30: commPoints(ev, w.d30), all: commPoints(ev, w.all) };
+}
+function commPublicRows(rows: any[], me: string | null, limit = 20) {
+  const out = rows.slice(0, limit).map((r: any) => ({ rank: r.rank, name: r.name, initials: r.initials, points: r.points, me: r.key === me }));
+  const mine = me ? rows.find((r: any) => r.key === me) : null;
+  if (mine && mine.rank > limit && !out.some((r) => r.me)) out.push({ rank: mine.rank, name: mine.name, initials: mine.initials, points: mine.points, me: true });
+  return out;
+}
+/** Posts + comments + like counts. viewer = a client key (hides authors who are not shown) or null for the coach. */
+async function commFeed(viewer: string | null, shown: Set<string>, members: Record<string, any>, settings: any, filter: string, limit: number) {
+  let q = admin.from('community_posts').select('id, author_kind, client_key, kind, body, created_at, reviewed_at').is('deleted_at', null);
+  if (filter === 'announcement' || filter === 'win') q = q.eq('kind', filter);
+  const { data: raw } = await q.order('created_at', { ascending: false }).limit(limit * 3);
+  const can = (r: any) => r.author_kind === 'coach' || viewer === null || r.client_key === viewer || shown.has(r.client_key);
+  const posts = (raw ?? []).filter(can).slice(0, limit);
+  const ids = posts.map((p: any) => p.id);
+  const [{ data: cm }, { data: rx }] = ids.length ? await Promise.all([
+    admin.from('community_comments').select('id, post_id, author_kind, client_key, body, created_at, reviewed_at').in('post_id', ids).is('deleted_at', null).order('created_at', { ascending: true }),
+    admin.from('community_reactions').select('post_id, client_key').in('post_id', ids),
+  ]) : [{ data: [] }, { data: [] }];
+  const author = (r: any) => {
+    if (r.author_kind === 'coach') return { name: settings.coachName, initials: commInitials(settings.coachName), coach: true, me: false };
+    const name = String(members[r.client_key]?.display_name || 'Member');
+    const a: any = { name, initials: commInitials(name), coach: false, me: viewer !== null && r.client_key === viewer };
+    if (viewer === null) { a.key = r.client_key; a.shown = shown.has(r.client_key); }   // coach view only
+    return a;
+  };
+  return posts.map((p: any) => {
+    const likes = (rx ?? []).filter((x: any) => x.post_id === p.id);
+    const comments = (cm ?? []).filter((c: any) => c.post_id === p.id && can(c)).slice(-50)
+      .map((c: any) => ({ id: c.id, author: author(c), body: c.body, createdAt: c.created_at, ...(viewer === null ? { reviewed: !!c.reviewed_at || c.author_kind === 'coach' } : {}) }));
+    return { id: p.id, kind: p.kind, author: author(p), body: p.body, createdAt: p.created_at, likes: likes.length,
+             liked: viewer !== null && likes.some((x: any) => x.client_key === viewer), comments,
+             ...(viewer === null ? { reviewed: !!p.reviewed_at || p.author_kind === 'coach' } : {}) };
+  });
+}
+async function commClient(body: any): Promise<{ key: string; client: any; clients: any[] } | Response> {
+  const v = await verifyClientToken(body?.token, body?.storageKey);
+  if (!v.ok) return err(v.reason ?? 'unauthorized');
+  const key = String(v.storageKey).toLowerCase();
+  const gate = await requireCapability(key, 'view_progress');
+  if (!gate.ok) return capabilityDenied(gate.reason);
+  const clients = await commClients();
+  const client = clients.find((c: any) => c.storage_key === key);
+  if (!client) return err('unknown_client');
+  return { key, client, clients };
+}
+/** A post the viewer may see (and so like / comment on). */
+async function commVisiblePost(postId: unknown, viewer: string, shown: Set<string>) {
+  const id = Number(postId);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const { data: p } = await admin.from('community_posts').select('id, author_kind, client_key, deleted_at').eq('id', id).maybeSingle();
+  if (!p || p.deleted_at) return null;
+  if (p.author_kind === 'client' && p.client_key !== viewer && !shown.has(p.client_key)) return null;
+  return p;
+}
+async function commRecentCount(table: string, key: string): Promise<number> {
+  const { data } = await admin.from(table).select('id').eq('client_key', key).gte('created_at', new Date(Date.now() - 86400000).toISOString());
+  return (data ?? []).length;
+}
+
+// ── client actions ──
+async function communityFeed(body: any) {
+  const c = await commClient(body); if (c instanceof Response) return c;
+  const [settings, members] = await Promise.all([commSettings(), commMemberMap()]);
+  const shown = commShownKeys(c.clients, members);
+  const filter = ['announcement', 'win'].includes(body?.filter) ? body.filter : 'all';
+  const posts = await commFeed(c.key, shown, members, settings, filter, COMM_FEED_LIMIT);
+  const board = await commBoard(c.clients, members);
+  const m = members[c.key];
+  const joined = m?.opted_in === true && m?.visible !== false;
+  const leader = board.d30[0] ? { name: board.d30[0].name, initials: board.d30[0].initials, points: board.d30[0].points, me: board.d30[0].key === c.key } : null;
+  return ok({
+    me: { asked: !!m, optedIn: m?.opted_in === true, hiddenByCoach: m?.visible === false, name: commDisplayName(c.client.display_name),
+          canComment: joined, canPost: joined && settings.clientsCanPost, points: await commMyPoints(c.key, c.clients, board) },
+    settings: { clientsCanPost: settings.clientsCanPost, prizeText: settings.prizeText, coachName: settings.coachName },
+    posts, leader,
+    leaderboard: { d7: commPublicRows(board.d7, c.key), d30: commPublicRows(board.d30, c.key), all: commPublicRows(board.all, c.key) },
+    pointsRules: Object.values(COMM_POINTS).map((p) => ({ label: p.label, points: p.each, perDay: p.perDay })),
+  });
+}
+async function communityJoin(body: any) {
+  const c = await commClient(body); if (c instanceof Response) return c;
+  if (typeof body?.optIn !== 'boolean') return err('bad_request');
+  const now = new Date().toISOString();
+  const row: any = { client_key: c.key, display_name: commDisplayName(c.client.display_name), opted_in: body.optIn, updated_at: now };
+  if (body.optIn) row.opted_at = now;
+  const { error } = await admin.from('community_members').upsert(row, { onConflict: 'client_key' });
+  if (error) return err('write_failed');
+  COMM_BOARD = null;
+  return ok({ optedIn: body.optIn, name: row.display_name });
+}
+async function communityReact(body: any) {
+  const c = await commClient(body); if (c instanceof Response) return c;
+  const members = await commMemberMap();
+  const p = await commVisiblePost(body?.postId, c.key, commShownKeys(c.clients, members));
+  if (!p) return err('not_found');
+  if (body?.like === false) await admin.from('community_reactions').delete().eq('post_id', p.id).eq('client_key', c.key);
+  else {
+    const { error } = await admin.from('community_reactions').upsert({ post_id: p.id, client_key: c.key }, { onConflict: 'post_id,client_key', ignoreDuplicates: true });
+    if (error) return err('write_failed');
+  }
+  const { data } = await admin.from('community_reactions').select('client_key').eq('post_id', p.id);
+  return ok({ likes: (data ?? []).length, liked: (data ?? []).some((x: any) => x.client_key === c.key) });
+}
+async function communityComment(body: any) {
+  const c = await commClient(body); if (c instanceof Response) return c;
+  const members = await commMemberMap(), m = members[c.key];
+  if (!(m?.opted_in === true && m?.visible !== false)) return err('not_joined');
+  const text = commText(body?.body, COMM_COMMENT_MAX);
+  if (text === null) return err('too_long');
+  if (!text) return err('empty');
+  const p = await commVisiblePost(body?.postId, c.key, commShownKeys(c.clients, members));
+  if (!p) return err('not_found');
+  if (await commRecentCount('community_comments', c.key) >= COMM_DAY_LIMIT.comment) return err('slow_down');
+  const { data, error } = await admin.from('community_comments').insert({ post_id: p.id, author_kind: 'client', client_key: c.key, body: text }).select('id').single();
+  if (error) return err('write_failed');
+  return ok({ id: data?.id ?? null });
+}
+async function communityPost(body: any) {
+  const c = await commClient(body); if (c instanceof Response) return c;
+  const [settings, members] = await Promise.all([commSettings(), commMemberMap()]);
+  if (!settings.clientsCanPost) return err('posting_off');
+  const m = members[c.key];
+  if (!(m?.opted_in === true && m?.visible !== false)) return err('not_joined');
+  const text = commText(body?.body, COMM_POST_MAX);
+  if (text === null) return err('too_long');
+  if (!text) return err('empty');
+  if (await commRecentCount('community_posts', c.key) >= COMM_DAY_LIMIT.post) return err('slow_down');
+  const { data, error } = await admin.from('community_posts').insert({ author_kind: 'client', client_key: c.key, kind: 'win', body: text }).select('id').single();
+  if (error) return err('write_failed');
+  return ok({ id: data?.id ?? null });
+}
+/** A client takes back their OWN post or comment. Anyone else's is refused. */
+async function communityDelete(body: any) {
+  const c = await commClient(body); if (c instanceof Response) return c;
+  const table = body?.commentId != null ? 'community_comments' : 'community_posts';
+  const id = Number(body?.commentId ?? body?.postId);
+  if (!Number.isInteger(id) || id <= 0) return err('bad_request');
+  const { data: r } = await admin.from(table).select('id, author_kind, client_key, deleted_at').eq('id', id).maybeSingle();
+  if (!r || r.deleted_at) return err('not_found');
+  if (r.author_kind !== 'client' || r.client_key !== c.key) return err('not_yours');
+  const { error } = await admin.from(table).update({ deleted_at: new Date().toISOString(), deleted_by: 'author' }).eq('id', id);
+  if (error) return err('write_failed');
+  return ok({ deleted: true });
+}
+
+// ── coach actions ──
+async function communityCoachGet(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const [settings, members, clients] = await Promise.all([commSettings(), commMemberMap(), commClients()]);
+  const shown = commShownKeys(clients, members);
+  const posts = await commFeed(null, shown, members, settings, 'all', 100);
+  const board = await commBoard(clients, members);
+  const real = clients.filter((c: any) => c.is_internal !== true);
+  const memberList = real.map((c: any) => {
+    const m = members[c.storage_key];
+    return { key: c.storage_key, fullName: c.display_name ?? c.storage_key, shownAs: m?.display_name || commDisplayName(c.display_name),
+             status: !m ? 'not_asked' : m.opted_in ? 'joined' : 'not_now', visible: m ? m.visible !== false : true, shown: shown.has(c.storage_key) };
+  }).sort((a: any, b: any) => String(a.fullName).localeCompare(String(b.fullName)));
+  // to review: client posts + comments the coach has not marked seen, newest first
+  const review: any[] = [];
+  for (const p of posts) {
+    if (!p.author.coach && !p.reviewed) review.push({ type: 'post', id: p.id, postId: p.id, author: p.author, body: p.body, createdAt: p.createdAt });
+    for (const cm of p.comments) if (!cm.author.coach && !cm.reviewed) review.push({ type: 'comment', id: cm.id, postId: p.id, postBody: p.body.slice(0, 80), author: cm.author, body: cm.body, createdAt: cm.createdAt });
+  }
+  review.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  const rows = (r: any[]) => r.slice(0, 50).map((x: any) => ({ rank: x.rank, key: x.key, name: x.name, initials: x.initials, points: x.points }));
+  return ok({ settings, posts, review, members: memberList, leaderboard: { d7: rows(board.d7), d30: rows(board.d30), all: rows(board.all) },
+              leader: board.d30[0] ? { name: board.d30[0].name, initials: board.d30[0].initials, key: board.d30[0].key, points: board.d30[0].points } : null,
+              pointsRules: Object.values(COMM_POINTS).map((p) => ({ label: p.label, points: p.each, perDay: p.perDay })) });
+}
+async function communityCoachPost(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const kind = body?.kind === 'win' ? 'win' : body?.kind === 'announcement' ? 'announcement' : null;
+  if (!kind) return err('bad_kind');
+  const text = commText(body?.body, COMM_POST_MAX);
+  if (text === null) return err('too_long');
+  if (!text) return err('empty');
+  const { data, error } = await admin.from('community_posts').insert({ author_kind: 'coach', client_key: null, kind, body: text }).select('id').single();
+  if (error) return err('write_failed');
+  return ok({ id: data?.id ?? null });
+}
+async function communityCoachComment(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const text = commText(body?.body, COMM_COMMENT_MAX);
+  if (text === null) return err('too_long');
+  if (!text) return err('empty');
+  const id = Number(body?.postId);
+  const { data: p } = Number.isInteger(id) && id > 0 ? await admin.from('community_posts').select('id, deleted_at').eq('id', id).maybeSingle() : { data: null };
+  if (!p || p.deleted_at) return err('not_found');
+  const { data, error } = await admin.from('community_comments').insert({ post_id: id, author_kind: 'coach', client_key: null, body: text }).select('id').single();
+  if (error) return err('write_failed');
+  return ok({ id: data?.id ?? null });
+}
+async function communityModDelete(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const table = body?.commentId != null ? 'community_comments' : 'community_posts';
+  const id = Number(body?.commentId ?? body?.postId);
+  if (!Number.isInteger(id) || id <= 0) return err('bad_request');
+  const { data: r } = await admin.from(table).select('id').eq('id', id).maybeSingle();
+  if (!r) return err('not_found');
+  const { error } = await admin.from(table).update({ deleted_at: new Date().toISOString(), deleted_by: 'coach' }).eq('id', id);
+  if (error) return err('write_failed');
+  return ok({ deleted: true });
+}
+async function communitySettingsPut(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const row: any = { id: 1, updated_at: new Date().toISOString() };
+  if (body?.clientsCanPost !== undefined) { if (typeof body.clientsCanPost !== 'boolean') return err('bad_request'); row.clients_can_post = body.clientsCanPost; }
+  if (body?.prizeText !== undefined) { const t = commText(body.prizeText, COMM_PRIZE_MAX); if (t === null) return err('too_long'); row.prize_text = t.replace(/\n+/g, ' '); }
+  if (body?.coachName !== undefined) { const t = commText(body.coachName, 40); if (!t) return err('bad_request'); row.coach_name = t.replace(/\n+/g, ' '); }
+  const { error } = await admin.from('community_settings').upsert(row, { onConflict: 'id' });
+  if (error) return err('write_failed');
+  return ok({ settings: await commSettings() });
+}
+async function communityMemberSet(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const key = String(body?.client ?? '').toLowerCase();
+  if (!COMM_KEY_RE.test(key)) return err('bad_client');
+  if (typeof body?.visible !== 'boolean') return err('bad_request');
+  const { data: c } = await admin.from('clients').select('display_name').eq('storage_key', key).maybeSingle();
+  if (!c) return err('unknown_client');
+  const members = await commMemberMap(), now = new Date().toISOString();
+  const row: any = { client_key: key, visible: body.visible, hidden_at: body.visible ? null : now, updated_at: now };
+  if (!members[key]) { row.display_name = commDisplayName(c.display_name); row.opted_in = false; }
+  const { error } = await admin.from('community_members').upsert(row, { onConflict: 'client_key' });
+  if (error) return err('write_failed');
+  COMM_BOARD = null;
+  return ok({ client: key, visible: body.visible });
+}
+async function communityReviewMark(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const ids = (v: any) => (Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 500);
+  const now = new Date().toISOString(), posts = ids(body?.postIds), comments = ids(body?.commentIds);
+  if (posts.length) await admin.from('community_posts').update({ reviewed_at: now }).in('id', posts).is('reviewed_at', null);
+  if (comments.length) await admin.from('community_comments').update({ reviewed_at: now }).in('id', comments).is('reviewed_at', null);
+  return ok({ posts: posts.length, comments: comments.length });
+}

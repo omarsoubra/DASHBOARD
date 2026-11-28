@@ -701,6 +701,15 @@
       if (window.LockedInFeedback) return start();
       var s = document.createElement('script');
       s.src = String(opts.swUrl || '../../sw.js').replace(/sw\.js$/, 'feedback-client.js');
+  // COMMUNITY (2026-11-27): community-client.js, next to this file, same login - a Community card on Home and a
+  // full-screen feed + leaderboard. V2 pages only; isolated like the others (a failure here touches nothing above).
+  function bootCommunity(opts) {
+    try {
+      var api = String(opts.pushUrl || '').replace(/\/push$/, '/api');
+      var start = function () { try { window.LockedInCommunity.boot({ storageKey: opts.storageKey, getToken: opts.getToken, apiUrl: api }); } catch (e) {} };
+      if (window.LockedInCommunity) return start();
+      var s = document.createElement('script');
+      s.src = String(opts.swUrl || '../../sw.js').replace(/sw\.js$/, 'community-client.js');
       s.async = true; s.onload = start;
       document.head.appendChild(s);
     } catch (e) {}
@@ -722,6 +731,7 @@
       bootTidy(opts || {});
       bootFood(opts || {});   // every V2 page since 2026-11-19 (food-client.js keeps its own OFF list)
       bootFeedback(opts || {});
+      bootCommunity(opts || {});   // COMMUNITY (2026-11-27)
       return p;
     },
   };

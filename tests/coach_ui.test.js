@@ -37,6 +37,7 @@ if ((process.env.LI_REAL_PHOTOS || '').split(',').filter(Boolean).length === 2) 
 const READ_TYPES = ['dashboard', 'rosterGet', 'checkinDraftsGet', 'healthGet', 'coachSettingsGet', 'accountList', 'intakeList', 'coachWorkoutCompletions',
   'clientProgram', 'progressionHistory', 'progressionCompute', 'weightLog', 'photosGet', 'foodLogGet', 'testimonialsGet', 'overrideGet', 'coachPushStatus', 'registryGetPrivate',
   'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'coachMediaList', 'coachPayments'];
+  'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'communityCoachGet'];
 
 // Static third-party assets coach_dashboard.html links in <head>; served from local stubs, never fetched.
 const CHART_STUB = `(function(){function C(ctx,cfg){this.ctx=ctx;this.config=cfg||{};this.data=(cfg&&cfg.data)||{};this.options=(cfg&&cfg.options)||{};C.__instances.push(this);}
@@ -91,6 +92,33 @@ const INIT = String.raw`
   function block(api, u) { U.blocked.push({ api: api, url: String(u).slice(0, 200), hash: location.hash }); }
 
   var drafts = JSON.parse(JSON.stringify(FX.drafts));
+  // COMMUNITY (2026-11-27): a small stateful fake for #/community
+  var CMX = (function () {
+    var hAgo = function (h) { return new Date(Date.now() - h * 3600e3).toISOString(); };
+    var A = function (n, i, key, shown) { return key ? { name: n, initials: i, coach: false, me: false, key: key, shown: shown !== false } : { name: 'Omar', initials: 'O', coach: true, me: false }; };
+    return { n: 10, settings: { clientsCanPost: false, prizeText: '', coachName: 'Omar' },
+      posts: [
+        { id: 2, kind: 'win', author: A('Priya N.', 'PN', 'priya_n'), body: 'Down 6 kg since I started', createdAt: hAgo(3), likes: 3, liked: false, reviewed: false, comments: [
+          { id: 5, author: A('Kwame A.', 'KA', 'kwame_a'), body: 'Massive, well done', createdAt: hAgo(2), reviewed: false }] },
+        { id: 1, kind: 'announcement', author: A(), body: 'New month challenge: log every meal.', createdAt: hAgo(48), likes: 5, liked: false, reviewed: true, comments: [] }],
+      members: [{ key: 'kwame_a', fullName: 'Kwame Asante', shownAs: 'Kwame A.', status: 'joined', visible: true, shown: true },
+                { key: 'priya_n', fullName: 'Priya Nandakumar', shownAs: 'Priya N.', status: 'joined', visible: true, shown: true },
+                { key: 'sofia_m', fullName: 'Sofia Marquez', shownAs: 'Sofia M.', status: 'not_now', visible: true, shown: false },
+                { key: 'felix_w', fullName: 'Felix Wagner', shownAs: 'Felix W.', status: 'not_asked', visible: true, shown: false }],
+      board: { d7: [{ rank: 1, key: 'priya_n', name: 'Priya N.', initials: 'PN', points: 22 }],
+               d30: [{ rank: 1, key: 'priya_n', name: 'Priya N.', initials: 'PN', points: 81 }, { rank: 2, key: 'kwame_a', name: 'Kwame A.', initials: 'KA', points: 64 }],
+               all: [{ rank: 1, key: 'kwame_a', name: 'Kwame A.', initials: 'KA', points: 300 }, { rank: 2, key: 'priya_n', name: 'Priya N.', initials: 'PN', points: 210 }] } };
+  })();
+  function cmxGet() {
+    var review = [];
+    CMX.posts.forEach(function (p) {
+      if (!p.author.coach && !p.reviewed) review.push({ type: 'post', id: p.id, postId: p.id, author: p.author, body: p.body, createdAt: p.createdAt });
+      p.comments.forEach(function (c) { if (!c.author.coach && !c.reviewed) review.push({ type: 'comment', id: c.id, postId: p.id, postBody: p.body.slice(0, 80), author: c.author, body: c.body, createdAt: c.createdAt }); });
+    });
+    return { ok: true, settings: CMX.settings, posts: CMX.posts, review: review, members: CMX.members, leaderboard: CMX.board,
+      leader: { name: 'Priya N.', initials: 'PN', key: 'priya_n', points: 81 },
+      pointsRules: [{ label: 'Workout done', points: 3, perDay: 2 }, { label: 'Meal logged', points: 1, perDay: 5 }, { label: 'Weigh-in', points: 1, perDay: 1 }, { label: 'Weekly check-in', points: 5, perDay: 1 }] };
+  }
   function per(map, b, fallback) { var k = String(b.storageKey || b.client || '').toLowerCase(); return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : fallback; }
   function answer(fn, b) {
     var t = b.type;
@@ -113,6 +141,13 @@ const INIT = String.raw`
         window.__payLinked = { email: b.email, client: b.client };
         return { ok: true, email: b.email, client: b.client, events: 2 };
       }
+      case 'communityCoachGet': return cmxGet();
+      case 'communityCoachPost': CMX.posts.unshift({ id: ++CMX.n, kind: b.kind, author: { name: 'Omar', initials: 'O', coach: true, me: false }, body: b.body, createdAt: new Date().toISOString(), likes: 0, liked: false, reviewed: true, comments: [] }); return { ok: true, id: CMX.n };
+      case 'communityCoachComment': CMX.posts.forEach(function (p) { if (p.id === b.postId) p.comments.push({ id: ++CMX.n, author: { name: 'Omar', initials: 'O', coach: true, me: false }, body: b.body, createdAt: new Date().toISOString(), reviewed: true }); }); return { ok: true };
+      case 'communityReviewMark': CMX.posts.forEach(function (p) { if ((b.postIds || []).indexOf(p.id) >= 0) p.reviewed = true; p.comments.forEach(function (c) { if ((b.commentIds || []).indexOf(c.id) >= 0) c.reviewed = true; }); }); return { ok: true };
+      case 'communityModDelete': if (b.postId) CMX.posts = CMX.posts.filter(function (p) { return p.id !== b.postId; }); else CMX.posts.forEach(function (p) { p.comments = p.comments.filter(function (c) { return c.id !== b.commentId; }); }); return { ok: true, deleted: true };
+      case 'communitySettingsPut': if (b.clientsCanPost !== undefined) CMX.settings.clientsCanPost = b.clientsCanPost; if (b.prizeText !== undefined) CMX.settings.prizeText = b.prizeText; return { ok: true, settings: CMX.settings };
+      case 'communityMemberSet': CMX.members.forEach(function (m) { if (m.key === b.client) { m.visible = b.visible; m.shown = b.visible && m.status === 'joined'; } }); return { ok: true };
       case 'testimonialLinkCreate': return { ok: true, token: 'FakeTokenForTheHarnessOnly0123456789abcdefg', firstName: 'Kwame', expiresAt: new Date(Date.now() + 30 * 864e5).toISOString() };
       case 'healthGet': return { ok: true, rows: FX.health.rows, status: FX.health.status, targets: FX.health.targets || {} };
       case 'accountList': return { ok: true, clients: FX.accounts };
@@ -742,6 +777,46 @@ const knownBug = (name, holds, detail) => {
         await ev(`document.querySelector('[data-ts="close"]').click(); 1`); await idle(100);
       }, { writes: ['testimonialLinkCreate'] });
 
+      // ── COMMUNITY (Omar 2026-11-27) ──
+      await step('Community: review, post, moderate, settings, members', async () => {
+        await go('#/community', 600);
+        t('Community page is the active page, sidebar link current', (await ev(`document.getElementById('v2-page-community').classList.contains('active')`)) && (await ev(`document.querySelector('.v2-nav[data-route="community"]').classList.contains('active')`)));
+        t('sidebar badge counts the 2 client items to review', (await txt('#v2-badge-community')) === '2');
+        const rv = await txt('#v2-cm-review');
+        t('To review lists Priya\'s win and Kwame\'s comment with full names', /Priya N\./.test(rv) && /Priya Nandakumar/.test(rv) && /posted a win/.test(rv) && /Kwame A\./.test(rv) && /commented on/.test(rv) && /Massive, well done/.test(rv), rv);
+        const bd = await txt('#v2-cm-board');
+        t('leaderboard: this month\'s leader + 30-day rows with full names', /This month's leader/.test(bd) && /Priya N\./.test(bd) && /81 points/.test(bd) && /Kwame Asante/.test(bd), bd);
+        await click('#v2-cm-board [data-cm-win="all"]'); await idle(150);
+        t('All time switch reorders (Kwame 300 first)', /^1\s*KA\s*Kwame A\./.test((await txt('#v2-cm-rows')).trim()), await txt('#v2-cm-rows'));
+        const mem = await txt('#v2-cm-members');
+        t('members: joined / not now / not asked counts and chips', /2 joined · 1 not now · 1 not asked/.test(mem) && /Said not now/.test(mem) && /Not asked yet/.test(mem) && /Shown as Sofia M\./.test(mem), mem);
+        t('settings: client posting off and prize line empty by default', !(await ev(`document.getElementById('v2-cm-canpost').checked`)) && (await ev(`document.getElementById('v2-cm-prize').value`)) === '');
+        t('no money anywhere on the page', !/\$/.test(await txt('#v2-community')));
+        await shot('community');
+        await click('[data-cm-review="post:2"] [data-cm-act="seen"]'); await idle(400);
+        t('Seen removes it from To review, badge 1', !(await exists('[data-cm-review="post:2"]')) && (await txt('#v2-badge-community')) === '1');
+        await click('#v2-cm-review [data-cm-act="seen-all"]'); await idle(400);
+        t('Mark all seen empties the list', /Nothing new from clients/.test(await txt('#v2-cm-review')) && (await txt('#v2-badge-community')) === '');
+        await click('#v2-cm-compose [data-cm-kind="win"]'); await idle(100);
+        await ev(`(function(){ var e = document.getElementById('v2-cm-text'); e.value = 'Shout out to Kwame: 4 sessions this week'; return 1; })()`);
+        await click('[data-cm-act="post"]'); await idle(500);
+        t('Post sends a Win and it shows at the top of the feed', /Shout out to Kwame: 4 sessions this week/.test(await txt('#v2-cm-feed .v2-cm-post')) && /Win/.test(await txt('#v2-cm-feed .v2-cm-post')) && (await ev(`__ui.calls.filter(function (c) { return c.type === 'communityCoachPost'; }).length`)) === 1);
+        await ev(`(function(){ var e = document.querySelector('[data-cm-reply="2"]'); e.value = 'Proud of you Priya'; return 1; })()`);
+        await click('[data-cm-act="reply"][data-id="2"]'); await idle(500);
+        t('Reply adds Omar\'s comment under Priya\'s post', /Proud of you Priya/.test(await txt('[data-cm-post="2"]')));
+        await ev(`window.confirm = function () { return true; }; 1`);
+        await click('[data-cm-post="2"] [data-cm-act="del"][data-type="comment"]'); await idle(500);
+        t('Delete comment removes Kwame\'s comment', !/Massive, well done/.test(await txt('[data-cm-post="2"]')));
+        await click('[data-cm-post="2"] [data-cm-act="del"][data-type="post"]'); await idle(500);
+        t('Delete post removes Priya\'s post', !(await exists('[data-cm-post="2"]')));
+        await ev(`(function(){ document.getElementById('v2-cm-canpost').checked = true; document.getElementById('v2-cm-prize').value = 'Top spot gets a shout out on Monday'; return 1; })()`);
+        await click('[data-cm-act="save-settings"]'); await idle(500);
+        t('Save settings sends both and they stick', (await ev(`document.getElementById('v2-cm-canpost').checked`)) && /Top spot gets a shout out on Monday/.test(await txt('#v2-cm-leader')));
+        await click('[data-cm-mem="kwame_a"] [data-cm-act="vis"]'); await idle(500);
+        t('Hide marks Kwame "Hidden by you" with a Show button', /Hidden by you/.test(await txt('[data-cm-mem="kwame_a"]')) && /Show/.test(await txt('[data-cm-mem="kwame_a"] [data-cm-act="vis"]')));
+        await ev(`window.confirm = function (m) { __ui.dialogs.push('confirm: ' + m); return false; }; 1`);
+      }, { writes: ['communityCoachPost', 'communityCoachComment', 'communityReviewMark', 'communityModDelete', 'communitySettingsPut', 'communityMemberSet'] });
+
       // ── CLIENTS list ──
       await step('Clients', async () => {
         await go('#/clients', 500);
@@ -1072,7 +1147,7 @@ const knownBug = (name, holds, detail) => {
         t('after linking: the email is gone from the list and the message confirms', !/sam\.new@example\.com.*Sam New/.test(t2) && /linked to Ben Thornton/.test(t2), t2);
       }, { shot: 'payments_admin', writes: ['coachPaymentLink'] });
       await step('Sidebar navigation', async () => {
-        for (const r of ['today', 'activity', 'renewals', 'clients', 'check-ins', 'onboarding', 'admin']) {
+        for (const r of ['today', 'activity', 'renewals', 'community', 'clients', 'check-ins', 'onboarding', 'admin']) {
           await click(`.v2-nav[data-route="${r}"]`); await idle(300);
           t(`nav "${r}" -> page + topbar title`, (await ev('location.hash')) === '#/' + r && (await ev(`document.getElementById('v2-page-${r}').classList.contains('active')`)));
         }
