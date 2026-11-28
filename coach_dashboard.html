@@ -10063,6 +10063,7 @@ function _cd3PanelOverview(c, sum, metrics30) {
       <div class="cd3-overview-grid">
         <div class="cd3-col-left">
           ${_cd3ThisWeekCard(c, sum, metrics30)}
+          ${window.LI_HABITS ? LI_HABITS.card(c) : ''}
           ${_cd3ClientNoteCard(c, sum)}
           ${_cd3WhatChangedCard(c)}
         </div>
@@ -14558,6 +14559,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   P2.renderList = function () {
     try { renderList(); } catch (e) { console.warn('[ui-v2] clients render failed', e); }
     try { fillExpected($('v2-cl-rows')); } catch (e) { console.warn('[ui-v2] expected weight failed', e); }
+    try { if (window.LI_HABITS) LI_HABITS.fillScores($('v2-cl-rows')); } catch (e) { console.warn('[ui-v2] habit scores failed', e); }
   };
 
   // list events
@@ -17262,5 +17264,186 @@ window.addEventListener('beforeinstallprompt', (e) => {
 })();
 </script>
 <!-- ─── COMMUNITY END ─── -->
+<script id="habits-js">
+// ─── HABITS + STREAK + SCORE (Omar 2026-11-27, CoachVault parity) ─────────────────────────────────────────────────────
+// Client page (Overview): "Habits & score" card - this week's tick grid per habit, % done, the client's score out of 100
+// with its 4 parts and change vs last week, the day streak, and an editor for the client's habit list (none set = the
+// fleet default). Clients list: a Score column (number + small coloured bar). Reads habitsCoachGet / habitScoresGet,
+// writes habitsCoachSet only when the coach presses Save. Same numbers the client sees on their app Home.
+(function () {
+  var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+  var ONE = {}, ONE_TTL = 60e3, FLEET = { at: 0, data: null, p: null }, FLEET_TTL = 5 * 60e3, EDIT = {};
+  var tone = function (s) { return s >= 70 ? 'green' : s >= 40 ? 'amber' : 'red'; };
+  var k1 = function (n) { return n >= 1000 ? (Math.round(n / 100) / 10) + 'k' : String(Math.round(n)); };
+  function css() {
+    if (document.getElementById('hb-css')) return;
+    var s = document.createElement('style'); s.id = 'hb-css';
+    s.textContent = [
+      '.hb-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:12px}',
+      '.hb-score{display:flex;align-items:baseline;gap:6px}.hb-score b{font-size:28px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
+      '.hb-score b.green{color:var(--v2-accent-ink,#00845b)}.hb-score b.amber{color:var(--v2-amber,#b7790f)}.hb-score b.red{color:var(--v2-red,#d0423b)}',
+      '.hb-score small{font-size:12px;color:var(--v2-muted,#7a7e8c)}',
+      '.hb-delta{font-size:12px;font-weight:600;color:var(--v2-muted,#7a7e8c)}.hb-delta.up{color:var(--v2-accent-ink,#00845b)}.hb-delta.down{color:var(--v2-red,#d0423b)}',
+      '.hb-streak{font-size:12.5px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--v2-amber-soft,#fdf3e1);color:var(--v2-amber,#b7790f)}',
+      '.hb-parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:14px}',
+      '.hb-part{background:var(--v2-ws,#f4f5f7);border-radius:8px;padding:8px 10px;min-width:0}',
+      '.hb-part span{display:block;font-size:11.5px;color:var(--v2-muted,#7a7e8c)}.hb-part b{display:block;font-size:14px;font-weight:600;color:var(--v2-ink,#15161c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.hb-grid{width:100%;border-collapse:collapse;font-size:12.5px}',
+      '.hb-grid th{font-weight:500;color:var(--v2-muted,#7a7e8c);font-size:11.5px;padding:4px 2px;text-align:center}.hb-grid th:first-child{text-align:left}',
+      '.hb-grid td{padding:5px 2px;text-align:center;border-top:1px solid var(--v2-line2,#eef0f3)}.hb-grid td:first-child{text-align:left;color:var(--v2-ink,#15161c);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.hb-grid td small{color:var(--v2-muted,#7a7e8c);font-size:10.5px;margin-left:4px}',
+      '.hb-c{display:inline-block;width:18px;height:18px;border-radius:5px;line-height:18px;font-size:11px;font-weight:700}',
+      '.hb-c.y{background:var(--v2-accent-soft,rgba(0,229,160,.12));color:var(--v2-accent-ink,#00845b)}.hb-c.n{background:var(--v2-ws,#f4f5f7);color:#c2c5ce}',
+      '.hb-grid td.pct{font-variant-numeric:tabular-nums;color:var(--v2-ink2,#4a4d5a);font-weight:600}',
+      '.hb-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--v2-muted,#7a7e8c)}',
+      '.hb-ed-row{display:grid;grid-template-columns:minmax(0,1fr) 130px 32px;gap:6px;margin-bottom:6px}',
+      '.hb-ed-row input,.hb-ed-row select{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--v2-line,#e3e5ea);border-radius:6px;background:#fff;color:var(--v2-ink,#15161c);min-width:0}',
+      '.hb-ed-row button{border:1px solid var(--v2-line,#e3e5ea);background:#fff;border-radius:6px;cursor:pointer;color:var(--v2-muted,#7a7e8c);font-size:15px}',
+      '.hb-ed-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.hb-ed-err{color:var(--v2-red,#d0423b);font-size:12px;margin-top:6px}',
+      '.v2-cl-row .c-score{display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;white-space:nowrap}',
+      '.v2-cl-row .c-score b{font-weight:600;min-width:20px}.v2-cl-row .c-score b.green{color:var(--v2-accent-ink,#00845b)}.v2-cl-row .c-score b.amber{color:var(--v2-amber,#b7790f)}.v2-cl-row .c-score b.red{color:var(--v2-red,#d0423b)}',
+      '.hb-bar{display:inline-block;width:34px;height:5px;border-radius:3px;background:var(--v2-line2,#eef0f3);overflow:hidden}.hb-bar span{display:block;height:100%;border-radius:3px}',
+      '.hb-bar span.green{background:var(--v2-accent-ink,#00845b)}.hb-bar span.amber{background:var(--v2-amber,#b7790f)}.hb-bar span.red{background:var(--v2-red,#d0423b)}',
+      '@media (min-width:1100px){#v2-cl-table.hb-on .v2-cl-row{grid-template-columns:minmax(150px,1.5fr) minmax(130px,1fr) minmax(110px,.9fr) 80px 70px 76px 96px minmax(140px,1.5fr) 36px}}',
+      '@media (min-width:768px) and (max-width:1099px){#v2-cl-table.hb-on .v2-cl-row{grid-template-columns:minmax(140px,1.4fr) minmax(120px,1fr) minmax(100px,.9fr) 70px 64px 70px 90px 36px}',
+      '  #v2-cl-table.hb-on .v2-cl-th > span:nth-child(7){display:block}#v2-cl-table.hb-on .v2-cl-th > span:nth-child(8){display:none}}',
+      '@media (max-width:767px){#v2-cl-table.hb-on .v2-cl-row{grid-template-areas:"name name name more" "status status status status" "wt wt wt wt" "adh ci rev rev" "score score score score" "next next next next"}',
+      '  #v2-cl-table.hb-on .v2-cl-row .c-score{grid-area:score;font-size:12px}.hb-parts{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+    ].join('\n');
+    document.head.appendChild(s);
+  }
+
+  // ── client page card ──
+  function card(c) {
+    css();
+    var k = esc(c.storageKey);
+    setTimeout(function () { fill(c.storageKey); }, 0);
+    return '<div class="cd3-card" id="hb-card"><div class="cd3-card-h">Habits &amp; score</div><div data-habits-key="' + k + '"><div class="cd3-empty">Loading…</div></div></div>';
+  }
+  function load(key, force) {
+    var e = ONE[key];
+    if (!force && e && (e.p || Date.now() - e.at < ONE_TTL)) return e.p || Promise.resolve(e.d);
+    var p = coachFetch('habitsCoachGet', { client: key }).then(function (r) { ONE[key] = { at: Date.now(), d: r }; return r; },
+      function () { delete ONE[key]; return null; });
+    ONE[key] = { at: 0, p: p };
+    return p;
+  }
+  function fill(key, force) {
+    var el = document.querySelector('[data-habits-key="' + key + '"]'); if (!el) return;
+    if (EDIT[key]) return;                                                     // keep the editor open across repaints
+    load(key, force).then(function (r) {
+      el = document.querySelector('[data-habits-key="' + key + '"]'); if (!el || EDIT[key]) return;
+      if (!r || r.ok === false || !Array.isArray(r.habits)) { el.innerHTML = '<div class="cd3-empty">Habits and score are not available yet.</div>'; return; }
+      el.innerHTML = view(key, r);
+    });
+  }
+  function view(key, r) {
+    var p = r.parts || {}, w = p.workouts || { done: 0, planned: 4 }, m = p.meals || { days: 0 }, sc = Number(r.score) || 0, d = Number(r.delta) || 0;
+    var part = function (l, v) { return '<div class="hb-part"><span>' + l + '</span><b>' + v + '</b></div>'; };
+    var h = '<div class="hb-top"><div class="hb-score"><b class="' + tone(sc) + '">' + sc + '</b><small>/100 · last 7 days</small></div>' +
+      '<span class="hb-delta ' + (d > 0 ? 'up' : d < 0 ? 'down' : '') + '">' + (d ? (d > 0 ? '▲ ' : '▼ ') + Math.abs(d) + ' vs last week' : 'same as last week') + '</span>' +
+      '<span class="hb-streak">' + (r.streak ? '🔥 ' + r.streak + ' day streak' : 'No streak') + '</span></div>' +
+      '<div class="hb-parts">' + part('Workouts', w.done + ' / ' + w.planned) + part('Meals logged', m.days + ' / 7 days') +
+        part('Habits', p.habits ? p.habits.pct + '%' : '<span class="v2-muted">not started</span>') +
+        part('Steps', p.steps ? k1(p.steps.avg) + ' / ' + k1(p.steps.target) : '<span class="v2-muted">no data</span>') + '</div>';
+    var wk = r.week || { days: [], rows: [] }, rows = wk.rows || [];
+    if (!r.habits.length) h += '<div class="cd3-empty">No habits set for this client.</div>';
+    else {
+      var dn = wk.days.map(function (x) { try { return new Date(x + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short' }).slice(0, 2); } catch (e) { return ''; } });
+      h += '<table class="hb-grid"><thead><tr><th>This week</th>' + dn.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '<th>Done</th></tr></thead><tbody>' +
+        r.habits.map(function (hb) {
+          var row = rows.filter(function (x) { return x.id === hb.id; })[0] || { done: [] }, past = row.done.filter(function (x) { return x !== null; });
+          var y = past.filter(function (x) { return x === true; }).length;
+          return '<tr><td title="' + esc(hb.label) + '">' + esc(hb.label) + '<small>' + (hb.when === 'morning' ? 'after waking' : 'later') + '</small></td>' +
+            row.done.map(function (x) { return '<td>' + (x === true ? '<span class="hb-c y">✓</span>' : x === false ? '<span class="hb-c n">·</span>' : '') + '</td>'; }).join('') +
+            '<td class="pct">' + (past.length ? Math.round(100 * y / past.length) + '%' : '—') + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    }
+    h += '<div class="hb-foot"><span>' + (wk.total ? 'This week: ' + wk.done + ' of ' + wk.total + ' done (' + wk.pct + '%)' : '') +
+      (r.isDefault ? ' · default list' : ' · custom list') + '</span>' +
+      '<button type="button" class="cd3-btn" data-hb-edit="' + esc(key) + '">Edit habits</button></div>';
+    return h;
+  }
+
+  // ── editor ──
+  function edRow(hb) {
+    return '<div class="hb-ed-row" data-id="' + esc(hb.id || '') + '"><input type="text" maxlength="60" value="' + esc(hb.label || '') + '" placeholder="e.g. Drink 500 ml of water" aria-label="Habit"/>' +
+      '<select aria-label="When"><option value="morning"' + (hb.when === 'morning' ? ' selected' : '') + '>After waking</option><option value="later"' + (hb.when !== 'morning' ? ' selected' : '') + '>Later today</option></select>' +
+      '<button type="button" data-hb-del="1" aria-label="Remove">×</button></div>';
+  }
+  function openEditor(key) {
+    var el = document.querySelector('[data-habits-key="' + key + '"]'), r = (ONE[key] || {}).d; if (!el || !r) return;
+    EDIT[key] = true;
+    el.innerHTML = '<p class="v2-muted" style="margin:0 0 10px;font-size:12.5px">What the client ticks each day on their app Home. Up to 10.</p>' +
+      '<div class="hb-ed-list">' + r.habits.map(edRow).join('') + '</div>' +
+      '<div class="hb-ed-acts"><button type="button" class="cd3-btn" data-hb-add="1">+ Add habit</button>' +
+      '<button type="button" class="cd3-btn primary" data-hb-save="' + esc(key) + '">Save</button>' +
+      (r.isDefault ? '' : '<button type="button" class="cd3-btn" data-hb-reset="' + esc(key) + '">Use default list</button>') +
+      '<button type="button" class="cd3-btn" data-hb-cancel="' + esc(key) + '">Cancel</button></div><div class="hb-ed-err"></div>';
+  }
+  function save(key, habits) {
+    var el = document.querySelector('[data-habits-key="' + key + '"]'); if (!el) return;
+    var errEl = el.querySelector('.hb-ed-err');
+    return coachFetch('habitsCoachSet', { client: key, habits: habits }).then(function (r) {
+      if (!r || r.ok === false) { if (errEl) errEl.textContent = 'Could not save (' + ((r && r.error) || 'error') + ').'; return; }
+      EDIT[key] = false; FLEET.at = 0; fill(key, true);
+    }, function () { if (errEl) errEl.textContent = 'Could not save. Check the connection and try again.'; });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-hb-edit],[data-hb-add],[data-hb-del],[data-hb-save],[data-hb-reset],[data-hb-cancel]'); if (!b) return;
+    var box = b.closest('[data-habits-key]'), key = box && box.getAttribute('data-habits-key'); if (!key) return;
+    if (b.hasAttribute('data-hb-edit')) return openEditor(key);
+    if (b.hasAttribute('data-hb-cancel')) { EDIT[key] = false; return fill(key); }
+    if (b.hasAttribute('data-hb-del')) return b.closest('.hb-ed-row').remove();
+    if (b.hasAttribute('data-hb-add')) {
+      var list = box.querySelector('.hb-ed-list'); if (list.children.length >= 10) return;
+      list.insertAdjacentHTML('beforeend', edRow({ when: 'later' })); var ins = list.lastElementChild.querySelector('input'); if (ins) ins.focus(); return;
+    }
+    if (b.hasAttribute('data-hb-reset')) return save(key, null);
+    if (b.hasAttribute('data-hb-save')) {
+      var habits = [].slice.call(box.querySelectorAll('.hb-ed-row')).map(function (row) {
+        var o = { label: row.querySelector('input').value.trim(), when: row.querySelector('select').value }, id = row.getAttribute('data-id');
+        if (id) o.id = id; return o;
+      }).filter(function (x) { return x.label; });
+      return save(key, habits);
+    }
+  });
+
+  // ── clients list: Score column ──
+  function fleet() {
+    if (FLEET.p) return FLEET.p;
+    if (FLEET.data && Date.now() - FLEET.at < FLEET_TTL) return Promise.resolve(FLEET.data);
+    FLEET.p = coachFetch('habitScoresGet', {}).then(function (r) { FLEET.p = null; FLEET.at = Date.now(); FLEET.data = (r && r.ok !== false && r.scores) || {}; return FLEET.data; },
+      function () { FLEET.p = null; return FLEET.data || {}; });
+    return FLEET.p;
+  }
+  function cell(s) {
+    if (!s || typeof s.score !== 'number') return '<i>Score </i><span class="v2-muted">—</span>';
+    var t = tone(s.score), p = s.parts || {}, w = p.workouts || {}, m = p.meals || {};
+    var tip = 'Score ' + s.score + '/100 (last 7 days)' + (s.delta ? ', ' + (s.delta > 0 ? '+' : '') + s.delta + ' vs last week' : '') + ' · streak ' + (s.streak || 0) + ' d · workouts ' + (w.done || 0) + '/' + (w.planned || 4) +
+      ' · meals ' + (m.days || 0) + '/7 days' + (p.habits ? ' · habits ' + p.habits.pct + '%' : '') + (p.steps ? ' · steps ' + p.steps.pct + '%' : '');
+    return '<i>Score </i><b class="' + t + '" title="' + esc(tip) + '">' + s.score + '</b><span class="hb-bar"><span class="' + t + '" style="width:' + Math.max(0, Math.min(100, s.score)) + '%"></span></span>';
+  }
+  function fillScores(root) {
+    if (!root) return; css();
+    var table = document.getElementById('v2-cl-table'), th = table && table.querySelector('.v2-cl-th');
+    if (th && !th.querySelector('.c-score-h')) {
+      var a = th.children[3], h = document.createElement('span'); h.className = 'c-score-h'; h.textContent = 'Score'; h.title = 'Last 7 days: workouts, meals logged, habits and steps (0-100). Same score the client sees.';
+      if (a) th.insertBefore(h, a.nextSibling);
+    }
+    if (table) table.classList.add('hb-on');
+    var paint = function (sc) {
+      root.querySelectorAll('.v2-cl-row[data-key]').forEach(function (row) {
+        var c = row.querySelector('.c-score');
+        if (!c) { c = document.createElement('span'); c.className = 'c-score'; var adh = row.querySelector('.c-adh'); if (adh) row.insertBefore(c, adh.nextSibling); else return; }
+        c.innerHTML = sc ? cell(sc[row.getAttribute('data-key')]) : '<i>Score </i><span class="v2-muted">…</span>';
+      });
+    };
+    if (FLEET.data) paint(FLEET.data); else paint(null);
+    fleet().then(function (sc) { if (root.isConnected) paint(sc); });
+  }
+  window.LI_HABITS = { card: card, fill: fill, fillScores: fillScores };
+})();
+</script>
 </body>
 </html>

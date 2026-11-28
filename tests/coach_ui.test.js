@@ -37,6 +37,8 @@ if ((process.env.LI_REAL_PHOTOS || '').split(',').filter(Boolean).length === 2) 
 const READ_TYPES = ['dashboard', 'rosterGet', 'checkinDraftsGet', 'healthGet', 'coachSettingsGet', 'accountList', 'intakeList', 'coachWorkoutCompletions',
   'clientProgram', 'progressionHistory', 'progressionCompute', 'weightLog', 'photosGet', 'foodLogGet', 'testimonialsGet', 'overrideGet', 'coachPushStatus', 'registryGetPrivate',
   'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'coachMediaList', 'coachPayments', 'communityCoachGet'];
+  'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet'];
+READ_TYPES.push('habitsCoachGet', 'habitScoresGet');   // HABITS + SCORE (2026-11-27)
 
 // Static third-party assets coach_dashboard.html links in <head>; served from local stubs, never fetched.
 const CHART_STUB = `(function(){function C(ctx,cfg){this.ctx=ctx;this.config=cfg||{};this.data=(cfg&&cfg.data)||{};this.options=(cfg&&cfg.options)||{};C.__instances.push(this);}
@@ -117,6 +119,18 @@ const INIT = String.raw`
     return { ok: true, settings: CMX.settings, posts: CMX.posts, review: review, members: CMX.members, leaderboard: CMX.board,
       leader: { name: 'Priya N.', initials: 'PN', key: 'priya_n', points: 81 },
       pointsRules: [{ label: 'Workout done', points: 3, perDay: 2 }, { label: 'Meal logged', points: 1, perDay: 5 }, { label: 'Weigh-in', points: 1, perDay: 1 }, { label: 'Weekly check-in', points: 5, perDay: 1 }] };
+  // HABITS + SCORE (2026-11-27): priya has a custom list and a good week, kwame the default list and a poor one
+  var HB_DEF = [{ id: 'water', label: 'Drink 500 ml of water', when: 'morning' }, { id: 'weigh', label: 'Weigh in', when: 'morning' },
+    { id: 'steps', label: 'Hit your step target', when: 'later' }, { id: 'protein', label: 'Hit your protein target', when: 'later' }, { id: 'sleep', label: '7+ hours sleep last night', when: 'later' }];
+  var HB = { priya_n: { habits: [{ id: 'water', label: 'Drink 3 L water', when: 'morning' }, { id: 'stretch', label: 'Stretch <5> min', when: 'later' }], isDefault: false, score: 82, delta: 5, streak: 9,
+      parts: { workouts: { done: 4, planned: 4, pct: 100 }, meals: { days: 6, of: 7, pct: 86 }, habits: { done: 7, total: 8, pct: 88 }, steps: { avg: 9100, target: 9500, pct: 96 } } },
+    kwame_a: { habits: HB_DEF, isDefault: true, score: 31, delta: -12, streak: 0, parts: { workouts: { done: 1, planned: 4, pct: 25 }, meals: { days: 3, of: 7, pct: 43 }, habits: null, steps: null } } };
+  function hbGet(k) {
+    var h = HB[k] || { habits: HB_DEF, isDefault: true, score: 0, delta: 0, streak: 0, parts: { workouts: { done: 0, planned: 4, pct: 0 }, meals: { days: 0, of: 7, pct: 0 }, habits: null, steps: null } };
+    var days = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29'];
+    var rows = h.habits.map(function (x, i) { return { id: x.id, done: [true, i === 0, true, true, null, null, null] }; });
+    var done = rows.reduce(function (a, r) { return a + r.done.filter(function (y) { return y === true; }).length; }, 0);
+    return Object.assign({ ok: true, storageKey: k, defaults: HB_DEF, week: { days: days, rows: rows, done: done, total: h.habits.length * 4, pct: h.habits.length ? Math.round(100 * done / (h.habits.length * 4)) : null } }, h);
   }
   function per(map, b, fallback) { var k = String(b.storageKey || b.client || '').toLowerCase(); return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : fallback; }
   function answer(fn, b) {
@@ -168,6 +182,14 @@ const INIT = String.raw`
         d.sent_at = b.sent === false ? null : new Date().toISOString();
         if (typeof b.draft === 'string') { d.draft = b.draft; window.__lastSentText = b.draft; }
         return { ok: true, sent_at: d.sent_at };
+      }
+      case 'habitScoresGet': { var sc = {}; Object.keys(HB).forEach(function (k) { sc[k] = { score: HB[k].score, delta: HB[k].delta, streak: HB[k].streak, parts: HB[k].parts }; }); return { ok: true, scores: sc }; }
+      case 'habitsCoachGet': return hbGet(String(b.client || ''));
+      case 'habitsCoachSet': {
+        var hk = String(b.client || ''); window.__hbSet = b;
+        if (b.habits === null) { HB[hk] = Object.assign({}, HB[hk] || hbGet(hk), { habits: HB_DEF, isDefault: true }); return { ok: true, habits: HB_DEF, isDefault: true }; }
+        var hl = (b.habits || []).map(function (x, i) { return { id: x.id || ('h' + i), label: x.label, when: x.when }; });
+        HB[hk] = Object.assign({}, HB[hk] || hbGet(hk), { habits: hl, isDefault: false }); return { ok: true, habits: hl, isDefault: false };
       }
       default: return { ok: true };
     }
@@ -1065,6 +1087,52 @@ const knownBug = (name, holds, detail) => {
         t('leaving a view for a normal tab hides it', !(await visible('#v2-cv')) && (await visible('#v2-cl-detail .v2-cd[data-key="priya_n"]')));
         await go('#/clients', 300);
       });
+      // ── HABITS + SCORE (2026-11-27): Score column on Clients, Habits & score card on the client page, edit habits ──
+      await step('Clients: Score column', async () => {
+        await go('#/clients', 400); await idle(300);
+        t('Score header added after Logging', /Logging · 7d\s*Score/i.test(await txt('#v2-cl-table .v2-cl-th')), await txt('#v2-cl-table .v2-cl-th'));
+        const sp = await ev(`(function(){ var c = document.querySelector('#v2-cl-rows .v2-cl-row[data-key="priya_n"] .c-score'); return c ? { t: c.innerText, cls: c.querySelector('b').className, w: c.querySelector('.hb-bar span').style.width, tip: c.querySelector('b').title } : null; })()`);
+        t('priya: 82, green, bar 82%, tooltip with streak + parts', sp && /82/.test(sp.t) && sp.cls === 'green' && sp.w === '82%' && /streak 9 d/.test(sp.tip) && /workouts 4\/4/.test(sp.tip), sp);
+        const sk = await ev(`(function(){ var c = document.querySelector('#v2-cl-rows .v2-cl-row[data-key="kwame_a"] .c-score b'); return c ? c.className + ':' + c.textContent : null; })()`);
+        t('kwame: 31 in red', sk === 'red:31', sk);
+        t('a client with no score shows a dash', /—/.test(await txt('#v2-cl-rows .v2-cl-row[data-key="ben_t"] .c-score')));
+        t('every row has exactly one Score cell (no doubles after repaints)', await ev(`[].every.call(document.querySelectorAll('#v2-cl-rows .v2-cl-row[data-key]'), function (r) { return r.querySelectorAll('.c-score').length === 1; })`));
+        t('header and row cells line up (same column count)', await ev(`(function(){ var th = document.querySelector('#v2-cl-table .v2-cl-th'), r = document.querySelector('#v2-cl-rows .v2-cl-row[data-key="priya_n"]');
+          var vis = function (e) { return [].filter.call(e.children, function (x) { return getComputedStyle(x).display !== 'none'; }).length; }; return vis(th) === vis(r); })()`));
+        await typeInto('#v2-cl-search', 'priya'); await idle(150); await typeInto('#v2-cl-search', ''); await idle(150);
+        t('one habitScoresGet for many repaints', await ev(`__ui.calls.filter(function (c) { return c.type === 'habitScoresGet'; }).length`) === 1);
+      }, { shot: 'clients_score' });
+      await step('Client page: Habits & score card', async () => {
+        await go('#/clients/priya_n', 600); await idle(300);
+        const hc = await txt('[data-habits-key="priya_n"]');
+        t('score 82/100, ▲ 5 vs last week, 9 day streak', /82/.test(hc) && /\/100/.test(hc) && /▲ 5 vs last week/.test(hc) && /9 day streak/.test(hc), hc);
+        t('4 parts: workouts 4 / 4, meals 6 / 7 days, habits 88%, steps 9.1k / 9.5k', /4 \/ 4/.test(hc) && /6 \/ 7 days/.test(hc) && /88%/.test(hc) && /9\.1k \/ 9\.5k/.test(hc), hc);
+        t('week grid: a row per habit, Mon-Sun, % done', (await count('[data-habits-key="priya_n"] .hb-grid tbody tr')) === 2 && (await count('[data-habits-key="priya_n"] .hb-grid thead th')) === 9 && /100%/.test(hc) && /75%/.test(hc), hc);
+        t('habit text is shown as text (no markup from labels)', /Stretch <5> min/.test(hc) && (await count('[data-habits-key="priya_n"] .hb-grid td b, [data-habits-key="priya_n"] .hb-grid td five')) === 0);
+        t('"This week: 7 of 8 done" + custom list', /This week: 7 of 8 done \(88%\)/.test(hc) && /custom list/.test(hc), hc);
+        await go('#/clients/kwame_a', 600); await idle(300);
+        const kc = await txt('[data-habits-key="kwame_a"]');
+        t('kwame: 31, ▼ 12, no streak, habits not started, no step data, default list', /31/.test(kc) && /▼ 12 vs last week/.test(kc) && /No streak/.test(kc) && /not started/.test(kc) && /no data/.test(kc) && /default list/.test(kc), kc);
+      }, { shot: 'client_habits_card' });
+      await step('Client page: edit habits (write allowed: habitsCoachSet)', async () => {
+        await go('#/clients/kwame_a', 500); await idle(300);
+        await ev(`document.querySelector('[data-hb-edit="kwame_a"]').click(); 1`); await idle(100);
+        t('editor lists the 5 default habits with After waking / Later today', (await count('[data-habits-key="kwame_a"] .hb-ed-row')) === 5 && await ev(`document.querySelectorAll('[data-habits-key="kwame_a"] .hb-ed-row select')[0].value === 'morning'`));
+        await ev(`document.querySelectorAll('[data-habits-key="kwame_a"] [data-hb-del]')[3].click(); 1`);
+        await ev(`document.querySelector('[data-habits-key="kwame_a"] [data-hb-add]').click(); 1`);
+        await ev(`(function(){ var r = document.querySelectorAll('[data-habits-key="kwame_a"] .hb-ed-row'), last = r[r.length - 1]; last.querySelector('input').value = 'Walk after dinner'; last.querySelector('select').value = 'later';
+          r[0].querySelector('input').value = 'Drink 1 L water'; return 1; })()`);
+        await shot('client_habits_editor');
+        await ev(`document.querySelector('[data-hb-save="kwame_a"]').click(); 1`); await idle(400);
+        const sent = await ev(`window.__hbSet`);
+        t('Save sends habitsCoachSet for kwame: renamed, removed, added, ids kept', sent && sent.client === 'kwame_a' && sent.habits.length === 5 && sent.habits[0].label === 'Drink 1 L water' && sent.habits[0].id === 'water' &&
+          !sent.habits.some(function (h) { return h.id === 'protein'; }) && sent.habits[4].label === 'Walk after dinner' && sent.habits[4].when === 'later' && !sent.habits[4].id, sent);
+        const kc = await txt('[data-habits-key="kwame_a"]');
+        t('card redraws with the new list (custom)', /Walk after dinner/.test(kc) && /Drink 1 L water/.test(kc) && !/protein/.test(kc) && /custom list/.test(kc), kc);
+        await ev(`document.querySelector('[data-hb-edit="kwame_a"]').click(); 1`); await idle(100);
+        await ev(`document.querySelector('[data-hb-reset="kwame_a"]').click(); 1`); await idle(400);
+        t('"Use default list" sends habits:null and the default comes back', (await ev(`window.__hbSet.habits === null`)) && /default list/.test(await txt('[data-habits-key="kwame_a"]')));
+      }, { writes: ['habitsCoachSet'] });
       await step('Add client form', async () => {
         await go('#/clients', 300);
         await click('#v2-cl-list .v2-btn.primary'); await idle(200);

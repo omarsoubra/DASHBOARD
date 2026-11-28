@@ -1,0 +1,346 @@
+// HABITS + DAY STREAK + WEEKLY SCORE (Omar 2026-11-27): the REAL api source (auth, entitlement machinery, the habits
+// block) against an in-memory Supabase stand-in. Nothing leaves the machine.
+//   A  pure maths: streak (no data, gaps, an empty today), score parts + weights, habits counted from the first tick,
+//      auto-ticks (weigh-in / step target), delta vs the week before, this week's grid, Sydney dates across DST
+//   B  report from the real tables: Sydney local dates (UTC evening = next day), meal undo markers, revoked workouts
+//   C  write enforcement: client A can never tick, untick or read for client B; dates, unknown habits, idempotency,
+//      revoked / unentitled clients; coach-only set + fleet scores
+// usage: node tests/habits.test.js
+'use strict';
+const ts = require('typescript');
+const fs = require('fs');
+const path = require('path');
+const nodeCrypto = require('crypto');
+const ROOT = path.join(__dirname, '..');
+const SRC = fs.readFileSync(path.join(ROOT, 'supabase/functions/api/index.ts'), 'utf8');
+const MIG = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261127120000_habits.sql'), 'utf8');
+
+function grab(startRe, endMarker) {
+  const i = SRC.search(startRe); if (i < 0) throw new Error('locate ' + startRe);
+  const j = SRC.indexOf(endMarker, i); if (j < 0) throw new Error('terminate ' + startRe);
+  return SRC.slice(i, j + endMarker.length);
+}
+const snippet = [
+  grab(/const ALL_CAPABILITIES/, '];'),
+  grab(/const PRODUCT_CAPABILITIES/, '\n};'),
+  grab(/const LEGACY_PRODUCT_CODE/, ';'),
+  grab(/const DENIED_TIER/, ';'),
+  grab(/type EntMode/, ';'),
+  grab(/let _entModeCache/, ';'),
+  grab(/async function entitlementSystemMode/, '\n}'),
+  grab(/function capabilitiesForProducts/, '\n}'),
+  grab(/function entitlementRowIsActive/, '\n}'),
+  grab(/const DENIED_RESOLVED/, '\n});'),
+  grab(/async function resolveEntitlements/, '\n}'),
+  grab(/async function requireCapability/, '\n}'),
+  grab(/function capabilityDenied/, '\n}'),
+  grab(/async function verifyClientToken/, '\n}'),
+  grab(/async function sha256\(/, '\n}'),
+  grab(/async function pagedRows/, '\n}'),
+  grab(/const EXTRA_FOOD_PREFIX/, ';'),
+  grab(/function isExtraFood/, '\n'),
+  grab(/function foodLogDays/, '\n}'),
+  grab(/const CI_KEY_RE/, ';'),
+  grab(/function sydneyDate/, '\n}'),
+  grab(/const STEP_TARGET/, ';'),
+  grab(/function healthStepTarget/, '\n}'),
+  grab(/async function healthTargetsFor/, '\n}'),
+  SRC.slice(SRC.indexOf('const HB_ID_RE')),
+].join('\n').replace(/^type Resolved[\s\S]*?\n};\n/m, '');
+const js = ts.transpileModule(snippet, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+
+// ── in-memory Supabase stand-in ─────────────────────────────────────────────
+const DB = {};
+const UNIQUE = { habit_ticks: ['client_id', 'local_date', 'habit_id'], client_habits: ['client_id'] };
+function table(name) {
+  const rows = () => (DB[name] ??= []);
+  const q = { f: [], ord: [], lim: null, rng: null, mode: 'select', payload: null, opts: null };
+  const pass = (r) => q.f.every((fn) => fn(r));
+  const api = {
+    select() { return api; },
+    eq(c, v) { q.f.push((r) => r[c] === v); return api; },
+    neq(c, v) { q.f.push((r) => r[c] !== v); return api; },
+    in(c, vs) { q.f.push((r) => vs.includes(r[c])); return api; },
+    gte(c, v) { q.f.push((r) => r[c] != null && String(r[c]) >= String(v)); return api; },
+    lte(c, v) { q.f.push((r) => r[c] != null && String(r[c]) <= String(v)); return api; },
+    is(c, v) { q.f.push((r) => (r[c] ?? null) === v); return api; },
+    not(c, op, v) { q.f.push((r) => (r[c] ?? null) !== v); return api; },
+    order(c, o) { q.ord.push([c, !o || o.ascending !== false]); return api; },
+    limit(n) { q.lim = n; return api; },
+    range(a, b) { q.rng = [a, b]; return api; },
+    insert(p) { q.mode = 'insert'; q.payload = p; return api; },
+    upsert(p, o) { q.mode = 'upsert'; q.payload = p; q.opts = o || {}; return api; },
+    update(p) { q.mode = 'update'; q.payload = p; return api; },
+    delete() { q.mode = 'delete'; return api; },
+    run() {
+      if (name === '__missing') return { data: null, error: { message: 'relation does not exist', code: '42P01' } };
+      if (q.mode === 'insert' || q.mode === 'upsert') {
+        const list = Array.isArray(q.payload) ? q.payload : [q.payload];
+        for (const p of list) {
+          const u = UNIQUE[name], hit = u && rows().find((r) => u.every((c) => r[c] === p[c]));
+          if (hit && q.mode === 'insert') return { data: null, error: { message: 'duplicate key', code: '23505' } };
+          if (hit) { if (!q.opts.ignoreDuplicates) Object.assign(hit, p); continue; }
+          rows().push(Object.assign({ id: rows().length + 1 }, p));
+        }
+        return { data: null, error: null };
+      }
+      if (q.mode === 'update') { const hit = rows().filter(pass); hit.forEach((r) => Object.assign(r, q.payload)); return { data: hit, error: null }; }
+      if (q.mode === 'delete') { const keep = rows().filter((r) => !pass(r)); const gone = rows().length - keep.length; DB[name] = keep; return { data: new Array(gone).fill({}), error: null }; }
+      let out = rows().filter(pass).map((r) => Object.assign({}, r));
+      for (const [c, asc] of q.ord.slice().reverse()) out.sort((a, b) => (a[c] < b[c] ? -1 : a[c] > b[c] ? 1 : 0) * (asc ? 1 : -1));
+      if (q.rng) out = out.slice(q.rng[0], q.rng[1] + 1);
+      if (q.lim != null) out = out.slice(0, q.lim);
+      return { data: out, error: null };
+    },
+    async single() { const r = api.run(); return { data: r.data && r.data[0] || null, error: r.data && r.data.length ? null : { message: 'no rows' } }; },
+    async maybeSingle() { const r = api.run(); return { data: r.data && r.data[0] || null, error: null }; },
+    then(res, rej) { try { return Promise.resolve(api.run()).then(res, rej); } catch (e) { return rej ? rej(e) : Promise.reject(e); } },
+  };
+  return api;
+}
+const admin = { from: table };
+function FakeResponse() {}
+globalThis.Response = FakeResponse;              // hbCoachClient tells an error reply from a client row by instanceof Response
+const json = (o) => { const r = new FakeResponse(); r.__body = o; r.json = async () => o; return r; };
+const ok = (e = {}) => json({ ok: true, ...e });
+const err = (r, e = {}) => json({ ok: false, error: r, ...e });
+const logEfError = () => {};
+const COACH = 'coach-token-for-tests';
+const verifyCoachToken = (t) => t === COACH;
+const M = new Function('admin', 'json', 'ok', 'err', 'logEfError', 'verifyCoachToken', 'crypto',
+  js + '\nreturn { hbStats, hbClean, hbAddDays, hbMonday, hbReport, habitsGet, habitTick, habitsCoachGet, habitsCoachSet, habitScoresGet, HB_DEFAULT, sydneyDate };')(
+  admin, json, ok, err, logEfError, verifyCoachToken, nodeCrypto.webcrypto);
+const B = (r) => r && r.__body;
+
+let pass = 0, fail = 0;
+const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (d !== undefined ? '  -- ' + JSON.stringify(d).slice(0, 400) : '')); } };
+const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
+
+(async () => {
+  const { hbStats, hbClean, hbAddDays, hbMonday, HB_DEFAULT } = M;
+  const H = HB_DEFAULT, T = '2026-11-26';           // a Thursday
+  const ago = (n) => hbAddDays(T, -n);
+  const opt = (o) => Object.assign({ habits: H, planned: 4, stepTarget: null }, o || {});
+
+  console.log('[A] pure maths');
+  {
+    const s = hbStats({}, T, opt());
+    t('no data: streak 0, score 0, habits + steps parts left out', s.streak === 0 && s.score === 0 && s.parts.habits === null && s.parts.steps === null && s.delta === 0, s);
+    t('no data: workouts 0/4, meals 0/7', s.parts.workouts.done === 0 && s.parts.workouts.planned === 4 && s.parts.meals.days === 0);
+    const s2 = hbStats({}, T, opt({ habits: [] }));
+    t('no habits at all: week grid pct null, no rows', s2.week.pct === null && s2.week.rows.length === 0);
+  }
+  {
+    const d = {}; [0, 1, 2, 3, 4].forEach((n) => { d[ago(n)] = { meal: true }; });
+    t('streak: today + 4 days before = 5', hbStats(d, T, opt()).streak === 5);
+    const e = {}; [1, 2, 3].forEach((n) => { e[ago(n)] = { weigh: true }; });
+    t('streak: nothing yet today keeps yesterday\'s run (3)', hbStats(e, T, opt()).streak === 3);
+    const g = {}; [0, 1, 3, 4, 5].forEach((n) => { g[ago(n)] = { workout: true }; });
+    t('streak: a gap 2 days ago stops it at 2', hbStats(g, T, opt()).streak === 2);
+    const h = {}; [2, 3].forEach((n) => { h[ago(n)] = { meal: true }; });
+    t('streak: nothing today or yesterday = 0', hbStats(h, T, opt()).streak === 0);
+    const k = { [T]: { ticks: ['water'] } };
+    t('streak: a habit tick alone counts as a log', hbStats(k, T, opt()).streak === 1);
+    const long = {}; for (let i = 0; i < 200; i++) long[ago(i)] = { meal: true };
+    t('streak capped at the lookback window', hbStats(long, T, opt({ lookback: 60 })).streak === 60);
+    const empty = { [T]: { ticks: [] }, [ago(1)]: {} };
+    t('an empty day record is not a log', hbStats(empty, T, opt()).streak === 0);
+  }
+  {
+    const d = {};
+    [0, 2, 4].forEach((n) => { (d[ago(n)] ??= {}).workout = true; });
+    [0, 1, 2, 3, 5].forEach((n) => { (d[ago(n)] ??= {}).meal = true; });
+    const s = hbStats(d, T, opt());
+    t('workouts 3/4 = 75, meals 5/7 = 71', s.parts.workouts.pct === 75 && s.parts.meals.pct === 71, s.parts);
+    t('score = mean of the parts that exist: (75+71)/2 = 73', s.score === 73, s.score);
+    d[ago(7)] = { workout: true };
+    t('a workout 7 days ago is outside this week (still 3)', hbStats(d, T, opt()).parts.workouts.done === 3);
+    const over = {}; for (let i = 0; i < 7; i++) over[ago(i)] = { workout: true, meal: true };
+    const so = hbStats(over, T, opt({ planned: 3 }));
+    t('more workouts than planned caps at 100 (7/3)', so.parts.workouts.pct === 100 && so.score === 100, so.parts);
+    t('planned missing -> 4, out of range -> clamped 1..7', hbStats({}, T, opt({ planned: null })).parts.workouts.planned === 4 && hbStats({}, T, opt({ planned: 12 })).parts.workouts.planned === 7);
+  }
+  {
+    // habits: first tick 2 days ago -> 3 days x 5 habits = 15 possible
+    const d = { [ago(2)]: { ticks: ['water', 'protein'] }, [ago(1)]: { ticks: ['water'], weigh: true }, [T]: { ticks: ['water', 'sleep', 'gone_habit'] } };
+    const s = hbStats(d, T, opt());
+    t('habits count only from the first tick (15 possible)', s.parts.habits && s.parts.habits.total === 15, s.parts.habits);
+    t('a weigh-in ticks "Weigh in" by itself; a removed habit id is ignored (6 done)', s.parts.habits.done === 6, s.parts.habits);
+    t('habits pct = 40', s.parts.habits.pct === 40);
+    t('score now averages 3 parts: workouts 0, meals 0, habits 40 -> 13', s.score === 13, s.score);
+  }
+  {
+    const d = {}; for (let i = 0; i < 7; i++) d[ago(i)] = { steps: i < 4 ? 8000 : null };
+    const s = hbStats(d, T, opt({ stepTarget: 10000 }));
+    t('steps: average of the days that synced vs target (8,000/10,000 = 80)', s.parts.steps && s.parts.steps.avg === 8000 && s.parts.steps.pct === 80, s.parts.steps);
+    t('steps without a target are left out', hbStats(d, T, opt()).parts.steps === null);
+    const e = { [T]: { steps: 12000, ticks: ['water'] } };
+    const se = hbStats(e, T, opt({ stepTarget: 10000 }));
+    t('step target reached ticks "Hit your step target" by itself', se.week.rows.find((r) => r.id === 'steps').done[3] === true, se.week.rows);
+    t('steps over target cap at 100', se.parts.steps.pct === 100);
+  }
+  {
+    const d = {};
+    for (let i = 7; i < 14; i++) d[ago(i)] = { workout: i % 2 === 0, meal: true };   // last week: 4 workouts (wait: i=8,10,12) + 7 meal days
+    for (let i = 0; i < 7; i++) d[ago(i)] = { meal: i < 3 };
+    const s = hbStats(d, T, opt());
+    t('vs last week: prevScore from the 7 days before, delta = score - prev', s.prevScore === Math.round((75 + 100) / 2) && s.delta === s.score - s.prevScore && s.delta < 0, { score: s.score, prev: s.prevScore, delta: s.delta });
+  }
+  {
+    const d = { '2026-11-23': { ticks: ['water'] }, '2026-11-25': { ticks: ['water', 'weigh'] } };
+    const s = hbStats(d, T, opt());
+    t('week grid runs Mon 23 - Sun 29 Nov', s.week.days[0] === '2026-11-23' && s.week.days[6] === '2026-11-29', s.week.days);
+    const water = s.week.rows.find((r) => r.id === 'water').done;
+    t('grid: done / not done for past days, null for days still to come', water[0] === true && water[1] === false && water[2] === true && water[3] === false && water[4] === null && water[6] === null, water);
+    t('grid pct = 3 ticks of 5 habits x 4 days = 15%', s.week.done === 3 && s.week.total === 20 && s.week.pct === 15, s.week);
+  }
+  {
+    t('date maths ignore daylight saving (Sydney DST starts Sun 4 Oct 2026)', hbAddDays('2026-10-05', -1) === '2026-10-04' && hbAddDays('2026-10-03', 2) === '2026-10-05' && hbAddDays('2026-04-06', -1) === '2026-04-05');
+    t('Monday of a Sunday is the Monday before', hbMonday('2026-11-29') === '2026-11-23' && hbMonday('2026-11-23') === '2026-11-23');
+    t('year end', hbAddDays('2026-12-31', 1) === '2027-01-01');
+    t('sydneyDate: 13:30 UTC in summer is the next day in Sydney', M.sydneyDate(Date.parse('2026-11-26T13:30:00Z')) === '2026-11-27' && M.sydneyDate(Date.parse('2026-11-26T12:59:00Z')) === '2026-11-26');
+    t('sydneyDate: in winter (+10) 13:30 UTC is still the same day', M.sydneyDate(Date.parse('2026-06-10T13:30:00Z')) === '2026-06-10' && M.sydneyDate(Date.parse('2026-06-10T14:00:00Z')) === '2026-06-11');
+  }
+  {
+    const r = hbClean([{ label: 'Drink <b>3 L</b> water', when: 'morning' }, { label: 'Drink 3 L water', when: 'later' }, { id: 'walk', label: '  10 min   walk ', when: 'later' }]);
+    t('hbClean: tags stripped, spaces tidied, ids made from labels and kept unique', r.habits && r.habits[0].label === 'Drink b 3 L /b water' && r.habits[2].label === '10 min walk' && r.habits[2].id === 'walk' && new Set(r.habits.map((h) => h.id)).size === 3, r);
+    t('hbClean: bad "when" refused', hbClean([{ label: 'x', when: 'night' }]).error === 'bad_when');
+    t('hbClean: empty or 61+ char label refused', hbClean([{ label: ' ', when: 'later' }]).error === 'bad_label' && hbClean([{ label: 'x'.repeat(61), when: 'later' }]).error === 'bad_label');
+    t('hbClean: more than 10 refused', hbClean(new Array(11).fill({ label: 'a', when: 'later' })).error === 'too_many_habits');
+    t('hbClean: not a list refused; an empty list is allowed (no checklist)', hbClean('x').error === 'bad_habits' && hbClean([]).habits.length === 0);
+  }
+
+  console.log('\n[B] report from the real tables (Sydney dates)');
+  {
+    Object.keys(DB).forEach((k) => delete DB[k]);
+    DB.clients = [{ id: 'ca', storage_key: 'amy', entitlement_legacy: true }, { id: 'cb', storage_key: 'bob', entitlement_legacy: true },
+                  { id: 'cz', storage_key: 'zz_test', entitlement_legacy: true, is_internal: true }];
+    DB.roster_snapshots = [{ snapshot_ts: '2026-11-20T00:00:00Z', roster_json: [{ storageKey: 'amy', trainingDaysPerWeek: 3 }, { storageKey: 'bob', trainingDaysPerWeek: 'x' }] }];
+    DB.weight_logs = [{ client_key: 'amy', logged_at: '2026-11-25T13:30:00Z' }];          // = Thu 26 Nov 00:30 Sydney
+    DB.meal_logs = [
+      { id: 1, client_id: 'ca', logged_at: '2026-11-24T22:00:00Z', meal_name: 'Meal 1', kcal: 500 },   // Wed 25 Nov
+      { id: 2, client_id: 'ca', logged_at: '2026-11-23T22:00:00Z', meal_name: 'Meal 1', kcal: 500 },   // Tue 24 Nov ...
+      { id: 3, client_id: 'ca', logged_at: '2026-11-23T22:05:00Z', meal_name: '', kcal: 0 },           // ... undone
+      { id: 4, client_id: 'cb', logged_at: '2026-11-22T22:00:00Z', meal_name: 'Extra: Banana', kcal: 90 } ];
+    DB.workout_completions = [{ client_id: 'ca', completed_at: '2026-11-22T08:00:00Z', local_date: '2026-11-22', status: 'completed', revoked_at: null },
+                              { client_id: 'ca', completed_at: '2026-11-23T08:00:00Z', local_date: '2026-11-23', status: 'revoked', revoked_at: '2026-11-23T09:00:00Z' }];
+    DB.workout_log_entries = [{ id: 1, client_key: 'amy', logged_at: '2026-11-20T07:00:00Z' }];
+    DB.health_daily = [];
+    for (let i = 0; i < 10; i++) DB.health_daily.push({ client_id: 'ca', storage_key: 'amy', day: hbAddDays('2026-11-26', -i), steps: 6000 });
+    DB.habit_ticks = [{ id: 1, client_id: 'ca', client_key: 'amy', local_date: '2026-11-26', habit_id: 'water' }];
+    const r = await M.hbReport([{ id: 'ca', key: 'amy' }], '2026-11-26', 120);
+    const a = r.amy;
+    t('only the asked client is returned', Object.keys(r).length === 1 && !!a);
+    t('a weigh-in at 13:30 UTC lands on the Sydney date (Thu 26) and auto-ticks "Weigh in"', a.auto['2026-11-26'].includes('weigh'), a.auto);
+    t('meal days: Wed counts, Tue was undone (1 day)', a.parts.meals.days === 1, a.parts.meals);
+    t('workouts: completion + logged sets count, a revoked completion does not (2 of planned 3)', a.parts.workouts.done === 2 && a.parts.workouts.planned === 3, a.parts.workouts);
+    t('steps vs their own target (median 6,000 + 1,500 = 7,500)', a.parts.steps && a.parts.steps.target === 7500 && a.parts.steps.avg === 6000, a.parts.steps);
+    t('default habits when the coach set none', a.isDefault === true && a.habits.length === 5);
+    t('today\'s ticks come back for the app', a.ticks['2026-11-26'].join() === 'water' && Object.keys(a.ticks).length === 3);
+    t('streak: Thu tick+weigh, Wed meal, Tue nothing -> 2', a.streak === 2, a.streak);
+    const all = await M.hbReport(null, '2026-11-26', 60);
+    t('fleet report: every real client, internal accounts left out', Object.keys(all).sort().join() === 'amy,bob', Object.keys(all));
+    t('fleet report: an Extra food counts as a meal day; bad roster days -> 4 planned', all.bob.parts.meals.days === 1 && all.bob.parts.workouts.planned === 4, all.bob.parts);
+    t('fleet and single reports agree', all.amy.score === a.score && all.amy.streak === a.streak);
+  }
+
+  console.log('\n[C] write enforcement');
+  {
+    Object.keys(DB).forEach((k) => delete DB[k]);
+    DB.client_entitlements = [];
+    DB.clients = [{ id: 'ca', storage_key: 'amy', entitlement_legacy: true }, { id: 'cb', storage_key: 'bob', entitlement_legacy: true },
+                  { id: 'cn', storage_key: 'newbie', entitlement_legacy: false }, { id: 'cr', storage_key: 'gone', entitlement_legacy: true }];
+    DB.client_sessions = [
+      { storage_key: 'amy', salt: 's1', token_hash: sha('tok-amy' + 's1'), access_status: 'active' },
+      { storage_key: 'bob', salt: 's2', token_hash: sha('tok-bob' + 's2'), access_status: 'active' },
+      { storage_key: 'newbie', salt: 's3', token_hash: sha('tok-new' + 's3'), access_status: 'active' },
+      { storage_key: 'gone', salt: 's4', token_hash: sha('tok-gone' + 's4'), access_status: 'revoked' } ];
+    const today = M.sydneyDate(Date.now());
+    const tick = (o) => M.habitTick(Object.assign({ type: 'habitTick', date: today, habitId: 'water', done: true }, o)).then(B);
+    let r = await tick({ token: 'tok-amy', storageKey: 'amy' });
+    t('A ticks her own habit', r.ok === true && (DB.habit_ticks || []).length === 1 && DB.habit_ticks[0].client_id === 'ca' && DB.habit_ticks[0].client_key === 'amy', r);
+    r = await tick({ token: 'tok-amy', storageKey: 'bob' });
+    t('A\'s token cannot tick for B (bad_token, nothing written)', r.ok === false && r.error === 'bad_token' && DB.habit_ticks.every((x) => x.client_id === 'ca'), r);
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', client: 'bob', clientId: 'cb', client_id: 'cb', habitId: 'sleep' });
+    t('extra client fields in the body are ignored: the tick is A\'s', r.ok === true && DB.habit_ticks.filter((x) => x.client_id === 'cb').length === 0, DB.habit_ticks);
+    r = await tick({ token: 'tok-amy', storageKey: 'bob', done: false });
+    t('A\'s token cannot untick for B', r.ok === false);
+    DB.habit_ticks.push({ id: 99, client_id: 'cb', client_key: 'bob', local_date: today, habit_id: 'water' });
+    await tick({ token: 'tok-amy', storageKey: 'amy', done: false });
+    t('A unticking only removes A\'s row (B\'s tick stays)', DB.habit_ticks.some((x) => x.client_id === 'cb' && x.habit_id === 'water') && !DB.habit_ticks.some((x) => x.client_id === 'ca' && x.habit_id === 'water'), DB.habit_ticks);
+    await tick({ token: 'tok-amy', storageKey: 'amy' }); await tick({ token: 'tok-amy', storageKey: 'amy' });
+    t('ticking twice (a retry) keeps one row', DB.habit_ticks.filter((x) => x.client_id === 'ca' && x.habit_id === 'water').length === 1);
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', date: hbAddDays(today, 1) });
+    t('a future date is refused', r.error === 'bad_date', r);
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', date: hbAddDays(today, -3) });
+    t('more than 2 days back is refused', r.error === 'bad_date', r);
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', date: hbAddDays(today, -2) });
+    t('2 days back (offline retry) is accepted', r.ok === true, r);
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', date: '2026-13-45x' });
+    t('a malformed date is refused', r.error === 'bad_date');
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', habitId: 'not_on_list' });
+    t('a habit not on her list is refused', r.error === 'unknown_habit', r);
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', habitId: 'Bad Id!' });
+    t('a malformed habit id is refused', r.error === 'bad_habit');
+    r = await tick({ token: 'tok-gone', storageKey: 'gone' });
+    t('revoked access cannot tick', r.ok === false && r.error === 'access_revoked', r);
+    r = await tick({ token: 'tok-new', storageKey: 'newbie' });
+    t('a client with no entitlement cannot tick', r.ok === false && r.error === 'provisioning_incomplete', r);
+    r = await tick({ storageKey: 'amy' });
+    t('no token, no tick', r.ok === false && r.error === 'missing_credentials');
+
+    let g = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' }));
+    t('habitsGet: A reads her own ticks only', g.ok && g.ticks[today].join() === 'water,sleep' && g.today === today, g.ticks);
+    g = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'bob' }));
+    t('habitsGet: A\'s token cannot read B', g.ok === false && g.error === 'bad_token');
+    g = B(await M.habitsGet({ token: 'tok-bob', storageKey: 'bob', client: 'amy' }));
+    t('habitsGet: B asking for client "amy" still gets B', g.ok && g.ticks[today].join() === 'water' && g.streak === 1, g.ticks);
+    g = B(await M.habitsGet({ token: 'tok-new', storageKey: 'newbie' }));
+    t('habitsGet: no entitlement, no read', g.ok === false);
+
+    r = B(await M.habitsCoachSet({ coachToken: 'nope', client: 'amy', habits: [] }));
+    t('habitsCoachSet: needs the coach token', r.ok === false && r.error === 'unauthorized');
+    r = B(await M.habitsCoachSet({ token: 'tok-amy', storageKey: 'amy', habits: [] }));
+    t('habitsCoachSet: a client token is not enough', r.ok === false && r.error === 'unauthorized');
+    r = B(await M.habitsCoachSet({ coachToken: COACH, client: 'amy', habits: [{ label: 'Stretch 5 min', when: 'morning' }, { id: 'water', label: 'Drink 3 L water', when: 'later' }] }));
+    t('habitsCoachSet: coach sets Amy\'s list', r.ok && r.isDefault === false && r.habits[0].id === 'stretch_5_min' && DB.client_habits.length === 1, r);
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', habitId: 'protein' });
+    t('a default habit the coach removed can no longer be ticked', r.error === 'unknown_habit');
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', habitId: 'stretch_5_min' });
+    t('the coach\'s new habit can be ticked', r.ok === true);
+    r = await tick({ token: 'tok-bob', storageKey: 'bob', habitId: 'stretch_5_min' });
+    t('Amy\'s custom habit is not on Bob\'s (default) list', r.error === 'unknown_habit');
+    r = B(await M.habitsCoachSet({ coachToken: COACH, client: 'amy', habits: [{ label: 'x', when: 'evening' }] }));
+    t('habitsCoachSet: bad list refused, nothing changed', r.error === 'bad_when' && DB.client_habits[0].habits.length === 2);
+    r = B(await M.habitsCoachSet({ coachToken: COACH, client: 'Amy; drop', habits: [] }));
+    t('habitsCoachSet: bad client key refused', r.error === 'bad_storageKey');
+    let cg = B(await M.habitsCoachGet({ coachToken: COACH, client: 'amy' }));
+    t('habitsCoachGet: list, week grid, score, streak, defaults', cg.ok && cg.habits.length === 2 && cg.week.rows.length === 2 && typeof cg.score === 'number' && cg.streak >= 1 && cg.defaults.length === 5, cg);
+    t('habitsCoachGet: needs the coach token', B(await M.habitsCoachGet({ coachToken: 'x', client: 'amy' })).error === 'unauthorized');
+    r = B(await M.habitsCoachSet({ coachToken: COACH, client: 'amy', habits: null }));
+    t('habitsCoachSet null: back to the fleet default', r.ok && r.isDefault && (DB.client_habits || []).length === 0);
+    const sc = B(await M.habitScoresGet({ coachToken: COACH }));
+    t('habitScoresGet: one score per client', sc.ok && ['amy', 'bob', 'newbie', 'gone'].every((k) => typeof sc.scores[k].score === 'number'), sc);
+    t('habitScoresGet: needs the coach token', B(await M.habitScoresGet({ coachToken: '' })).error === 'unauthorized');
+  }
+
+  console.log('\n[D] structure');
+  {
+    const body = (fn) => { const i = SRC.indexOf('async function ' + fn + '('); return SRC.slice(i, SRC.indexOf('\n}', i)); };
+    for (const fn of ['habitsGet', 'habitTick']) {
+      const b = body(fn);
+      t(fn + ': verified token, then capability gate', /verifyClientToken\(body\?\.token, body\?\.storageKey\)/.test(b) && /requireCapability\(key, 'view_progress'\)/.test(b));
+      t(fn + ': key comes from the verified token, never from body.client', /const key = String\(v\.storageKey\)\.toLowerCase\(\)/.test(b) && !/body\?\.client\b/.test(b));
+      t(fn + ': every DB access is scoped to the gated client id', !/\.from\('habit_ticks'\)[^;]*\.eq\('client_key'/.test(b));
+    }
+    for (const fn of ['habitsCoachGet', 'habitsCoachSet', 'habitScoresGet']) t(fn + ': coach token checked', /hbCoachClient\(body\)|verifyCoachToken\(body\?\.coachToken\)/.test(body(fn)));
+    t('dispatch has all five types', ['habitsGet', 'habitTick', 'habitsCoachGet', 'habitsCoachSet', 'habitScoresGet'].every((x) => SRC.includes("case '" + x + "':")));
+    t('migration: two new tables, RLS on, grants revoked', /create table if not exists public\.client_habits/.test(MIG) && /create table if not exists public\.habit_ticks/.test(MIG)
+      && (MIG.match(/enable row level security/g) || []).length === 2 && (MIG.match(/revoke all on/g) || []).length === 2);
+    t('migration: one tick per client/date/habit', /unique \(client_id, local_date, habit_id\)/.test(MIG));
+    t('migration: alters nothing that exists', !/alter table public\.(?!client_habits|habit_ticks)/.test(MIG) && !/drop table(?! if exists public\.(habit_ticks|client_habits))/.test(MIG.split('-- ── DOWN')[0]));
+  }
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
