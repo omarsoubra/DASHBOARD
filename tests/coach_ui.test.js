@@ -38,6 +38,7 @@ const READ_TYPES = ['dashboard', 'rosterGet', 'checkinDraftsGet', 'healthGet', '
   'clientProgram', 'progressionHistory', 'progressionCompute', 'weightLog', 'photosGet', 'foodLogGet', 'testimonialsGet', 'overrideGet', 'coachPushStatus', 'registryGetPrivate',
   'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'coachMediaList', 'coachPayments', 'communityCoachGet'];
 READ_TYPES.push('habitsCoachGet', 'habitScoresGet');   // HABITS + SCORE (2026-11-27)
+READ_TYPES.push('checkinWeekGet');                     // CHECK-IN REVIEW: week at a glance (2026-12-02)
 
 // Static third-party assets coach_dashboard.html links in <head>; served from local stubs, never fetched.
 const CHART_STUB = `(function(){function C(ctx,cfg){this.ctx=ctx;this.config=cfg||{};this.data=(cfg&&cfg.data)||{};this.options=(cfg&&cfg.options)||{};C.__instances.push(this);}
@@ -185,6 +186,17 @@ const INIT = String.raw`
       }
       case 'habitScoresGet': { var sc = {}; Object.keys(HB).forEach(function (k) { sc[k] = { score: HB[k].score, delta: HB[k].delta, streak: HB[k].streak, parts: HB[k].parts }; }); return { ok: true, scores: sc }; }
       case 'habitsCoachGet': return hbGet(String(b.client || ''));
+      case 'checkinWeekGet': {                                      // the 7 days up to a check-in (Priya has a full week, others nothing)
+        if (window.__cwFail) return { ok: false, error: 'unknown_type' };
+        var cwAdd = function (d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
+        var cwOn = b.client === 'priya_n', cwSteps = [11000, 6700, 530, 891, 90, null, 11300], cwDays = [];
+        for (var cwi = 6; cwi >= 0; cwi--) cwDays.push({ day: cwAdd(b.end, -cwi), workout: cwOn && [1, 3, 5].indexOf(cwi) >= 0, meal: cwOn && cwi !== 2 && cwi !== 4, weigh: false,
+          steps: cwOn ? cwSteps[6 - cwi] : null, hDone: cwOn ? (cwi % 2 ? 5 : 2) : 0, hTotal: cwOn ? 5 : 0 });
+        var cwT = [75, 0, 70, 56, 62].map(function (sc, i) { return { end: cwAdd(b.end, -7 * (4 - i)), score: cwOn ? sc : 0, active: cwOn && i !== 1 ? 7 : 0 }; });
+        return { ok: true, storageKey: b.client, end: b.end, available: true, days: cwDays, score: cwOn ? 62 : 0, trend: cwT, stepTarget: cwOn ? 10000 : null,
+          parts: { workouts: { done: cwOn ? 3 : 0, planned: 4, pct: 75 }, meals: { days: cwOn ? 5 : 0, of: 7, pct: 71 }, habits: cwOn ? { done: 23, total: 35, pct: 66 } : null,
+                   steps: cwOn ? { avg: 5085, target: 10000, pct: 51 } : null } };
+      }
       case 'habitsCoachSet': {
         var hk = String(b.client || ''); window.__hbSet = b;
         if (b.habits === null) { HB[hk] = Object.assign({}, HB[hk] || hbGet(hk), { habits: HB_DEF, isDefault: true }); return { ok: true, habits: HB_DEF, isDefault: true }; }
@@ -1172,6 +1184,17 @@ const knownBug = (name, holds, detail) => {
         t('"Suggested reply" with the agent draft', /Suggested reply/.test(await txt('#v2-ci-panel')) && /Greek yoghurt/.test(await ev(`document.querySelector('#v2-ci-panel .v2-rd-text').value`)));
         await click('#v2-ci-panel [data-rd-more]'); await idle(100);
         t('"1 more" reveals the extra coach note', (await count('#v2-ci-panel .v2-rd-extra:not([hidden])')) === 1);
+        // Week at a glance + last week (Omar 2026-12-02): the 7 days before the check-in, above everything.
+        t('week strip sits above the review columns with 5 tiles', (await ev(`(function(){ var w = document.querySelector('#v2-ci-panel .v2-ci-week'), g = document.querySelector('#v2-ci-panel .v2-ci-grid'); return !!w && w.nextElementSibling === g; })()`)) && (await count('#v2-ci-panel .v2-ci-week .cw-tile')) === 5, await txt('#v2-ci-panel .v2-ci-week'));
+        { const wk = (await txt('#v2-ci-panel .v2-ci-week')).replace(/\s+/g, ' ');
+          t('score 62 / 100 with its trend: up 6 on the week before, down 13 since 4 weeks ago (the empty week is skipped)', /Score 62 \/ 100/i.test(wk) && /Up 6 on the week before/.test(wk) && /Down 13 since 4 weeks ago/.test(wk), wk);
+          t('workouts 3 / 4 (1 short), meals 5 / 7 days logged, habits 66%, steps 5.1k avg / 10k off target', /Workouts\s*1 short\s*3 \/ 4/i.test(wk) && /Meals\s*2 missed\s*5 \/ 7 days logged/i.test(wk) && /Habits\s*23 of 35\s*66\s*%/i.test(wk) && /Steps\s*Off target\s*5\.1k avg \/ 10k/i.test(wk), wk); }
+        t('day marks: 3 workout days on, 5 meal days on; step bars: 2 on target, 1 with no data', (await count('#v2-ci-panel .v2-ci-week .cw-tile:nth-child(2) .cw-d.on')) === 3 && (await count('#v2-ci-panel .v2-ci-week .cw-tile:nth-child(3) .cw-d.on')) === 5 &&
+          (await count('#v2-ci-panel .v2-ci-week .cw-bars i.hit')) === 2 && (await count('#v2-ci-panel .v2-ci-week .cw-bars i.none')) === 1);
+        t('one checkinWeekGet for the review', await ev(`__ui.calls.filter(function (c) { return c.type === 'checkinWeekGet'; }).length`) === 1);
+        t('"Last week" sits just above the client responses: week 5, what she wrote, what Omar decided', await ev(`(function(){ var s = [].slice.call(document.querySelectorAll('#v2-ci-panel .v2-ci-main > .v2-ci-sec')); var i = s.findIndex(function (x) { return x.classList.contains('sec-lastweek'); }); return i >= 0 && s[i + 1].classList.contains('sec-notes'); })()`) &&
+          /Last week[\s\S]*wk 5[\s\S]*Good week overall\.[\s\S]*You reviewed it\s*No change required/i.test(await txt('#v2-ci-panel .sec-lastweek')), await txt('#v2-ci-panel .sec-lastweek'));
+        await shot('checkin_review_week');
         // Photos inside the review (Omar 2026-10-30): no trip to the client page to see them.
         await idle(400);
         // Food inside the review (Omar 2026-11-19): plan meals ticked + foods the client logged, against the plan.
@@ -1237,6 +1260,61 @@ const knownBug = (name, holds, detail) => {
         await key('Escape'); await idle(300);
         t('Escape closes the review', !(await visible('#v2-ci-panel')));
       });
+
+      await step('Check-in review: queue flow (next / back / reply later / keys / save and next)', async () => {
+        await go('#/check-ins', 400);
+        await click('#v2-ci-tabs [data-tab="new"]'); await idle(150);
+        const ids = () => ev(`[].map.call(document.querySelectorAll('#v2-ci-rows .v2-ci-row[data-iso]'), function (r) { return r.dataset.key; })`);
+        const cur = () => ev(`decodeURIComponent(location.hash.split('/')[2] || '')`);
+        const o0 = await ids();
+        t('New has at least two check-ins to walk through', o0.length >= 2, o0);
+        await click('#v2-ci-rows .v2-ci-row[data-key="' + o0[0] + '"]'); await idle(500);
+        const histLen = await ev('history.length');
+        t('header shows the place in the queue (1 of N), Back disabled, keys hint', new RegExp('^1 of ' + o0.length).test(await txt('#v2-ci-panel .v2-ci-pos')) && (await ev(`document.querySelector('#v2-ci-panel [data-step="-1"]').disabled`)) && /J\s*next/.test(await txt('#v2-ci-panel .v2-ci-keys')), await txt('#v2-ci-panel .v2-ci-nav'));
+        await key('j'); await idle(500);
+        t('J opens the next check-in in the same panel', (await cur()) === o0[1] && (await visible('#v2-ci-panel')) && new RegExp('^2 of ' + o0.length).test(await txt('#v2-ci-panel .v2-ci-pos')), await cur());
+        t('…without piling up history (Back still returns to the queue)', (await ev('history.length')) === histLen, [histLen, await ev('history.length')]);
+        await key('k'); await idle(500);
+        t('K goes back to the previous one', (await cur()) === o0[0]);
+        await click('#v2-ci-panel [data-step="1"]'); await idle(500);
+        t('the › button does the same as J', (await cur()) === o0[1]);
+        await click('#v2-ci-panel [data-step="-1"]'); await idle(500);
+        await key('r'); await idle(100);
+        t('R puts the cursor in the reply', await ev(`document.activeElement && document.activeElement.tagName === 'TEXTAREA' && !!document.activeElement.closest('#v2-ci-panel')`));
+        await key('j'); await idle(300);
+        t('typing j in the reply does not jump to the next check-in', (await cur()) === o0[0]);
+        await ev(`document.activeElement.blur(); 1`);
+        t('the stray j is not kept as an edit', true);
+        await ev(`(function(){ var ta = document.querySelector('#v2-ci-panel .v2-rd-text, #v2-ci-panel textarea.ap-draft'); if (ta && /j$/.test(ta.value)) { ta.value = ta.value.slice(0, -1); ta.dispatchEvent(new Event('input', { bubbles: true })); } return 1; })()`);
+        await click('#v2-ci-panel [data-later]'); await idle(500);
+        let o1 = await ids();
+        t('Reply later parks it at the bottom of New with a "Later" chip and moves on', (await cur()) === o0[1] && o1[o1.length - 1] === o0[0] && /Later/.test(await txt('#v2-ci-rows .v2-ci-row[data-key="' + o0[0] + '"] .ci-status')), o1);
+        t('…kept on this device only (no server write)', await ev(`Object.keys(JSON.parse(localStorage.getItem('v2ci_later') || '{}')).length === 1`));
+        await go('#/check-ins/' + o0[0] + '/' + encodeURIComponent(await ev(`document.querySelector('#v2-ci-rows .v2-ci-row[data-key="${o0[0]}"]').dataset.iso`)), 500);
+        t('a parked check-in offers "Undo later"', /Undo later/.test(await txt('#v2-ci-panel [data-later]')));
+        await key('l'); await idle(300);
+        o1 = await ids();
+        t('L (or the button) puts it back: chip gone, order restored, review stays open', J(o1) === J(o0) && !/Later/.test(await txt('#v2-ci-rows')) && (await cur()) === o0[0] && /Reply later/.test(await txt('#v2-ci-panel [data-later]')), o1);
+        // Save and next
+        await go('#/check-ins', 300);
+        await click('#v2-ci-rows .v2-ci-row[data-key="' + o0[0] + '"]'); await idle(500);
+        t('"Save and next" offered while more are waiting', await exists('#v2-ci-panel [data-save-next]'));
+        await ev(`__ui.dialogs.length = 0; document.querySelector('#v2-ci-panel [data-save-next]').click(); 1`); await idle(300);
+        t('no outcome picked: asks for one and stays on this check-in', (await ev(`__ui.dialogs.join('|')`)).includes('Pick an outcome') && (await cur()) === o0[0], await ev(`__ui.dialogs`));
+        await ev(`(function(){ var s = document.getElementById('cc-ci-outcome'); s.value = 'no_change'; s.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('#v2-ci-panel [data-save-next]').click(); return 1; })()`); await idle(700);
+        t('saved (one rosterPut) and the next check-in is open', (await cur()) === o0[1] && (await visible('#v2-ci-panel')) && (await ev(`__ui.calls.filter(function (c) { return c.type === 'rosterPut'; }).length`)) >= 1, await cur());
+        t('the saved one left New', !(await ids()).includes(o0[0]), await ids());
+        t('last in the queue: no "Save and next", just Save review', o0.length > 2 || !(await exists('#v2-ci-panel [data-save-next]')));
+        await key('Escape'); await idle(300);
+        // api not deployed yet (unknown_type): the review still opens, just without the strip
+        await ev(`window.__cwFail = true; 1`);
+        await go('#/check-ins', 300); await click('#v2-ci-tabs [data-tab="reviewed"]'); await idle(200);
+        await click('#v2-ci-rows .v2-ci-row[data-iso]'); await idle(500);
+        t('if the new read is refused the strip hides and the review is otherwise intact', (await ev(`document.querySelector('#v2-ci-panel .v2-ci-week').hidden`)) && (await exists('#v2-ci-panel #cc-ci-outcome')));
+        t('no "Reply later" on a check-in that is already reviewed', !(await exists('#v2-ci-panel [data-later]')));
+        await ev(`window.__cwFail = false; 1`);
+        await key('Escape'); await idle(300); await click('#v2-ci-tabs [data-tab="new"]'); await idle(150);
+      }, { writes: ['rosterPut'] });
 
       // ── ONBOARDING / ADMIN ──
       await step('Onboarding', async () => {

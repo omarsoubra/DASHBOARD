@@ -1,0 +1,56 @@
+// CHECK-IN REVIEW: WEEK AT A GLANCE (Omar 2026-12-02). The REAL api source: hbWeekAt (pure maths) and the dispatch /
+// auth wiring of checkinWeekGet. Nothing leaves the machine.
+// usage: node tests/checkin_week.test.js
+'use strict';
+const ts = require('typescript');
+const fs = require('fs');
+const path = require('path');
+const SRC = fs.readFileSync(path.join(__dirname, '..', 'supabase/functions/api/index.ts'), 'utf8');
+const from = SRC.indexOf('const HB_ID_RE'), to = SRC.indexOf('async function hbPlanned');
+const wk = SRC.indexOf('const CW_TREND_WEEKS'), wkEnd = SRC.indexOf('async function checkinWeekGet');
+if (from < 0 || to < 0 || wk < 0 || wkEnd < 0) throw new Error('locate source');
+const js = ts.transpileModule(SRC.slice(from, to) + '\n' + SRC.slice(wk, wkEnd), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+const M = new Function(js + '\nreturn { hbWeekAt, hbStats, hbAddDays };')();
+let pass = 0, fail = 0;
+const t = (name, ok, extra) => { if (ok) pass++; else { fail++; console.log('  FAIL ' + name + (extra !== undefined ? '  -- ' + JSON.stringify(extra) : '')); } };
+
+const END = '2026-11-29';                                  // a Sunday check-in
+const d = (n) => M.hbAddDays(END, -n);
+const habits = [{ id: 'water', label: 'Water', when: 'morning' }, { id: 'steps', label: 'Steps', when: 'later' }];
+const opt = { habits, planned: 4, stepTarget: 10000 };
+const days = {};
+// this week: 3 workouts, meals on 5 days, steps on 6 days (2 on target), water ticked 4 days
+[0, 2, 4].forEach((n) => { (days[d(n)] ??= {}).workout = true; });
+[0, 1, 2, 3, 5].forEach((n) => { (days[d(n)] ??= {}).meal = true; });
+[[0, 11000], [1, 6700], [2, 500], [3, 900], [4, 90], [6, 12000]].forEach(([n, s]) => { (days[d(n)] ??= {}).steps = s; });
+[0, 1, 2, 6].forEach((n) => { ((days[d(n)] ??= {}).ticks ??= []).push('water'); });
+// the week before: everything done; three weeks before that: nothing at all; four weeks ago: one workout
+for (let n = 7; n < 14; n++) days[d(n)] = { workout: n < 11, meal: true, steps: 10500, ticks: ['water', 'steps'] };
+days[d(30)] = { workout: true };
+// a day AFTER the check-in must never count towards it
+days[M.hbAddDays(END, 1)] = { workout: true, meal: true, steps: 20000, ticks: ['water'] };
+
+const r = M.hbWeekAt(days, END, opt);
+t('7 days, oldest first, ending on the check-in day', r.days.length === 7 && r.days[0].day === d(6) && r.days[6].day === END, r.days.map((x) => x.day));
+t('workout / meal marks per day', r.days.filter((x) => x.workout).length === 3 && r.days.filter((x) => x.meal).length === 5);
+t('steps per day, null when there is no reading', r.days[6].steps === 11000 && r.days[1].steps === null, r.days.map((x) => x.steps));
+t('habits per day: water tick + the step target reached counts as the steps habit', r.days[6].hDone === 2 && r.days[6].hTotal === 2 && r.days[5].hDone === 1 && r.days[3].hDone === 0, r.days.map((x) => [x.hDone, x.hTotal]));
+t('score + parts are the same maths the client sees (hbStats on that day)', r.score === M.hbStats(days, END, opt).score && r.parts.workouts.done === 3 && r.parts.meals.days === 5 && r.parts.steps.target === 10000, r.parts);
+t('the day after the check-in is not counted', r.parts.workouts.done === 3 && r.parts.steps.avg === Math.round((11000 + 6700 + 500 + 900 + 90 + 12000) / 6), r.parts.steps);
+t('trend: 5 weekly points, oldest first, the last is this week', r.trend.length === 5 && r.trend[4].end === END && r.trend[4].score === r.score && r.trend[0].end === d(28), r.trend);
+t('trend: the week before scored higher (everything done)', r.trend[3].score > r.score && r.trend[3].active === 7, r.trend);
+t('trend: a week with nothing logged is flagged (active 0), so the screen can skip it', r.trend[2].active === 0 && r.trend[1].active === 0 && r.trend[0].active === 1, r.trend);
+// habits only count from the first tick
+const fresh = M.hbWeekAt({ [d(1)]: { ticks: ['water'], meal: true }, [d(5)]: { meal: true } }, END, opt);
+t('habits are not counted on days before the first tick', fresh.days.find((x) => x.day === d(5)).hTotal === 0 && fresh.days.find((x) => x.day === d(1)).hTotal === 2 && fresh.days.find((x) => x.day === END).hTotal === 2, fresh.days);
+const none = M.hbWeekAt({}, END, { habits, planned: null, stepTarget: null });
+t('no data at all: zero score, no steps / habits part, nothing active, default 4 planned', none.score === 0 && none.parts.steps === null && none.parts.habits === null && none.trend.every((x) => x.active === 0) && none.parts.workouts.planned === 4 && none.stepTarget === null, none);
+// wiring
+const body = SRC.slice(SRC.indexOf('async function checkinWeekGet'));
+t('dispatch has checkinWeekGet', SRC.includes("case 'checkinWeekGet':"));
+t('coach token checked before anything is read', /^async function checkinWeekGet\(body: any\) \{\s*const c = await hbCoachClient\(body\); if \(c instanceof Response\) return c;/.test(body));
+t('the date is validated and never in the future', /HB_DATE_RE\.test\(end\)/.test(body) && /if \(end > today\) end = today/.test(body));
+t('an old check-in says so instead of showing zeros', /available: false/.test(body));
+t('read only: no insert / update / upsert / delete', !/\.(insert|update|upsert|delete)\(/.test(body));
+console.log('\n' + pass + ' passed, ' + fail + ' failed');
+process.exit(fail ? 1 : 0);

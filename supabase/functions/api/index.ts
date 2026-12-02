@@ -713,6 +713,7 @@ Deno.serve(async (req) => {
       case 'habitsCoachGet':     return habitsCoachGet(body);
       case 'habitsCoachSet':     return habitsCoachSet(body);
       case 'habitScoresGet':     return habitScoresGet(body);
+      case 'checkinWeekGet':     return checkinWeekGet(body);
       default: return err('unknown_type');
     }
   } catch (e) {
@@ -4990,7 +4991,7 @@ function commPublicRows(rows: any[], me: string | null, limit = 20) {
 async function commFeed(viewer: string | null, shown: Set<string>, members: Record<string, any>, settings: any, filter: string, limit: number) {
   let q = admin.from('community_posts').select('id, author_kind, client_key, kind, body, created_at, reviewed_at').is('deleted_at', null);
   if (filter === 'announcement' || filter === 'win') q = q.eq('kind', filter);
-  const { data: raw } = await q.order('created_at', { ascending: false }).limit(limit * 3);
+  const { data: raw } = await q.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit * 3);   // id breaks same-instant ties
   const can = (r: any) => r.author_kind === 'coach' || viewer === null || r.client_key === viewer || shown.has(r.client_key);
   const posts = (raw ?? []).filter(can).slice(0, limit);
   const ids = posts.map((p: any) => p.id);
@@ -5342,7 +5343,8 @@ async function hbPlanned(): Promise<Record<string, number>> {
   return out;
 }
 /** Everything the score + streak need, per client, from the tables the app already writes. clients = null -> everyone. */
-async function hbReport(clients: { id: string; key: string }[] | null, today: string, lookback: number) {
+async function hbReport(clients: { id: string; key: string }[] | null, today: string, lookback: number,
+                        raw?: Record<string, { days: Record<string, HbDay>; habits: HbHabit[]; planned: number | null; stepTarget: number | null }>) {
   const since = hbAddDays(today, -lookback), sinceIso = new Date(Date.parse(since + 'T00:00:00Z') - 86400000).toISOString();
   let list = clients;
   if (!list) {
@@ -5384,6 +5386,7 @@ async function hbReport(clients: { id: string; key: string }[] | null, today: st
   for (const c of list) {
     const habits = habitsOf[c.key] ?? HB_DEFAULT, target = targets[c.key]?.steps ?? null, dd = days[c.key] ?? {};
     const s = hbStats(dd, today, { habits, planned: planned[c.key] ?? null, stepTarget: target, lookback });
+    if (raw) raw[c.key] = { days: dd, habits, planned: planned[c.key] ?? null, stepTarget: target };
     const recent: Record<string, string[]> = {}, auto: Record<string, string[]> = {};
     for (let i = 0; i <= HB_TICK_BACK_DAYS; i++) {
       const d = hbAddDays(today, -i);
@@ -5460,4 +5463,46 @@ async function habitScoresGet(body: any) {
   const today = sydneyDate(Date.now()), all = await hbReport(null, today, HB_FLEET_DAYS), scores: Record<string, unknown> = {};
   for (const [k, r] of Object.entries(all)) scores[k] = { score: r.score, delta: r.delta, streak: r.streak, parts: r.parts };
   return ok({ today, streakCap: HB_FLEET_DAYS, scores });
+}
+
+// ─── CHECK-IN REVIEW: THE WEEK AT A GLANCE (Omar 2026-12-02, CoachVault parity) ──────────────────────────────────────
+// Coach read only. The 7 Sydney days ending on a check-in's date: per day workout / meals logged / steps / habits done,
+// the same score the client sees (as it stood that day) and the score on the four weeks before, so the review can say
+// "down 13 since 4 weeks ago". Same tables and maths as the habits block above; nothing is written.
+const CW_TREND_WEEKS = 4;
+/** Pure (tests/checkin_week.test.js). */
+function hbWeekAt(days: Record<string, HbDay>, end: string,
+                  opt: { habits: HbHabit[]; planned: number | null; stepTarget: number | null }) {
+  const ids = (opt.habits ?? []).map((h) => h.id), target = opt.stepTarget && opt.stepTarget > 0 ? opt.stepTarget : null;
+  let firstTick: string | null = null;
+  for (const [k, v] of Object.entries(days)) if ((v.ticks ?? []).some((t) => ids.includes(t)) && (!firstTick || k < firstTick)) firstTick = k;
+  const any = (x: HbDay | undefined) => !!x && !!(x.weigh || x.meal || x.workout || (x.ticks ?? []).length || typeof x.steps === 'number');
+  const win: any[] = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = hbAddDays(end, -i), x = days[d], counted = !!firstTick && ids.length > 0 && d >= firstTick;
+    win.push({ day: d, workout: !!x?.workout, meal: !!x?.meal, weigh: !!x?.weigh, steps: typeof x?.steps === 'number' ? x.steps : null,
+      hDone: counted ? ids.filter((id) => hbDone(x, id, target)).length : 0, hTotal: counted ? ids.length : 0 });
+  }
+  const trend: { end: string; score: number; active: number }[] = [];
+  for (let k = CW_TREND_WEEKS; k >= 0; k--) {
+    const e = hbAddDays(end, -7 * k);
+    let active = 0; for (let i = 0; i < 7; i++) if (any(days[hbAddDays(e, -i)])) active++;
+    trend.push({ end: e, score: hbStats(days, e, opt).score, active });
+  }
+  const cur = hbStats(days, end, opt);
+  return { days: win, score: cur.score, parts: cur.parts, trend, stepTarget: target };
+}
+async function checkinWeekGet(body: any) {
+  const c = await hbCoachClient(body); if (c instanceof Response) return c;
+  const today = sydneyDate(Date.now());
+  let end = String(body?.end ?? '');
+  if (!HB_DATE_RE.test(end)) return err('bad_date');
+  if (end > today) end = today;
+  // older than the data we read (the trend needs 5 weeks before the check-in) -> say so instead of showing zeros
+  if (end < hbAddDays(today, -(HB_LOOKBACK_DAYS - 7 * (CW_TREND_WEEKS + 1)))) return ok({ storageKey: c.key, end, available: false });
+  const raw: Record<string, any> = {};
+  await hbReport([c], today, HB_LOOKBACK_DAYS, raw);
+  const r = raw[c.key];
+  if (!r) return err('read_failed');
+  return ok({ storageKey: c.key, end, available: true, ...hbWeekAt(r.days, end, r) });
 }

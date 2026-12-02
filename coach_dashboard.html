@@ -14927,6 +14927,200 @@ window.addEventListener('beforeinstallprompt', (e) => {
 })();
 // ─── UI_V2 PHASE 2 END ─────────────────────────────────────────────────────
 </script>
+<style id="ci-week-css">
+/* ─── CHECK-IN REVIEW: WEEK AT A GLANCE + LAST WEEK + QUEUE FLOW (Omar 2026-12-02) ─── scoped to #v2-ci-panel */
+.v2-ci-week { display: grid; grid-template-columns: 1.25fr repeat(4, minmax(0, 1fr)); gap: 10px; margin: 16px 24px 0; }
+.v2-ci-week[hidden] { display: none; }
+.cw-tile { background: var(--v2-card); border: 1px solid var(--v2-line); border-radius: 12px; padding: 10px 12px; min-width: 0; text-align: left; font: inherit; color: var(--v2-ink);
+  display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
+.cw-tile > .cw-dots, .cw-tile > .cw-bars, .cw-tile > .cw-spark { margin-top: auto; }
+.cw-tile > .cw-v { margin-bottom: 8px; }
+.cw-h > span:first-child { white-space: nowrap; }
+button.cw-tile { cursor: pointer; }
+button.cw-tile:hover { border-color: var(--v2-ink2); }
+.cw-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--v2-muted); }
+.cw-chip { font-size: 10.5px; font-weight: 600; letter-spacing: 0; text-transform: none; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.cw-chip.green { background: var(--v2-accent-soft, rgba(0,229,160,.12)); color: var(--v2-accent-ink, #00845b); }
+.cw-chip.amber { background: var(--v2-amber-soft, #fdf3e1); color: var(--v2-amber, #b7790f); }
+.cw-chip.red { background: var(--v2-red-soft, #fdecea); color: var(--v2-red, #d0423b); }
+.cw-v { margin-top: 4px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cw-v small { font-size: 12px; font-weight: 500; color: var(--v2-muted); letter-spacing: 0; }
+.cw-v.green { color: var(--v2-accent-ink, #00845b); } .cw-v.amber { color: var(--v2-amber, #b7790f); } .cw-v.red { color: var(--v2-red, #d0423b); }
+.cw-sub { font-size: 11.5px; color: var(--v2-muted); margin-top: 2px; line-height: 1.35; }
+.cw-sub .up { color: var(--v2-accent-ink, #00845b); font-weight: 600; } .cw-sub .down { color: var(--v2-red, #d0423b); font-weight: 600; }
+.cw-dots { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin-top: 8px; }
+.cw-d { height: 18px; border-radius: 5px; background: var(--v2-ws); color: #b4b8c2; font-size: 10px; font-weight: 700; line-height: 18px; text-align: center; }
+.cw-d.on { background: var(--v2-accent-soft, rgba(0,229,160,.12)); color: var(--v2-accent-ink, #00845b); }
+.cw-d.part { background: var(--v2-amber-soft, #fdf3e1); color: var(--v2-amber, #b7790f); }
+.cw-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; align-items: end; height: 30px; margin-top: 8px; }
+.cw-bars i { display: block; border-radius: 3px 3px 0 0; background: var(--v2-amber, #b7790f); min-height: 2px; opacity: .85; }
+.cw-bars i.hit { background: var(--v2-accent-ink, #00845b); } .cw-bars i.none { background: var(--v2-line); }
+.cw-spark { display: flex; align-items: flex-end; gap: 3px; height: 26px; margin-top: 8px; }
+.cw-spark i { flex: 1; border-radius: 3px 3px 0 0; background: var(--v2-line); min-height: 2px; }
+.cw-spark i.now { background: var(--v2-ink); }
+.cw-note { grid-column: 1 / -1; font-size: 12.5px; color: var(--v2-muted); background: var(--v2-card); border: 1px dashed var(--v2-line); border-radius: 10px; padding: 9px 12px; }
+.cw-load { height: 104px; background: linear-gradient(90deg, var(--v2-line2) 25%, var(--v2-ws) 50%, var(--v2-line2) 75%); background-size: 200% 100%; animation: cwsh 1.2s linear infinite; border-color: transparent; }
+@keyframes cwsh { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .cw-load { animation: none; } }
+.v2-lw-q { margin: 0; padding: 8px 12px; border-left: 3px solid var(--v2-line); background: var(--v2-ws); border-radius: 0 8px 8px 0; font-size: 13px; line-height: 1.5; color: var(--v2-ink2); white-space: pre-line; overflow-wrap: anywhere; }
+.v2-lw-q.is-clamped { max-height: 7.6em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+.v2-lw-you { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--v2-ink); white-space: pre-line; overflow-wrap: anywhere; }
+.v2-lw-you b { display: block; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--v2-muted); margin-bottom: 2px; }
+.v2-lw-you.is-clamped { max-height: 6.2em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+.v2-ci-sec.sec-lastweek > h3 { display: flex; align-items: baseline; gap: 8px; }
+.v2-ci-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.v2-ci-pos { font-size: 12px; color: var(--v2-muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 2px; }
+.v2-ci-nav .v2-ci-step { width: 32px; height: 32px; border: 1px solid var(--v2-line); background: var(--v2-card); border-radius: 8px; font-size: 16px; line-height: 1; color: var(--v2-ink); cursor: pointer; }
+.v2-ci-nav .v2-ci-step:disabled { opacity: .35; cursor: default; }
+.v2-ci-nav .v2-ci-step:hover:not(:disabled) { background: var(--v2-ws); }
+.v2-ci-keys { flex-basis: 100%; text-align: right; font-size: 11px; color: var(--v2-muted); }
+.v2-ci-keys kbd { font: 600 10.5px 'Inter', system-ui, sans-serif; border: 1px solid var(--v2-line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--v2-ws); color: var(--v2-ink2); }
+@media (max-width: 1099px) { .v2-ci-week { grid-template-columns: repeat(3, minmax(0, 1fr)); } .v2-ci-week .cw-score { grid-column: 1 / -1; } }
+@media (max-width: 767px) {
+  .v2-ci-week { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 12px 16px 0; gap: 8px; }
+  .v2-ci-keys { display: none; }
+  .v2-ci-head { flex-wrap: wrap; }
+  .v2-ci-nav { order: 3; flex-basis: 100%; justify-content: flex-start; margin-left: 0; }
+}
+</style>
+<script id="ci-week-js">
+// ─── CHECK-IN REVIEW: WEEK AT A GLANCE + LAST WEEK (Omar 2026-12-02, CoachVault parity) ────────────────────────────────
+// CIWeek.strip(key, iso)    the 7 days up to this check-in as five tiles: score out of 100 with its trend, workouts, meals
+//                           logged, habits, steps. One coach read (checkinWeekGet); nothing is written.
+// CIWeek.lastWeek(key, iso) what the client wrote at the check-in before this one and what the coach sent back.
+// CIWeek.later              "Reply later": parked check-ins sink to the bottom of New on this device (localStorage only).
+// Loaded before the Phase 3 script, which places these inside the review it lays out.
+(function () {
+  var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+  var syd = function (ts) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date(ts)); } catch (e) { return String(ts).slice(0, 10); } };
+  var k1 = function (n) { return n >= 1000 ? (Math.round(n / 100) / 10) + 'k' : String(Math.round(n)); };
+  var tone = function (s) { return s >= 70 ? 'green' : s >= 40 ? 'amber' : 'red'; };
+  var letter = function (d) { return 'SMTWTFS'.charAt(new Date(d + 'T12:00:00Z').getUTCDay()); };
+  var longDay = function (d) { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }); };
+  var CACHE = {}, TTL = 5 * 60e3;
+  function load(key, end) {
+    var id = key + '|' + end, c = CACHE[id];
+    if (c && (c.p && !c.done || Date.now() - c.at < TTL)) return c.p;
+    var p = coachFetch('checkinWeekGet', { client: key, end: end });
+    c = CACHE[id] = { at: Date.now(), p: p, done: false };
+    p.then(function (r) { c.done = true; if (!r || r.ok === false) delete CACHE[id]; }, function () { delete CACHE[id]; });
+    return p;
+  }
+  function chip(t, text) { return '<span class="cw-chip ' + t + '">' + esc(text) + '</span>'; }
+  function dots(days, cls, tip) {
+    return '<div class="cw-dots">' + days.map(function (d) { var c = cls(d); return '<span class="cw-d' + (c ? ' ' + c : '') + '" title="' + esc(longDay(d.day) + ': ' + tip(d)) + '">' + letter(d.day) + '</span>'; }).join('') + '</div>';
+  }
+  function tiles(r) {
+    var days = r.days || [], p = r.parts || {}, w = p.workouts || { done: 0, planned: 4 }, m = p.meals || { days: 0 };
+    var tr = r.trend || [], now = tr[tr.length - 1] || { score: r.score, active: 1 };
+    if (!now.active) return '<div class="cw-note">Nothing logged in the app in the 7 days before this check-in.</div>';
+    // score + trend
+    var prev = tr.length > 1 && tr[tr.length - 2].active ? tr[tr.length - 2] : null, far = null, farWeeks = 0, i;
+    for (i = 0; i < tr.length - 2; i++) if (tr[i].active) { far = tr[i]; farWeeks = tr.length - 1 - i; break; }
+    var dl = function (base, label) {
+      var d = r.score - base.score;
+      return d ? '<span class="' + (d > 0 ? 'up' : 'down') + '">' + (d > 0 ? 'Up ' : 'Down ') + Math.abs(d) + '</span> ' + label : 'Same as ' + label.replace(/^(on|since) /, '');
+    };
+    var lines = [];
+    if (prev) lines.push(dl(prev, 'on the week before'));
+    if (far) lines.push(dl(far, 'since ' + farWeeks + ' weeks ago'));
+    var spark = tr.length > 1 ? '<div class="cw-spark" aria-hidden="true">' + tr.map(function (t, j) {
+      return '<i class="' + (j === tr.length - 1 ? 'now' : '') + '" style="height:' + (t.active ? Math.max(8, t.score) : 4) + '%" title="' + esc(longDay(t.end) + ': ' + (t.active ? t.score + ' / 100' : 'nothing logged')) + '"></i>'; }).join('') + '</div>' : '';
+    var h = '<div class="cw-tile cw-score"><div class="cw-h"><span>Score</span></div><div class="cw-v ' + tone(r.score) + '">' + r.score + ' <small>/ 100</small></div>' +
+      '<div class="cw-sub">' + (lines.length ? lines.join(' · ') : 'First week with data') + '</div>' + spark + '</div>';
+    // workouts
+    var short = w.planned - w.done;
+    h += '<button type="button" class="cw-tile" data-cw-go="sec-changed"><div class="cw-h"><span>Workouts</span>' + (short <= 0 ? chip('green', 'On track') : chip(short >= 2 ? 'red' : 'amber', short + ' short')) + '</div>' +
+      '<div class="cw-v">' + w.done + ' <small>/ ' + w.planned + '</small></div>' +
+      dots(days, function (d) { return d.workout ? 'on' : ''; }, function (d) { return d.workout ? 'trained' : 'no workout logged'; }) + '</button>';
+    // meals
+    h += '<button type="button" class="cw-tile" data-cw-go="sec-food"><div class="cw-h"><span>Meals</span>' + (m.days >= 6 ? chip('green', 'On track') : chip(m.days >= 4 ? 'amber' : 'red', (7 - m.days) + ' missed')) + '</div>' +
+      '<div class="cw-v">' + m.days + ' <small>/ 7 days logged</small></div>' +
+      dots(days, function (d) { return d.meal ? 'on' : ''; }, function (d) { return d.meal ? 'meals logged' : 'nothing logged'; }) + '</button>';
+    // habits
+    var hb = p.habits;
+    h += '<div class="cw-tile"><div class="cw-h"><span>Habits</span>' + (hb ? chip(hb.pct >= 70 ? 'green' : hb.pct >= 40 ? 'amber' : 'red', hb.done + ' of ' + hb.total) : '') + '</div>' +
+      (hb ? '<div class="cw-v">' + hb.pct + '<small>%</small></div>' +
+            dots(days, function (d) { return !d.hTotal ? '' : d.hDone >= d.hTotal ? 'on' : d.hDone ? 'part' : ''; }, function (d) { return d.hTotal ? d.hDone + ' of ' + d.hTotal + ' habits' : 'not counted'; })
+          : '<div class="cw-v"><small>Not started</small></div><div class="cw-sub">They have not ticked a habit yet.</div>') + '</div>';
+    // steps
+    var st = p.steps, mx = Math.max.apply(null, days.map(function (d) { return d.steps || 0; }).concat([r.stepTarget || 0, 1]));
+    h += '<button type="button" class="cw-tile" data-cw-go="sec-health"><div class="cw-h"><span>Steps</span>' + (st ? (st.pct >= 90 ? chip('green', 'On target') : chip(st.pct >= 60 ? 'amber' : 'red', 'Off target')) : '') + '</div>' +
+      (st ? '<div class="cw-v">' + k1(st.avg) + ' <small>avg / ' + k1(st.target) + '</small></div>' +
+            '<div class="cw-bars" aria-hidden="true">' + days.map(function (d) {
+              return d.steps == null ? '<i class="none" title="' + esc(longDay(d.day) + ': no data') + '"></i>'
+                : '<i class="' + (d.steps >= st.target ? 'hit' : '') + '" style="height:' + Math.max(6, Math.round(100 * d.steps / mx)) + '%" title="' + esc(longDay(d.day) + ': ' + Math.round(d.steps).toLocaleString('en-AU') + ' steps') + '"></i>'; }).join('') + '</div>'
+          : '<div class="cw-v"><small>No step data</small></div><div class="cw-sub">Apple Health is not connected, or no target is set.</div>') + '</button>';
+    return h;
+  }
+  function strip(key, iso) {
+    var el = document.createElement('div'); el.className = 'v2-ci-week'; el.setAttribute('aria-label', 'The 7 days before this check-in');
+    el.innerHTML = [0, 1, 2, 3, 4].map(function (i) { return '<div class="cw-tile cw-load' + (i ? '' : ' cw-score') + '" aria-hidden="true"></div>'; }).join('');
+    var end = syd(iso);
+    load(key, end).then(function (r) {
+      if (!r || r.ok === false) { el.hidden = true; return; }                       // api not deployed yet / refused: no strip, review unchanged
+      if (r.available === false) { el.innerHTML = '<div class="cw-note">This check-in is too old for the week view (it covers about the last 12 weeks).</div>'; return; }
+      el.innerHTML = tiles(r);
+    }, function () {
+      el.innerHTML = '<div class="cw-note">Could not load the week. <button type="button" class="v2-link" data-cw-retry="1">Try again</button></div>';
+    });
+    el.addEventListener('click', function (e) {
+      if (e.target.closest('[data-cw-retry]')) { el.replaceWith(strip(key, iso)); return; }
+      var b = e.target.closest('[data-cw-go]'); if (!b) return;
+      var panel = document.getElementById('v2-ci-panel'), sec = panel && panel.querySelector('.' + b.getAttribute('data-cw-go'));
+      if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
+    return el;
+  }
+
+  // ── last week: what they wrote, what you sent back ──
+  var PHOTO_RE = /\[PHOTO_(FRONT|SIDE|BACK)[^\]]*\]\s*/g;
+  function lastWeek(key, iso) {
+    var c = (COACH.clients || []).find(function (x) { return x.storageKey === key; });
+    var list = _checkInsForClient((typeof _dashboardData !== 'undefined' && _dashboardData && _dashboardData[key]) || {});
+    var idx = list.findIndex(function (x) { return x.timestamp === iso; });
+    var prev = idx >= 0 ? list[idx + 1] : null;
+    if (!prev) return null;
+    var said = String(prev.notes || '').replace(PHOTO_RE, '').trim();
+    var d = typeof ciDraftFor === 'function' ? ciDraftFor(key, prev.timestamp) : null;
+    var meta = c && typeof _ciReviewMeta === 'function' ? _ciReviewMeta(c, prev.timestamp) : null;
+    var you = d && d.sent_at && d.draft ? ['You replied', String(d.draft).trim()]
+            : meta && meta.note ? ['Your note', String(meta.note).trim()]
+            : meta ? ['You reviewed it', (typeof _labelForOutcome === 'function' ? _labelForOutcome(meta.outcome) : meta.outcome) || 'No note'] : null;
+    var sec = document.createElement('section'); sec.className = 'v2-ci-sec sec-lastweek';
+    var long = function (t, n) { return t.length > n || t.split('\n').length > 5; };
+    sec.innerHTML = '<h3>Last week <span class="v2-ph-sub">' + esc(_fmtWhen(prev.timestamp)) + (prev.week ? ' · wk ' + esc(prev.week) : '') + '</span></h3>' +
+      (said ? '<blockquote class="v2-lw-q' + (long(said, 320) ? ' is-clamped' : '') + '">' + esc(said) + '</blockquote>'
+            : '<p class="v2-muted v2-ci-none">No written answers in last week\'s check-in.</p>') +
+      (you ? '<p class="v2-lw-you' + (long(you[1], 260) ? ' is-clamped' : '') + '"><b>' + you[0] + '</b>' + esc(you[1]) + '</p>'
+           : '<p class="v2-lw-you"><b>Your reply</b><span class="v2-muted">None recorded here.</span></p>') +
+      '';
+    if (sec.querySelector('.is-clamped')) {
+      sec.insertAdjacentHTML('beforeend', '<button type="button" class="v2-link" data-lw-more="1" style="margin-top:6px">Show all</button>');
+      sec.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-lw-more]'); if (!b) return;
+        sec.querySelectorAll('.is-clamped').forEach(function (x) { x.classList.remove('is-clamped'); }); b.remove();
+      });
+    }
+    return sec;
+  }
+
+  // ── reply later (this device) ──
+  var LKEY = 'v2ci_later';
+  function lread() { try { var m = JSON.parse(localStorage.getItem(LKEY) || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; } }
+  function lwrite(m) { try { localStorage.setItem(LKEY, JSON.stringify(m)); } catch (e) {} }
+  var later = {
+    is: function (key, iso) { return !!lread()[key + '|' + iso]; },
+    set: function (key, iso, on) {
+      var m = lread(), cut = Date.now() - 45 * 864e5;
+      Object.keys(m).forEach(function (k) { if (!(m[k] > cut)) delete m[k]; });       // forget parks older than 45 days
+      if (on) m[key + '|' + iso] = Date.now(); else delete m[key + '|' + iso];
+      lwrite(m);
+    },
+  };
+  window.CIWeek = { strip: strip, lastWeek: lastWeek, later: later, _tiles: tiles };
+})();
+</script>
 <script id="ui-v2-p3-js">
 // ─── UI_V2 PHASE 3: CHECK-INS ──────────────────────────────────────────────
 // Presentation/navigation only. Runs only when the V2 shell is on.
@@ -14996,6 +15190,8 @@ window.addEventListener('beforeinstallprompt', (e) => {
     return rows.filter(function (r) { return r.state === tab; }).sort(function (a, b) {
       if (a.state === 'overdue' || b.state === 'overdue') return (b.overdueDays || 0) - (a.overdueDays || 0);
       if (a.state === 'new' && b.state === 'new') {
+        var la = isLater(a), lb = isLater(b);                       // "Reply later" parks a check-in at the bottom of New
+        if (la !== lb) return la ? 1 : -1;
         var rankA = a.gap ? AP_PRIORITY_RANK.REVIEW : (AP_PRIORITY_RANK[a._ap.priority] || 0);
         var rankB = b.gap ? AP_PRIORITY_RANK.REVIEW : (AP_PRIORITY_RANK[b._ap.priority] || 0);
         if (rankA !== rankB) return rankB - rankA;
@@ -15003,6 +15199,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
       return new Date(b.ci.timestamp) - new Date(a.ci.timestamp);
     });
   }
+  function isLater(r) { return !!(window.CIWeek && r.ci && r.state === 'new' && CIWeek.later.is(r.client.storageKey, r.ci.timestamp)); }
   // same flag thresholds as _renderQueueRow
   function flagsOf(ci) {
     var f = [];
@@ -15067,7 +15264,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
       (fl.length > 2 ? '<span class="v2-flag more">+' + (fl.length - 2) + '</span>' : '') : '';
     return '<div class="v2-ci-row" data-key="' + k + '" data-iso="' + esc(ci.timestamp) + '" tabindex="0">' +
       '<div class="ci-who">' + clientLink(c) + '<span class="ci-when">' + esc(_fmtWhen(ci.timestamp)) + (ci.week ? ' · wk ' + esc(ci.week) : '') + '</span></div>' +
-      '<div class="ci-status">' + chips + rdChip(c.storageKey, ci.timestamp) + '</div>' +
+      '<div class="ci-status">' + chips + rdChip(c.storageKey, ci.timestamp) + (isLater(r) ? '<span class="v2-chip grey">Later</span>' : '') + '</div>' +
       '<div class="ci-metrics"><span class="ci-wt">' + wtLine + '</span>' +
         '<span class="ci-adh">Nutr ' + (ci.dietAdherence1to10 ? esc(ci.dietAdherence1to10) + '/10' : '—') + ' · Train ' + (ci.trainingAdherence1to10 ? esc(ci.trainingAdherence1to10) + '/10' : '—') + '</span></div>' +
       '<div class="ci-summary">' + (flagsHtml ? '<div class="ci-flags">' + flagsHtml + '</div>' : '') + (summary ? '<div class="ci-reason">' + summary + '</div>' : '') + '</div>' +
@@ -15134,6 +15331,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   }
   window.closeCheckInReview = function () {
     // The engine calls this from Cancel and after a successful save.
+    if (_cc_activeCiKey && shown && saveNext) { var n = saveNext; saveNext = null; return goId(n); }   // Save and next
     if (_cc_activeCiKey && shown) return closeReview();
     return origClose.apply(this, arguments);
   };
@@ -15429,6 +15627,39 @@ window.addEventListener('beforeinstallprompt', (e) => {
   }
 
   function section(title, inner, cls) { return '<section class="v2-ci-sec' + (cls ? ' ' + cls : '') + '"><h3>' + title + '</h3>' + inner + '</section>'; }
+  // ── queue flow inside the review (Omar 2026-12-02): previous / next, Reply later, Save and next, J K R L keys ──
+  function order() { return (P3.lastOrder || []).filter(function (id) { return id.split('|').slice(1).join('|'); }); }
+  function step(key, iso, d) { var o = order(), i = o.indexOf(key + '|' + iso); return i < 0 ? null : (o[i + d] || null); }
+  function goId(id) {
+    var p = id.split('|'), want = '#/check-ins/' + enc(p[0]) + '/' + enc(p.slice(1).join('|'));
+    if (location.hash === want) return onRoute();
+    try { location.replace(location.pathname + location.search + want); } catch (e) { location.hash = want; }   // replace: Back still returns to the queue
+  }
+  function navHtml(key, iso, st) {
+    var o = order(), i = o.indexOf(key + '|' + iso), isL = !!(window.CIWeek && CIWeek.later.is(key, iso));
+    return '<div class="v2-ci-nav">' +
+      (i >= 0 ? '<span class="v2-ci-pos">' + (i + 1) + ' of ' + o.length + '</span>' +
+        '<button type="button" class="v2-ci-step" data-step="-1" aria-label="Previous check-in" title="Previous (K)"' + (i > 0 ? '' : ' disabled') + '>‹</button>' +
+        '<button type="button" class="v2-ci-step" data-step="1" aria-label="Next check-in" title="Next (J)"' + (i < o.length - 1 ? '' : ' disabled') + '>›</button>' : '') +
+      (st === 'new' && window.CIWeek ? '<button type="button" class="v2-btn sm" data-later="1" title="' + (isL ? 'Put it back in the queue (L)' : 'Park it at the bottom of New (L)') + '">' + (isL ? 'Undo later' : 'Reply later') + '</button>' : '') +
+      (i >= 0 ? '<span class="v2-ci-keys"><kbd>J</kbd> next · <kbd>K</kbd> back · <kbd>R</kbd> reply · <kbd>L</kbd> later</span>' : '') + '</div>';
+  }
+  function stepBy(d) {
+    if (!shown) return;
+    var p = shown.split('|'), n = step(p[0], p.slice(1).join('|'), d);
+    if (n) goId(n);
+  }
+  function toggleLater() {
+    if (!shown || !window.CIWeek) return;
+    var p = shown.split('|'), k = p[0], i = p.slice(1).join('|');
+    if (!body.querySelector('[data-later]')) return;
+    var was = CIWeek.later.is(k, i), n = step(k, i, 1);
+    CIWeek.later.set(k, i, !was);
+    P3.renderQueue();
+    if (was) { var b = body.querySelector('[data-later]'); if (b) b.textContent = 'Reply later'; return; }
+    if (n) goId(n); else closeReview();
+  }
+  var saveNext = null;          // set only while "Save and next" is saving
   // Re-arrange the nodes openCheckInReview just built. Nothing is re-created:
   // every control keeps its id, value and inline handler.
   function layout(key, iso) {
@@ -15454,6 +15685,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
         '<div class="v2-ci-head-top"><span class="v2-chip ' + chip[0] + '">' + chip[1] + '</span><span class="v2-ci-head-sub"></span></div>' +
         '<h2>' + (c ? '<a href="#/clients/' + enc(key) + '/checkins">' + esc(c.displayName) + '</a>' : esc(key)) + '</h2>' +
         '<div class="v2-ci-head-meta">Check-in ' + esc(_fmtWhen(iso)) + '</div></div>' +
+        navHtml(key, iso, st) +
         '<button type="button" class="v2-icon-btn v2-ci-x" data-close="1" aria-label="Close review">✕</button></header>' +
       '<div class="v2-ci-restore" hidden></div>' +
       '<div class="v2-ci-grid"><div class="v2-ci-main"></div><div class="v2-ci-side"></div></div>';
@@ -15485,6 +15717,8 @@ window.addEventListener('beforeinstallprompt', (e) => {
       main.insertAdjacentHTML('beforeend', section('Autopilot assessment', '', 'sec-ap'));
       main.lastChild.appendChild(brief);
     }
+    // B2. Last week: what they wrote then and what you sent back (Omar 2026-12-02)
+    if (window.CIWeek) { try { var lw = CIWeek.lastWeek(key, iso); if (lw) main.appendChild(lw); } catch (e) { console.warn('[ci week] last week', e); } }
     // C. Client responses
     main.insertAdjacentHTML('beforeend', section('Client responses', '', 'sec-notes'));
     if (notes) { var lbl = notes.querySelector('strong'); if (lbl) lbl.remove(); var br = notes.querySelector('br'); if (br) br.remove(); stripPhotoTokens(notes); main.lastChild.appendChild(notes); }
@@ -15525,7 +15759,15 @@ window.addEventListener('beforeinstallprompt', (e) => {
     rowNA.appendChild(fld('Next action', nextA)); rowNA.appendChild(fld('Due', nextD));
     side.lastChild.appendChild(rowNA);
     // G. Actions (the engine's own Cancel / Save review buttons)
-    if (buttons) { buttons.classList.add('v2-ci-actions'); side.appendChild(buttons); }
+    if (buttons) {
+      buttons.classList.add('v2-ci-actions'); side.appendChild(buttons);
+      if (st === 'new' && step(key, iso, 1)) {                       // more waiting in the queue: save and go straight to the next one
+        var sn = document.createElement('button'); sn.type = 'button'; sn.className = 'cc-btn'; sn.setAttribute('data-save-next', '1'); sn.textContent = 'Save and next';
+        buttons.insertBefore(sn, buttons.lastElementChild);
+      }
+    }
+    // H. The 7 days before this check-in, above everything (Omar 2026-12-02)
+    if (window.CIWeek) { try { shell.querySelector('.v2-ci-grid').insertAdjacentElement('beforebegin', CIWeek.strip(key, iso)); } catch (e) { console.warn('[ci week] strip', e); } }
 
     body.innerHTML = ''; body.appendChild(shell);
     restoreDraft(key, iso);
@@ -15562,6 +15804,13 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
   panelWrap.addEventListener('click', function (e) {
     if (e.target.closest('[data-close]')) return closeReview();
+    var sb = e.target.closest('[data-step]'); if (sb) return stepBy(+sb.dataset.step);
+    if (e.target.closest('[data-later]')) return toggleLater();
+    if (e.target.closest('[data-save-next]') && shown) {
+      var sp = shown.split('|'); saveNext = step(sp[0], sp.slice(1).join('|'), 1);
+      try { window.submitCheckInReview(); } finally { saveNext = null; }
+      return;
+    }
     var cp = e.target.closest('[data-compose]'); if (cp) return _cd3OpenCompose(cp.dataset.compose, '');
     if (e.target.closest('[data-discard]') && shown) {
       var parts = shown.split('|'); ss.del(draftKey(parts[0], parts.slice(1).join('|')));
@@ -15572,6 +15821,20 @@ window.addEventListener('beforeinstallprompt', (e) => {
     if (e.key === 'Escape' && !panelWrap.hidden && !document.querySelector('.cc-modal-overlay.open, .cd3-compose-overlay.open, #client-form-overlay.open')) closeReview();
   });
 
+  // J / K / R / L while a review is open and nothing is being typed
+  document.addEventListener('keydown', function (e) {
+    if (panelWrap.hidden || !shown || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+    var t = e.target, tag = t && t.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+    if (document.querySelector('.cc-modal-overlay.open, .cd3-compose-overlay.open, #client-form-overlay.open, #v2-ph-lb:not([hidden])')) return;
+    var k = String(e.key || '').toLowerCase();
+    if (k === 'j') stepBy(1);
+    else if (k === 'k') stepBy(-1);
+    else if (k === 'l') toggleLater();
+    else if (k === 'r') { var ta = body.querySelector('.v2-rd-text, textarea.ap-draft'); if (!ta) return; ta.focus(); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (x) {} }
+    else return;
+    e.preventDefault();
+  });
   function afterOpen(key, iso) {
     var m = $('cc-ci-modal'); if (m) m.classList.remove('open');      // V2 never shows the old modal
     layout(key, iso);
@@ -16843,7 +17106,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
       '.cm-list{margin-top:12px;border-top:1px solid var(--v2-line2);padding-top:8px}',
       '.cm-list h4{margin:0 0 6px;font:600 12px Inter,system-ui,sans-serif;color:var(--v2-muted);text-transform:uppercase;letter-spacing:.04em}',
       '.cm-item{padding:6px 0;border-bottom:1px solid var(--v2-line2)}.cm-item:last-child{border-bottom:0}',
-      '.cm-row{display:flex;align-items:center;gap:8px;font-size:13px}.cm-row b{font-weight:600}.cm-row .cm-meta{color:var(--v2-muted);flex:1;min-width:0}',
+      '.cm-row{display:flex;align-items:center;gap:6px 8px;font-size:13px;flex-wrap:wrap}.cm-row b{font-weight:600;white-space:nowrap}.cm-row .cm-meta{color:var(--v2-muted);flex:1 1 150px;min-width:0}',
       '.cm-item .cm-play{margin-top:6px}',
     ].join('');
     document.head.appendChild(s);
