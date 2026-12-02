@@ -192,9 +192,12 @@ const INIT = String.raw`
         var cwAdd = function (d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
         var cwOn = b.client === 'priya_n', cwSteps = [11000, 6700, 530, 891, 90, null, 11300], cwDays = [];
         for (var cwi = 6; cwi >= 0; cwi--) cwDays.push({ day: cwAdd(b.end, -cwi), workout: cwOn && [1, 3, 5].indexOf(cwi) >= 0, meal: cwOn && cwi !== 2 && cwi !== 4, weigh: false,
-          steps: cwOn ? cwSteps[6 - cwi] : null, hDone: cwOn ? (cwi % 2 ? 5 : 2) : 0, hTotal: cwOn ? 5 : 0 });
+          steps: cwOn ? cwSteps[6 - cwi] : null, hDone: cwOn ? (cwi % 2 ? 5 : 2) : 0, hTotal: cwOn ? 5 : 0,
+          kg: cwOn && cwi !== 3 ? 62.4 - (6 - cwi) * 0.1 : null, sleepMin: cwOn && cwi < 5 ? [445, 350, 400, 430, 395][cwi] : null });
+        var cwGrid = cwOn ? [['water', 'Drink 500 ml of water'], ['weigh', 'Weigh in'], ['steps', 'Hit your step target'], ['protein', 'Hit your <protein> target'], ['sleep', '7+ hours sleep last night']].map(function (h, hi) {
+          return { id: h[0], label: h[1], done: [0, 1, 2, 3, 4, 5, 6].map(function (di) { return hi === 4 && di < 2 ? null : (di + hi) % 3 !== 0; }) }; }) : [];
         var cwT = [75, 0, 70, 56, 62].map(function (sc, i) { return { end: cwAdd(b.end, -7 * (4 - i)), score: cwOn ? sc : 0, active: cwOn && i !== 1 ? 7 : 0 }; });
-        return { ok: true, storageKey: b.client, end: b.end, available: true, days: cwDays, score: cwOn ? 62 : 0, trend: cwT, stepTarget: cwOn ? 10000 : null,
+        return { ok: true, storageKey: b.client, end: b.end, available: true, days: cwDays, score: cwOn ? 62 : 0, trend: cwT, stepTarget: cwOn ? 10000 : null, grid: cwGrid,
           parts: { workouts: { done: cwOn ? 3 : 0, planned: 4, pct: 75 }, meals: { days: cwOn ? 5 : 0, of: 7, pct: 71 }, habits: cwOn ? { done: 23, total: 35, pct: 66 } : null,
                    steps: cwOn ? { avg: 5085, target: 10000, pct: 51 } : null } };
       }
@@ -1208,6 +1211,21 @@ const knownBug = (name, holds, detail) => {
         t('day marks: 3 workout days on, 5 meal days on; step bars: 2 on target, 1 with no data', (await count('#v2-ci-panel .v2-ci-week .cw-tile:nth-child(2) .cw-d.on')) === 3 && (await count('#v2-ci-panel .v2-ci-week .cw-tile:nth-child(3) .cw-d.on')) === 5 &&
           (await count('#v2-ci-panel .v2-ci-week .cw-bars i.hit')) === 2 && (await count('#v2-ci-panel .v2-ci-week .cw-bars i.none')) === 1);
         t('one checkinWeekGet for the review', await ev(`__ui.calls.filter(function (c) { return c.type === 'checkinWeekGet'; }).length`) === 1);
+        // day by day grid
+        const gRows = await ev(`Array.prototype.map.call(document.querySelectorAll('#v2-ci-panel .cw-gt tbody tr'), function (tr) { return Array.prototype.map.call(tr.children, function (c) { return c.innerText.trim(); }); })`);
+        const gRow = (name) => gRows.find((x) => x[0] === name) || [];
+        t('day by day: open, 7 day columns, weight / sleep / steps / workout / meals then the 5 habits', (await ev(`document.querySelector('#v2-ci-panel .cw-grid').open`)) === true && (await count('#v2-ci-panel .cw-gt thead th')) === 9 &&
+          J(gRows.map((x) => x[0])) === J(['Weight (kg)', 'Sleep', 'Steps', 'Workout', 'Meals logged', 'Drink 500 ml of water', 'Weigh in', 'Hit your step target', 'Hit your <protein> target', '7+ hours sleep last night']), gRows.map((x) => x[0]));
+        t('weight: kg per day, a dot when they did not weigh, the change over the week', gRow('Weight (kg)')[1] === '62.4' && gRow('Weight (kg)')[4] === '·' && gRow('Weight (kg)')[7] === '61.8' && gRow('Weight (kg)')[8] === '−0.6 kg', gRow('Weight (kg)'));
+        t('sleep: hours and minutes from Apple Health, with the average', gRow('Sleep')[3] === '6h 35' && gRow('Sleep')[1] === '·' && /^avg 6h 4\d$/.test(gRow('Sleep')[8]), gRow('Sleep'));
+        t('steps: per day with the average', gRow('Steps')[1] === '11k' && gRow('Steps')[6] === '·' && /^avg /.test(gRow('Steps')[8]), gRow('Steps'));
+        t('workout + meals: ticks with "n of 7"', gRow('Workout')[8] === '3 of 7' && gRow('Meals logged')[8] === '5 of 7' && gRow('Workout').filter((x) => x === '✓').length === 3, [gRow('Workout'), gRow('Meals logged')]);
+        t('a habit: tick / dot per day; days before they started are left out of the count', gRow('7+ hours sleep last night')[1] === '–' && gRow('7+ hours sleep last night')[8] === '3 of 5' && gRow('Drink 500 ml of water')[8] === '4 of 7', [gRow('7+ hours sleep last night'), gRow('Drink 500 ml of water')]);
+        t('habit labels are escaped', (await count('#v2-ci-panel .cw-gt protein')) === 0);
+        await ev(`document.querySelector('#v2-ci-panel .cw-grid > summary').click(); 1`); await idle(120);
+        t('Hide is remembered on this device', (await ev(`document.querySelector('#v2-ci-panel .cw-grid').open`)) === false && (await ev(`localStorage.getItem('v2ci_grid')`)) === '0');
+        await ev(`document.querySelector('#v2-ci-panel .cw-grid > summary').click(); 1`); await idle(120);
+        t('Show brings it back', (await ev(`document.querySelector('#v2-ci-panel .cw-grid').open`)) === true && (await ev(`localStorage.getItem('v2ci_grid')`)) === '1');
         t('"Last week" sits just above the client responses: week 5, what she wrote, what Omar decided', await ev(`(function(){ var s = [].slice.call(document.querySelectorAll('#v2-ci-panel .v2-ci-main > .v2-ci-sec')); var i = s.findIndex(function (x) { return x.classList.contains('sec-lastweek'); }); return i >= 0 && s[i + 1].classList.contains('sec-notes'); })()`) &&
           /Last week[\s\S]*wk 5[\s\S]*Good week overall\.[\s\S]*You reviewed it\s*No change required/i.test(await txt('#v2-ci-panel .sec-lastweek')), await txt('#v2-ci-panel .sec-lastweek'));
         await shot('checkin_review_week');

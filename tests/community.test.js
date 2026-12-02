@@ -25,7 +25,7 @@ const DB = {
   ],
   community_members: [], community_posts: [], community_comments: [], community_reactions: [],
   community_settings: [{ id: 1, clients_can_post: false, prize_text: '', coach_name: 'Omar' }],
-  workout_completions: [], meal_logs: [], weight_logs: [], check_ins: [],
+  workout_completions: [], meal_logs: [], weight_logs: [], check_ins: [], habit_ticks: [],
 };
 const seq = {};
 function table(name) {
@@ -102,6 +102,8 @@ const NOTHING_PRIVATE = (o, keys) => { const s = JSON.stringify(o); return keys.
   t('7 meals on one day count 5, plus 2 the next day = 7', M.commPoints({ meal: Array(7).fill('2026-11-20').concat(['2026-11-21', '2026-11-21']) }, null) === 7);
   t('two weigh-ins in a day = 1', M.commPoints({ weighin: ['2026-11-20', '2026-11-20'] }, null) === 1);
   t('mixed day: 1 workout + 4 meals + weigh-in + check-in = 3+4+1+5 = 13', M.commPoints({ workout: ['2026-11-20'], meal: Array(4).fill('2026-11-20'), weighin: ['2026-11-20'], checkin: ['2026-11-20'] }, null) === 13);
+  t('habits: 1 point a tick, at most 5 a day', P.habit.each === 1 && P.habit.perDay === 5 && M.commPoints({ habit: Array(7).fill('2026-11-20').concat(['2026-11-21', '2026-11-21']) }, null) === 7);
+  t('habits add to the rest of the day', M.commPoints({ workout: ['2026-11-20'], habit: ['2026-11-20', '2026-11-20', '2026-11-20'] }, null) === 6);
   t('window: days before fromDay are left out', M.commPoints({ workout: ['2026-11-01', '2026-11-25'], checkin: ['2026-10-01'] }, '2026-11-20') === 3);
   const R = M.commRank([{ key: 'a', name: 'Al B.' }, { key: 'b', name: 'Bo C.' }, { key: 'c', name: 'Cy D.' }, { key: 'd', name: 'Di E.' }],
     { a: { workout: ['2026-11-20'] }, b: { workout: ['2026-11-21'] }, c: { checkin: ['2026-11-21'], meal: ['2026-11-21'] } }, null);
@@ -137,7 +139,7 @@ const NOTHING_PRIVATE = (o, keys) => { const s = JSON.stringify(o); return keys.
   t('first open: not asked yet, name offered as "Ali K."', f.ok && f.me.asked === false && f.me.optedIn === false && f.me.name === 'Ali K.' && f.me.canComment === false, f.me);
   t('nobody has joined: leaderboard empty, no leader', f.leaderboard.d30.length === 0 && f.leader === null);
   t('own points shown privately even before joining (7d 8 / 30d 8 / all 11)', f.me.points.d7 === 8 && f.me.points.d30 === 8 && f.me.points.all === 11, f.me.points);
-  t('how points work is sent with the feed', f.pointsRules.length === 4 && f.pointsRules[0].label === 'Workout done');
+  t('how points work is sent with the feed (5 rules, habits included)', f.pointsRules.length === 5 && f.pointsRules[0].label === 'Workout done' && f.pointsRules[4].label === 'Daily habit ticked' && f.pointsRules[4].points === 1 && f.pointsRules[4].perDay === 5, f.pointsRules);
   t('join needs a true/false answer', B(await M.communityJoin(as('ali_khan', { optIn: 'yes' }))).error === 'bad_request');
   t('join with a typed-in name ignores it (name comes from the server)', B(await M.communityJoin(as('ali_khan', { optIn: true, name: 'Omar (Coach)' }))).name === 'Ali K.');
   await M.communityJoin(as('sam_lee', { optIn: true }));

@@ -10,7 +10,7 @@ const from = SRC.indexOf('const HB_ID_RE'), to = SRC.indexOf('async function hbP
 const wk = SRC.indexOf('const CW_TREND_WEEKS'), wkEnd = SRC.indexOf('async function checkinWeekGet');
 if (from < 0 || to < 0 || wk < 0 || wkEnd < 0) throw new Error('locate source');
 const js = ts.transpileModule(SRC.slice(from, to) + '\n' + SRC.slice(wk, wkEnd), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-const M = new Function(js + '\nreturn { hbWeekAt, hbStats, hbAddDays };')();
+const M = new Function(js + '\nreturn { hbWeekAt, hbStats, hbAddDays, cwAttach };')();
 let pass = 0, fail = 0;
 const t = (name, ok, extra) => { if (ok) pass++; else { fail++; console.log('  FAIL ' + name + (extra !== undefined ? '  -- ' + JSON.stringify(extra) : '')); } };
 
@@ -45,12 +45,25 @@ const fresh = M.hbWeekAt({ [d(1)]: { ticks: ['water'], meal: true }, [d(5)]: { m
 t('habits are not counted on days before the first tick', fresh.days.find((x) => x.day === d(5)).hTotal === 0 && fresh.days.find((x) => x.day === d(1)).hTotal === 2 && fresh.days.find((x) => x.day === END).hTotal === 2, fresh.days);
 const none = M.hbWeekAt({}, END, { habits, planned: null, stepTarget: null });
 t('no data at all: zero score, no steps / habits part, nothing active, default 4 planned', none.score === 0 && none.parts.steps === null && none.parts.habits === null && none.trend.every((x) => x.active === 0) && none.parts.workouts.planned === 4 && none.stepTarget === null, none);
+// day by day: one row per habit
+const gw = r.grid.find((g) => g.id === 'water'), gs = r.grid.find((g) => g.id === 'steps');
+t('grid: one row per habit with its label, 7 days each', r.grid.length === 2 && gw.label === 'Water' && gw.done.length === 7 && gs.done.length === 7, r.grid);
+t('grid: water ticked on the days it was ticked (oldest first)', JSON.stringify(gw.done) === JSON.stringify([true, false, false, false, true, true, true]), gw.done);
+t('grid: the steps habit is done on days the target was reached, without a tick', JSON.stringify(gs.done) === JSON.stringify([true, false, false, false, false, false, true]), gs.done);
+t('grid: days before the first tick are null (not counted), not misses', JSON.stringify(fresh.grid[0].done) === JSON.stringify([null, null, null, null, null, true, false]), fresh.grid[0].done);
+t('grid: no habits ticked ever -> every cell null', none.grid.every((g) => g.done.every((x) => x === null)));
+// the numbers behind the ticks
+const win = M.cwAttach(r.days.map((x) => ({ ...x })), [{ day: d(6), kg: 82.44 }, { day: d(2), kg: '81.9' }, { day: d(2), kg: 81.62 }, { day: d(1), kg: 0 }, { day: d(40), kg: 90 }],
+  [{ day: d(6) + 'T00:00:00', sleep_min: 431.6 }, { day: d(0), sleep_min: null }, { day: d(3), sleep_min: 0 }]);
+t('weight: the last weigh-in of the day, 1 decimal; none or zero -> null', win[0].kg === 82.4 && win[4].kg === 81.6 && win[5].kg === null && win[6].kg === null, win.map((x) => x.kg));
+t('sleep: minutes from Apple Health per day; missing or zero -> null', win[0].sleepMin === 432 && win[6].sleepMin === null && win[3].sleepMin === null, win.map((x) => x.sleepMin));
 // wiring
 const body = SRC.slice(SRC.indexOf('async function checkinWeekGet'));
 t('dispatch has checkinWeekGet', SRC.includes("case 'checkinWeekGet':"));
 t('coach token checked before anything is read', /^async function checkinWeekGet\(body: any\) \{\s*const c = await hbCoachClient\(body\); if \(c instanceof Response\) return c;/.test(body));
 t('the date is validated and never in the future', /HB_DATE_RE\.test\(end\)/.test(body) && /if \(end > today\) end = today/.test(body));
 t('an old check-in says so instead of showing zeros', /available: false/.test(body));
+t('weight + sleep are read for this client only', /\.eq\('client_key', c\.key\)/.test(body) && /\.eq\('client_id', c\.id\)/.test(body));
 t('read only: no insert / update / upsert / delete', !/\.(insert|update|upsert|delete)\(/.test(body));
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -4881,6 +4881,7 @@ const COMM_POINTS = {
   meal:    { each: 1, perDay: 5, label: 'Meal logged' },
   weighin: { each: 1, perDay: 1, label: 'Weigh-in' },
   checkin: { each: 5, perDay: 1, label: 'Weekly check-in' },
+  habit:   { each: 1, perDay: 5, label: 'Daily habit ticked' },   // Omar 2026-12-02: the Today habits count too
 } as const;
 type CommKind = keyof typeof COMM_POINTS;
 type CommDays = Partial<Record<CommKind, string[]>>;   // Sydney YYYY-MM-DD, one entry per logged thing
@@ -4951,12 +4952,14 @@ async function commEvents(keys: string[], clients: any[]): Promise<Record<string
   const ids = Object.keys(idToKey);
   const push = (key: string | undefined, k: CommKind, day: string) => { if (key) ((out[key] ??= {})[k] ??= []).push(day); };
   const day = (iso: string) => sydneyDate(Date.parse(iso));
-  const [wc, ml, wt, ci] = await Promise.all([
+  const [wc, ml, wt, ci, hb] = await Promise.all([
     ids.length ? pagedRows(() => admin.from('workout_completions').select('client_id, local_date, completed_at, status, revoked_at').in('client_id', ids).order('completed_at', { ascending: true })) : { data: [] },
     ids.length ? pagedRows(() => admin.from('meal_logs').select('client_id, logged_at, meal_name').in('client_id', ids).order('logged_at', { ascending: true })) : { data: [] },
     pagedRows(() => admin.from('weight_logs').select('client_key, logged_at').in('client_key', keys).order('logged_at', { ascending: true })),
     pagedRows(() => admin.from('check_ins').select('client_key, submitted_at').in('client_key', keys).order('submitted_at', { ascending: true })),
+    ids.length ? pagedRows(() => admin.from('habit_ticks').select('client_id, local_date').in('client_id', ids).order('id', { ascending: true })) : { data: [] },
   ]);
+  for (const r of (hb as any).data ?? []) if (r.local_date) push(idToKey[r.client_id], 'habit', String(r.local_date).slice(0, 10));   // table not there yet -> no rows, no points
   for (const r of (wc as any).data ?? []) if (!r.revoked_at && r.status !== 'revoked') push(idToKey[r.client_id], 'workout', r.local_date || day(r.completed_at));
   for (const r of (ml as any).data ?? []) if (String(r.meal_name ?? '').trim()) push(idToKey[r.client_id], 'meal', day(r.logged_at));   // empty name = an undo marker
   for (const r of (wt as any).data ?? []) push(r.client_key, 'weighin', day(r.logged_at));
@@ -5493,7 +5496,18 @@ function hbWeekAt(days: Record<string, HbDay>, end: string,
     trend.push({ end: e, score: hbStats(days, e, opt).score, active });
   }
   const cur = hbStats(days, end, opt);
-  return { days: win, score: cur.score, parts: cur.parts, trend, stepTarget: target };
+  // day by day, one row per habit: true / false, or null on days before they started ticking (not counted)
+  const grid = (opt.habits ?? []).map((h) => ({ id: h.id, label: h.label,
+    done: win.map((w) => w.hTotal ? hbDone(days[w.day], h.id, target) : null) }));
+  return { days: win, score: cur.score, parts: cur.parts, trend, stepTarget: target, grid };
+}
+/** Pure. Puts kg (the last weigh-in of the day) and sleepMin on each day of the week; null when there is none. */
+function cwAttach(win: any[], weights: { day: string; kg: unknown }[], health: { day: unknown; sleep_min: unknown }[]) {
+  const kg: Record<string, number> = {}, sl: Record<string, number> = {};
+  for (const w of weights) { const n = Number(w.kg); if (w.day && Number.isFinite(n) && n > 0) kg[w.day] = Math.round(n * 10) / 10; }
+  for (const h of health) { const n = Number(h.sleep_min); if (h.sleep_min != null && Number.isFinite(n) && n > 0) sl[String(h.day).slice(0, 10)] = Math.round(n); }
+  for (const d of win) { d.kg = kg[d.day] ?? null; d.sleepMin = sl[d.day] ?? null; }
+  return win;
 }
 async function checkinWeekGet(body: any) {
   const c = await hbCoachClient(body); if (c instanceof Response) return c;
@@ -5507,7 +5521,15 @@ async function checkinWeekGet(body: any) {
   await hbReport([c], today, HB_LOOKBACK_DAYS, raw);
   const r = raw[c.key];
   if (!r) return err('read_failed');
-  return ok({ storageKey: c.key, end, available: true, ...hbWeekAt(r.days, end, r) });
+  const wk = hbWeekAt(r.days, end, r), from = wk.days[0].day;
+  // the numbers behind the ticks: the weight they logged each day and the sleep Apple Health sent
+  const [wl, hd] = await Promise.all([
+    admin.from('weight_logs').select('logged_at, weight_kg').eq('client_key', c.key).gte('logged_at', new Date(Date.parse(from + 'T00:00:00Z') - 86400000).toISOString())
+      .order('logged_at', { ascending: true }).limit(200),
+    admin.from('health_daily').select('day, sleep_min').eq('client_id', c.id).gte('day', from).lte('day', end),
+  ]);
+  cwAttach(wk.days, (wl.data ?? []).map((x: any) => ({ day: sydneyDate(Date.parse(x.logged_at)), kg: x.weight_kg })), hd.data ?? []);
+  return ok({ storageKey: c.key, end, available: true, ...wk });
 }
 
 // ─── COACH SCORECARD (Omar 2026-12-02, CoachVault parity) ────────────────────────────────────────────────────────────

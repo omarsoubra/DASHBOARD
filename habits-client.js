@@ -76,6 +76,16 @@
       '.lih-bar{height:5px;border-radius:3px;background:var(--c-sunk,#ebe7e0);margin-top:6px;overflow:hidden}',
       '.lih-bar i{display:block;height:100%;border-radius:3px;background:var(--c-accent,#e8542e)}',
       '.lih-part.off b{color:var(--c-dim,#8a8d93);font-weight:700}',
+      '.lih-wk{margin-top:12px;padding-top:10px;border-top:1px solid var(--c-line,#e7e2d9)}',
+      '.lih-wk-h,.lih-wk-r{display:grid;grid-template-columns:minmax(0,1fr) repeat(7,24px);gap:4px;align-items:center}',
+      '.lih-wk-h{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--c-muted,#5d636b);margin:0 2px 4px}',
+      '.lih-wk-h i{font-style:normal;text-align:center;letter-spacing:0;font-weight:700}',
+      '.lih-wk-h i.now{color:var(--c-text,#16181c)}',
+      '.lih-wk-r{min-height:30px;margin:0 2px}',
+      '.lih-wk-r span{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.lih-wk-r i{justify-self:center;width:16px;height:16px;border-radius:50%;border:2px solid var(--c-line2,#d9d2c7);box-sizing:border-box}',
+      '.lih-wk-r i.on{background:var(--c-ok,#0f7a48);border-color:var(--c-ok,#0f7a48)}',
+      '.lih-wk-r i.soon{border-style:dashed;opacity:.45}',
     ].join('');
     document.head.appendChild(s);
   }
@@ -122,7 +132,29 @@
     c.appendChild(el('div', { class: 'lih-foot' }, [
       el('span', { text: n + ' of ' + habits.length + ' done' + (n && n === habits.length ? ' · nice work' : '') }),
       waiting ? el('span', { class: 'wait', text: 'Saving when you’re back online' }) : null]));
+    var wk = weekGrid(d, on, auto); if (wk) c.appendChild(wk);
     return c;
+  }
+  // This week, Monday to Sunday: one row per habit, a filled dot for each day it was done (Omar 2026-12-02).
+  // Today's column follows the ticks on screen, so it fills in the moment they tap.
+  function weekGrid(d, on, auto) {
+    var w = data && data.week, days = (w && w.days) || [], rows = (w && w.rows) || [], habits = (data && data.habits) || [];
+    if (days.length !== 7 || !rows.length || !habits.length) return null;
+    var box = el('div', { class: 'lih-wk', id: 'lih-week' });
+    var head = el('div', { class: 'lih-wk-h' }, [el('b', { text: 'This week' })]);
+    days.forEach(function (x, i) { head.appendChild(el('i', { class: x === d ? 'now' : '', text: 'MTWTFSS'.charAt(i) })); });
+    box.appendChild(head);
+    var names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    habits.forEach(function (h) {
+      var r = rows.filter(function (x) { return x.id === h.id; })[0]; if (!r) return;
+      var row = el('div', { class: 'lih-wk-r', 'data-week-habit': h.id }, [el('span', { text: h.label })]);
+      days.forEach(function (x, i) {
+        var done = x === d ? !!(on[h.id] || auto[h.id]) : (r.done || [])[i] === true, soon = x > d;
+        row.appendChild(el('i', { class: soon ? 'soon' : done ? 'on' : '', role: 'img', 'aria-label': names[i] + ': ' + (soon ? 'still to come' : done ? 'done' : 'not done') }));
+      });
+      box.appendChild(row);
+    });
+    return box.childNodes.length > 1 ? box : null;
   }
   function partTile(label, val, pct, off) {
     var t = el('div', { class: 'lih-part' + (off ? ' off' : '') }, [el('span', { text: label }), el('b', { text: val })]);

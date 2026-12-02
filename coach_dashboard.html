@@ -14988,10 +14988,27 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
 .v2-ci-nav .v2-ci-step:hover:not(:disabled) { background: var(--v2-ws); }
 .v2-ci-keys { flex-basis: 100%; text-align: right; font-size: 11px; color: var(--v2-muted); }
 .v2-ci-keys kbd { font: 600 10.5px 'Inter', system-ui, sans-serif; border: 1px solid var(--v2-line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--v2-ws); color: var(--v2-ink2); }
+/* day by day (Omar 2026-12-02): the week as a grid, one row per thing, one column per day */
+.cw-grid { grid-column: 1 / -1; background: var(--v2-card); border: 1px solid var(--v2-line); border-radius: 12px; padding: 4px 12px 8px; min-width: 0; }
+.cw-grid > summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--v2-muted); }
+.cw-grid > summary::-webkit-details-marker { display: none; }
+.cw-grid > summary i { font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.cw-grid[open] > summary i.show, .cw-grid:not([open]) > summary i.hide { display: none; }
+.cw-gx { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.cw-gt { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.cw-gt th, .cw-gt td { padding: 5px 4px; text-align: center; border-top: 1px solid var(--v2-line2, var(--v2-line)); white-space: nowrap; }
+.cw-gt thead th { border-top: 0; font-size: 10.5px; font-weight: 600; color: var(--v2-muted); line-height: 1.25; }
+.cw-gt thead th b { display: block; font-size: 12px; color: var(--v2-ink2); }
+.cw-gt th.cw-gl { text-align: left; font-weight: 500; color: var(--v2-ink); max-width: 210px; overflow: hidden; text-overflow: ellipsis; padding-right: 10px; }
+.cw-gt tr.cw-gsep th, .cw-gt tr.cw-gsep td { border-top: 1px solid var(--v2-line); }
+.cw-gt td.y { color: var(--v2-accent-ink, #00845b); font-weight: 700; } .cw-gt td.n { color: #c3c7cf; } .cw-gt td.na { color: transparent; }
+.cw-gt td.hit { color: var(--v2-accent-ink, #00845b); font-weight: 600; } .cw-gt td.low { color: var(--v2-amber, #b7790f); }
+.cw-gt td.cw-gsum { color: var(--v2-muted); font-size: 11.5px; text-align: right; padding-left: 10px; }
 @media (max-width: 1099px) { .v2-ci-week { grid-template-columns: repeat(3, minmax(0, 1fr)); } .v2-ci-week .cw-score { grid-column: 1 / -1; } }
 @media (max-width: 767px) {
   .v2-ci-week { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 12px 16px 0; gap: 8px; }
   .v2-ci-keys { display: none; }
+  .cw-gt { font-size: 11.5px; } .cw-gt th, .cw-gt td { padding: 5px 2px; } .cw-gt th.cw-gl { max-width: 104px; padding-right: 4px; } .cw-gt .cw-gsum, .cw-gt thead th:last-child { display: none; }
   .v2-ci-head { flex-wrap: wrap; }
   .v2-ci-nav { order: 3; flex-basis: 100%; justify-content: flex-start; margin-left: 0; }
 }
@@ -15064,7 +15081,40 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
               return d.steps == null ? '<i class="none" title="' + esc(longDay(d.day) + ': no data') + '"></i>'
                 : '<i class="' + (d.steps >= st.target ? 'hit' : '') + '" style="height:' + Math.max(6, Math.round(100 * d.steps / mx)) + '%" title="' + esc(longDay(d.day) + ': ' + Math.round(d.steps).toLocaleString('en-AU') + ' steps') + '"></i>'; }).join('') + '</div>'
           : '<div class="cw-v"><small>No step data</small></div><div class="cw-sub">Apple Health is not connected, or no target is set.</div>') + '</button>';
-    return h;
+    return h + grid(r);
+  }
+  // day by day: weight, sleep, steps, workout, meals, then one row per habit. Open or closed is remembered on this device.
+  var GKEY = 'v2ci_grid';
+  function grid(r) {
+    var days = r.days || [], rows = [], any = function (k) { return days.some(function (d) { return d[k] != null; }); };
+    var hm = function (m) { return Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + ('0' + m % 60).slice(-2) : ''); };
+    var num = function (label, cells, sum) { rows.push('<tr><th class="cw-gl" scope="row">' + esc(label) + '</th>' + cells.join('') + '<td class="cw-gsum">' + esc(sum) + '</td></tr>'); };
+    var tick = function (label, vals, sep) {
+      var counted = vals.filter(function (v) { return v != null; }), yes = counted.filter(Boolean).length;
+      rows.push('<tr' + (sep ? ' class="cw-gsep"' : '') + '><th class="cw-gl" scope="row" title="' + esc(label) + '">' + esc(label) + '</th>' + vals.map(function (v) {
+        return v == null ? '<td class="na" title="Not counted yet">–</td>' : v ? '<td class="y" title="Done">✓</td>' : '<td class="n" title="Not done">·</td>'; }).join('') +
+        '<td class="cw-gsum">' + (counted.length ? yes + ' of ' + counted.length : '') + '</td></tr>');
+    };
+    if (any('kg')) {
+      var ks = days.filter(function (d) { return d.kg != null; }), ch = ks.length > 1 ? Math.round((ks[ks.length - 1].kg - ks[0].kg) * 10) / 10 : null;
+      num('Weight (kg)', days.map(function (d) { return d.kg == null ? '<td class="n">·</td>' : '<td>' + d.kg.toFixed(1) + '</td>'; }), ch == null ? '' : ch === 0 ? 'no change' : (ch > 0 ? '+' : '−') + Math.abs(ch).toFixed(1) + ' kg');
+    }
+    if (any('sleepMin')) {
+      var sl = days.filter(function (d) { return d.sleepMin != null; });
+      num('Sleep', days.map(function (d) { return d.sleepMin == null ? '<td class="n">·</td>' : '<td class="' + (d.sleepMin >= 420 ? 'hit' : d.sleepMin < 360 ? 'low' : '') + '">' + hm(d.sleepMin) + '</td>'; }),
+        'avg ' + hm(Math.round(sl.reduce(function (a, d) { return a + d.sleepMin; }, 0) / sl.length)));
+    }
+    if (any('steps')) {
+      var st = days.filter(function (d) { return d.steps != null; }), tg = r.stepTarget;
+      num('Steps', days.map(function (d) { return d.steps == null ? '<td class="n">·</td>' : '<td class="' + (tg && d.steps >= tg ? 'hit' : '') + '">' + k1(d.steps) + '</td>'; }),
+        'avg ' + k1(st.reduce(function (a, d) { return a + d.steps; }, 0) / st.length));
+    }
+    tick('Workout', days.map(function (d) { return !!d.workout; }));
+    tick('Meals logged', days.map(function (d) { return !!d.meal; }));
+    (r.grid || []).forEach(function (g, i) { tick(g.label, g.done || [], i === 0); });
+    var open = true; try { open = localStorage.getItem(GKEY) !== '0'; } catch (e) {}
+    return '<details class="cw-grid"' + (open ? ' open' : '') + '><summary><span>Day by day</span><i class="hide">Hide</i><i class="show">Show</i></summary><div class="cw-gx"><table class="cw-gt"><thead><tr><th></th>' +
+      days.map(function (d) { return '<th title="' + esc(longDay(d.day)) + '"><b>' + letter(d.day) + '</b>' + (+d.day.slice(8)) + '</th>'; }).join('') + '<th></th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></details>';
   }
   function strip(key, iso) {
     var el = document.createElement('div'); el.className = 'v2-ci-week'; el.setAttribute('aria-label', 'The 7 days before this check-in');
@@ -15077,6 +15127,7 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
     }, function () {
       el.innerHTML = '<div class="cw-note">Could not load the week. <button type="button" class="v2-link" data-cw-retry="1">Try again</button></div>';
     });
+    el.addEventListener('toggle', function (e) { if (e.target.classList && e.target.classList.contains('cw-grid')) { try { localStorage.setItem(GKEY, e.target.open ? '1' : '0'); } catch (x) {} } }, true);
     el.addEventListener('click', function (e) {
       if (e.target.closest('[data-cw-retry]')) { el.replaceWith(strip(key, iso)); return; }
       var b = e.target.closest('[data-cw-go]'); if (!b) return;
@@ -15131,7 +15182,7 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
       lwrite(m);
     },
   };
-  window.CIWeek = { strip: strip, lastWeek: lastWeek, later: later, _tiles: tiles };
+  window.CIWeek = { strip: strip, lastWeek: lastWeek, later: later, _tiles: tiles, _grid: grid };
 })();
 </script>
 <script id="ui-v2-p3-js">

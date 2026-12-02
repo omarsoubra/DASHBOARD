@@ -24,6 +24,14 @@ const INIT = (opts) => String.raw`
     ticks: {}, auto: {}, score: 63, prevScore: 57, delta: 6,
     parts: { workouts: { done: 3, planned: 4, pct: 75 }, meals: { days: 5, of: 7, pct: 71 }, habits: { done: 21, total: 30, pct: 70 }, steps: { avg: 8900, target: 9500, pct: 94 } },
     week: { days: [], rows: [], done: 0, total: 0, pct: null } };
+  // this week, Monday to Sunday: before today water every day, protein every second day, the rest never; today + later come from the page
+  (function () {
+    var add = function (d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
+    var mon = add(today, -((new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7));
+    for (var i = 0; i < 7; i++) H.week.days.push(add(mon, i));
+    H.week.rows = H.habits.map(function (h) { return { id: h.id, done: H.week.days.map(function (d, i) { return d > today ? null : d === today ? false : h.id === 'water' ? true : h.id === 'protein' ? i % 2 === 0 : false; }) }; });
+    window.__h.week = H.week.days; window.__h.idx = H.week.days.indexOf(today);
+  })();
   H.ticks[today] = []; H.auto[today] = ${opts.weighed ? "['weigh']" : '[]'};
   var real = window.fetch.bind(window);
   window.fetch = function (u, o) {
@@ -81,10 +89,24 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('4 parts: workouts 3 of 4, meals 5 of 7 days, habits 70%, steps 8.9k / 9.5k', /3 of 4/.test(score) && /5 of 7 days/.test(score) && /70% done/.test(score) && /8\.9k \/ 9\.5k/.test(score), score);
     t('ring arc drawn at 63%', await page.eval(`(function () { var c = document.querySelectorAll('#lih-score svg circle')[1]; var d = c.getAttribute('stroke-dasharray').split(' ').map(Number); return Math.abs(d[0] / d[1] - 0.63) < 0.01; })()`));
     await page.eval(`document.getElementById('lih-home').scrollIntoView({ block: 'start' }); 1`); await wait(200);
+    // This week grid
+    const wk = await page.eval(`(function () {
+      var box = document.querySelector('#lih-today #lih-week'); if (!box) return null;
+      var rows = {}; [].forEach.call(box.querySelectorAll('.lih-wk-r'), function (r) { rows[r.getAttribute('data-week-habit')] = [].map.call(r.querySelectorAll('i'), function (i) { return i.className || '-'; }); });
+      return { head: box.querySelector('.lih-wk-h').innerText.split(/[^A-Za-z]+/).join(' ').trim(), now: [].map.call(box.querySelectorAll('.lih-wk-h i'), function (i) { return i.className; }).indexOf('now'), rows: rows, idx: __h.idx,
+        aria: box.querySelector('.lih-wk-r i').getAttribute('aria-label'), wide: document.documentElement.scrollWidth <= window.innerWidth + 1 };
+    })()`);
+    t('"This week" grid inside the Today card: M T W T F S S, one row per habit', !!wk && /THIS WEEK M T W T F S S/i.test(wk.head) && Object.keys(wk.rows).length === 5, wk);
+    t('today\'s column is marked', wk.now === wk.idx, [wk.now, wk.idx]);
+    t('past days: filled when done, empty when not', wk.rows.water.slice(0, wk.idx).every((c) => c === 'on') && wk.rows.sleep.slice(0, wk.idx).every((c) => c === '-'), wk.rows);
+    t('days still to come are dashed, never shown as missed', wk.rows.water.slice(wk.idx + 1).every((c) => c === 'soon'), wk.rows.water);
+    t('each dot says its day for a screen reader', /^Monday: /.test(wk.aria), wk.aria);
+    t('the grid does not widen the page', wk.wide === true);
     await shot('1_home_today_and_score.png');
 
     await page.eval(`document.querySelector('#lih-today [data-habit="water"]').click(); 1`); await wait(80);
     t('tap: ticked at once (before the server answers)', await page.eval(`document.querySelector('#lih-today [data-habit="water"]').getAttribute('aria-pressed') === 'true'`));
+    t('...and today\'s dot in the This week grid fills at once', await page.eval(`document.querySelectorAll('#lih-week [data-week-habit="water"] i')[__h.idx].className === 'on'`));
     t('first tick of the day: streak 12 -> 13', /13 day streak/.test(await txt(page, '#lih-today')));
     await wait(400);
     const tick = await page.eval(`__h.bodies.filter(function (x) { return x.type === 'habitTick'; })`);
@@ -97,6 +119,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     await page.eval(`document.querySelector('#lih-today [data-habit="water"]').click(); 1`); await wait(400);
     const un = await page.eval(`__h.bodies.filter(function (x) { return x.type === 'habitTick'; }).pop()`);
     t('tap again: untick sends done:false', un && un.habitId === 'water' && un.done === false, un);
+    t('...and the grid dot empties again', await page.eval(`document.querySelectorAll('#lih-week [data-week-habit="water"] i')[__h.idx].className === ''`));
     t('...and shows unticked', await page.eval(`document.querySelector('#lih-today [data-habit="water"]').getAttribute('aria-pressed') === 'false'`));
 
     // offline: tick is kept, shown, and sent when the signal is back
