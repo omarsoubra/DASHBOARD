@@ -714,6 +714,7 @@ Deno.serve(async (req) => {
       case 'habitsCoachSet':     return habitsCoachSet(body);
       case 'habitScoresGet':     return habitScoresGet(body);
       case 'checkinWeekGet':     return checkinWeekGet(body);
+      case 'coachScorecard': return coachScorecard(body);
       default: return err('unknown_type');
     }
   } catch (e) {
@@ -1364,6 +1365,8 @@ const COACH_RULE_BOUNDS: Record<string, [number, number]> = {
   noReplyHours: [6, 96], blockEndingWeeks: [1, 6],
   lowSteps: [2000, 15000], stepsDropPct: [10, 70], underTargetPct: [50, 100], shortSleepMin: [240, 480],
   recoveryRhrUp: [2, 20], recoverySleepMaxMin: [300, 480],
+  // scorecard goals (0 = no goal set)
+  goalActive: [0, 500], goalNewWeek: [0, 50], goalChurn4Pct: [0, 50], goalCheckinPct: [0, 100], goalOnTrackPct: [0, 100],
 };
 async function coachSettingsGet(body: any) {
   if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
@@ -5505,4 +5508,120 @@ async function checkinWeekGet(body: any) {
   const r = raw[c.key];
   if (!r) return err('read_failed');
   return ok({ storageKey: c.key, end, available: true, ...hbWeekAt(r.days, end, r) });
+}
+
+// ─── COACH SCORECARD (Omar 2026-12-02, CoachVault parity) ────────────────────────────────────────────────────────────
+// Coach read only. One column per Monday-to-Sunday week (Sydney): clients on the books, new, lost, churn over the last
+// four weeks, check-ins in, share of clients on track (the same 0-100 score the client sees, 70+), average score and who
+// logged nothing. The client counts come from the roster as it was saved at the end of each week (roster_snapshots), so
+// history does not change when a client is archived later. Nothing is written.
+const SC_WEEKS = 8;                // columns shown: 7 finished weeks + this week so far
+const SC_LEAD = 3;                 // earlier weeks read only for the 4-week churn
+const SC_ON_TRACK = 70;            // same green line as the score everywhere else
+const SC_MIN_SHARE = 0.4;          // a saved roster under 40% of today's size is a bad save (wiped browser), not history
+function scOnBooks(c: any): boolean {          // same rule as the dashboard's "Active clients" number
+  if (!c || !c.storageKey) return false;
+  if (c.accessStatus === 'revoked') return false;
+  return c.programStatus !== 'archived' && c.programStatus !== 'completed';
+}
+function scWeeks(today: string): { start: string; end: string; partial: boolean; lead: boolean }[] {
+  const mon = hbMonday(today), out = [];
+  for (let i = SC_WEEKS + SC_LEAD - 1; i >= 0; i--) {
+    const start = hbAddDays(mon, -7 * i), end = hbAddDays(start, 6);
+    out.push({ start, end: i === 0 && end > today ? today : end, partial: i === 0, lead: i >= SC_WEEKS });
+  }
+  return out;
+}
+/** Pure (tests/scorecard.test.js). rosters[i] = the roster at the end of weeks[i] (null = no save that old);
+ *  baseline = the roster at the end of the week before weeks[0]. */
+function scBuild(weeks: { start: string; end: string; partial: boolean; lead: boolean }[], rosters: (any[] | null)[], baseline: any[] | null,
+                 data: { days: Record<string, Record<string, HbDay>>; checkins: Record<string, string[]>; opts: Record<string, any> },
+                 hidden: Set<string>) {
+  const index = (r: any[] | null) => {
+    if (!Array.isArray(r)) return null;
+    const m: Record<string, any> = {};
+    for (const c of r) { const k = String(c?.storageKey ?? '').toLowerCase(); if (k && !hidden.has(k)) m[k] = c; }
+    return m;
+  };
+  const maps = rosters.map(index), base = index(baseline);
+  const name = (c: any, k: string) => String(c?.displayName || k);
+  const byName = (a: any, b: any) => String(a.name ?? a).localeCompare(String(b.name ?? b));
+  const lostN: (number | null)[] = [], out: any[] = [];
+  weeks.forEach((w, i) => {
+    const cur = maps[i], prev = i ? maps[i - 1] : base;
+    const row: any = { start: w.start, end: w.end, partial: w.partial, known: !!cur, active: null, added: null, lost: null, churn4Pct: null,
+      due: null, checkins: null, checkinPct: null, onTrack: null, onTrackPct: null, avgScore: null, quiet: null };
+    if (!cur) { lostN.push(null); if (!w.lead) out.push(row); return; }
+    const on = Object.keys(cur).filter((k) => scOnBooks(cur[k]));
+    row.active = on.length;
+    if (prev) {
+      row.added = on.filter((k) => !prev[k] || !scOnBooks(prev[k])).map((k) => ({ name: name(cur[k], k), back: !!prev[k] })).sort(byName);
+      row.lost = Object.keys(prev).filter((k) => scOnBooks(prev[k]) && !(cur[k] && scOnBooks(cur[k])))
+        .map((k) => ({ name: name(prev[k], k), reason: String(cur[k]?.archiveReason || cur[k]?.accessRevokedReason || '').slice(0, 80) })).sort(byName);
+      lostN.push(row.lost.length);
+    } else lostN.push(null);
+    // churn over this week and the three before it, against the clients on the books when those four weeks began
+    if (i >= 3) {
+      const four = lostN.slice(i - 3, i + 1), baseMap = i >= 4 ? maps[i - 4] : base;
+      const baseN = baseMap ? Object.keys(baseMap).filter((k) => scOnBooks(baseMap[k])).length : 0;
+      if (four.every((n) => n !== null) && baseN > 0) row.churn4Pct = Math.round(1000 * (four as number[]).reduce((a, b) => a + b, 0) / baseN) / 10;
+    }
+    if (w.lead) return;
+    // engagement: clients who were coached for the whole week (not paused, not still onboarding, started on or before Monday)
+    const due = on.filter((k) => {
+      const c = cur[k];
+      if (c.isPaused || c.programStatus === 'paused' || c.programStatus === 'onboarding') return false;
+      const sd = String(c.startDate ?? '').slice(0, 10);
+      return !HB_DATE_RE.test(sd) || sd <= w.start;
+    });
+    row.due = due.length;
+    if (due.length) {
+      const inWeek = (d: string) => d >= w.start && d <= w.end;
+      row.checkins = due.filter((k) => (data.checkins[k] ?? []).some(inWeek)).length;
+      row.checkinPct = Math.round(100 * row.checkins / due.length);
+      const scores = due.map((k) => hbStats(data.days[k] ?? {}, w.end, { habits: data.opts[k]?.habits ?? HB_DEFAULT, planned: data.opts[k]?.planned ?? null,
+        stepTarget: data.opts[k]?.stepTarget ?? null, lookback: 1 }).score);
+      row.onTrack = scores.filter((s) => s >= SC_ON_TRACK).length;
+      row.onTrackPct = Math.round(100 * row.onTrack / due.length);
+      row.avgScore = Math.round(scores.reduce((a, b) => a + b, 0) / due.length);
+      row.quiet = due.filter((k) => {
+        const dd = data.days[k] ?? {};
+        for (let d = w.start; d <= w.end; d = hbAddDays(d, 1)) { const x = dd[d]; if (x && (x.weigh || x.meal || x.workout || (x.ticks ?? []).length)) return false; }
+        return true;
+      }).map((k) => name(cur[k], k)).sort(byName);
+    }
+    out.push(row);
+  });
+  return out;
+}
+/** The roster as it was saved at the end of each Sydney day in `ends` (null when there is no usable save that old). */
+async function scRosters(ends: string[], today: string): Promise<(any[] | null)[]> {
+  const { data: latest } = await admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1).maybeSingle();
+  const cur = Array.isArray(latest?.roster_json) ? latest.roster_json : null;
+  if (!cur) return ends.map(() => null);
+  const min = Math.max(1, Math.floor(cur.length * SC_MIN_SHARE));
+  return Promise.all(ends.map(async (e) => {
+    if (e >= today) return cur;
+    // the end of a Sydney day is 13:00 or 14:00 UTC the same date, depending on daylight saving
+    const { data } = await admin.from('roster_snapshots').select('roster_json').lte('snapshot_ts', e + 'T13:30:00.000Z').gte('client_count', min)
+      .order('snapshot_ts', { ascending: false }).limit(1).maybeSingle();
+    return Array.isArray(data?.roster_json) && data.roster_json.length >= min ? data.roster_json : null;
+  }));
+}
+async function coachScorecard(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const today = sydneyDate(Date.now()), weeks = scWeeks(today), first = weeks.find((w) => !w.lead)!;
+  const lookback = SC_WEEKS * 7 + 7, raw: Record<string, any> = {};
+  const [rosters, , ci, cl] = await Promise.all([
+    scRosters([hbAddDays(weeks[0].start, -1), ...weeks.map((w) => w.end)], today),
+    hbReport(null, today, lookback, raw),
+    pagedRows(() => admin.from('check_ins').select('client_key, submitted_at').gte('submitted_at', new Date(Date.parse(first.start + 'T00:00:00Z') - 86400000).toISOString())
+      .order('submitted_at', { ascending: true })),
+    admin.from('clients').select('storage_key, is_internal'),
+  ]);
+  const hidden = new Set<string>((cl.data ?? []).filter((c: any) => c.is_internal === true && c.storage_key).map((c: any) => String(c.storage_key).toLowerCase()));
+  const checkins: Record<string, string[]> = {}, days: Record<string, Record<string, HbDay>> = {}, opts: Record<string, any> = {};
+  for (const r of ci.data ?? []) (checkins[String(r.client_key).toLowerCase()] ??= []).push(sydneyDate(Date.parse(r.submitted_at)));
+  for (const [k, v] of Object.entries(raw)) { days[k.toLowerCase()] = v.days; opts[k.toLowerCase()] = v; }
+  return ok({ today, onTrackAt: SC_ON_TRACK, weeks: scBuild(weeks, rosters.slice(1), rosters[0], { days, checkins, opts }, hidden) });
 }

@@ -2807,6 +2807,7 @@ body.ui-v2 .v2-chip.lc, body.ui-v2 .lc-chip { text-transform: capitalize; }
       <a class="v2-nav" href="#/check-ins" data-route="check-ins" title="Check-ins"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 13l2 2 4-4"/></svg><span class="v2-label">Check-ins</span><span class="v2-badge" id="v2-badge-checkins"></span></a>
       <a class="v2-nav" href="#/renewals" data-route="renewals" title="Renewals"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 01-14.3 4.9"/><path d="M4 12a8 8 0 0114.3-4.9"/><path d="M18.5 3v4.2h-4.2"/><path d="M5.5 21v-4.2h4.2"/></svg><span class="v2-label">Renewals</span><span class="v2-badge" id="v2-badge-renewals"></span></a>
       <a class="v2-nav" href="#/activity" data-route="activity" title="Activity"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="v2-label">Activity</span></a>
+      <a class="v2-nav" href="#/scorecard" data-route="scorecard" title="Scorecard"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="v2-label">Scorecard</span></a>
       <a class="v2-nav" href="#/testimonials" data-route="testimonials" title="Testimonials"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></svg><span class="v2-label">Testimonials</span></a>
       <a class="v2-nav" href="#/community" data-route="community" title="Community"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><circle cx="5" cy="10" r="2.2"/><circle cx="19" cy="10" r="2.2"/><path d="M7 20c.6-3.2 2.6-5 5-5s4.4 1.8 5 5"/><path d="M1.8 18.5c.4-2.2 1.6-3.4 3.2-3.4M22.2 18.5c-.4-2.2-1.6-3.4-3.2-3.4"/></svg><span class="v2-label">Community</span><span class="v2-badge" id="v2-badge-community"></span></a>
       <div class="v2-nav-group"><span class="v2-label">SYSTEM</span></div>
@@ -2870,6 +2871,13 @@ body.ui-v2 .v2-chip.lc, body.ui-v2 .lc-chip { text-transform: capitalize; }
       <section class="v2-page" id="v2-page-renewals" data-page="renewals">
         <header class="v2-pagehead"><div><h1>Renewals</h1><p>Who is coming up to the end of their block, and where each renewal is at.</p></div></header>
         <div id="v2-renewals"></div>
+      </section>
+
+      <!-- SCORECARD (Omar 2026-12-02): the business week by week: clients, new, lost, churn, check-ins, on track -->
+      <section class="v2-page" id="v2-page-scorecard" data-page="scorecard">
+        <header class="v2-pagehead"><div><h1>Scorecard</h1><p>Your business week by week: clients, churn, check-ins and who is on track.</p></div>
+          <div class="v2-head-actions"><button class="v2-btn" type="button" data-sc-act="refresh">Refresh</button></div></header>
+        <div id="v2-scorecard"></div>
       </section>
 
       <!-- TESTIMONIALS (Omar 2026-10-16): private link per client, answers + consent, story images -->
@@ -8051,6 +8059,8 @@ CC.BLOCK_ENDING_WEEKS = 3;    // flag the last N weeks of a block
 
 // ── COACH RULES (Omar 2026-10-14): every threshold behind Today's flags, tuned from the Rules panel. Saved on the server
 // (coachSettingsGet/Put) so every device and the check-in briefs use the same numbers; only changed values are stored.
+// Scorecard goals (Omar 2026-12-02): saved with the rules so every device agrees; edited on the Scorecard page. 0 = no goal.
+var SC_GOALS = { goalActive: 0, goalNewWeek: 0, goalChurn4Pct: 5, goalCheckinPct: 80, goalOnTrackPct: 70 };
 var COACH_RULES = [
   { id: 'checkinStaleDays', g: 'Engagement', label: 'Check-in overdue after', unit: 'days', step: 1, get: function () { return CC.CHECKIN_STALE_DAYS; }, set: function (v) { CC.CHECKIN_STALE_DAYS = v; } },
   { id: 'weighinStaleDays', g: 'Engagement', label: 'Weigh-in overdue after', unit: 'days', step: 1, get: function () { return CC.WEIGHIN_STALE_DAYS; }, set: function (v) { CC.WEIGHIN_STALE_DAYS = v; } },
@@ -8069,10 +8079,12 @@ var COACH_RULES = [
   { id: 'recoveryRhrUp', g: 'Apple Health', label: 'Recovery dip: resting HR up by', unit: 'bpm (2 of 3 days)', step: 1, get: function () { return HEALTH_RULES.recovery.rhrUpBpm; }, set: function (v) { HEALTH_RULES.recovery.rhrUpBpm = v; } },
   { id: 'recoverySleepMaxMin', g: 'Apple Health', label: '...with sleep under', unit: 'min a night', step: 15, fmt: function (v) { return Math.floor(v / 60) + 'h ' + ('0' + v % 60).slice(-2); }, get: function () { return HEALTH_RULES.recovery.sleepMaxMin; }, set: function (v) { HEALTH_RULES.recovery.sleepMaxMin = v; } },
 ];
+Object.keys(SC_GOALS).forEach(function (id) { COACH_RULES.push({ id: id, goal: true, g: 'Scorecard goals', label: id, unit: '', step: 1, get: function () { return SC_GOALS[id]; }, set: function (v) { SC_GOALS[id] = v; } }); });
 // same bounds as the api's COACH_RULE_BOUNDS
 var COACH_RULE_BOUNDS = { checkinStaleDays: [3, 21], weighinStaleDays: [3, 21], reviewStaleDays: [3, 21], disengageDays: [5, 45], quietDays: [2, 10], inactiveDays: [7, 60],
   wrongWayKg14: [0.2, 3], stallKg14: [0.1, 1.5], noReplyHours: [6, 96], blockEndingWeeks: [1, 6], lowSteps: [2000, 15000], stepsDropPct: [10, 70],
-  underTargetPct: [50, 100], shortSleepMin: [240, 480], recoveryRhrUp: [2, 20], recoverySleepMaxMin: [300, 480] };
+  underTargetPct: [50, 100], shortSleepMin: [240, 480], recoveryRhrUp: [2, 20], recoverySleepMaxMin: [300, 480],
+  goalActive: [0, 500], goalNewWeek: [0, 50], goalChurn4Pct: [0, 50], goalCheckinPct: [0, 100], goalOnTrackPct: [0, 100] };
 var COACH_RULE_DEFAULTS = {};
 var COACH_RULES_STORE = 'coach_rules_v1';
 function coachRulesInit() { COACH_RULES.forEach(function (r) { if (COACH_RULE_DEFAULTS[r.id] === undefined) COACH_RULE_DEFAULTS[r.id] = r.get(); }); }
@@ -12555,7 +12567,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   var UIV2 = window.UIV2 = { enabled: enabled, route: null };
   if (!enabled) return;                       // classic layout: nothing below runs
 
-  var ROUTES = { 'today': 'Today', 'clients': 'Clients', 'check-ins': 'Check-ins', 'activity': 'Activity', 'renewals': 'Renewals', 'testimonials': 'Testimonials', 'community': 'Community', 'onboarding': 'Onboarding', 'admin': 'Admin' };   // Onboarding page rendered by the Phase 4 block
+  var ROUTES = { 'today': 'Today', 'clients': 'Clients', 'check-ins': 'Check-ins', 'activity': 'Activity', 'renewals': 'Renewals', 'scorecard': 'Scorecard', 'testimonials': 'Testimonials', 'community': 'Community', 'onboarding': 'Onboarding', 'admin': 'Admin' };   // Onboarding page rendered by the Phase 4 block
   var BASE_TITLE = document.title;
   var state = { attnAll: false, actAll: false };
   var esc = function (s) {
@@ -12627,6 +12639,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
     if (r === 'renewals' && UIV2.renderRenewals) UIV2.renderRenewals();
     if (r === 'testimonials' && UIV2.renderTestimonials) UIV2.renderTestimonials();
     if (r === 'community' && UIV2.renderCommunity) UIV2.renderCommunity();
+    if (r === 'scorecard' && UIV2.renderScorecard) UIV2.renderScorecard();
     if (r === 'admin') renderAdminBits();
   }
   window.addEventListener('hashchange', applyRoute);
@@ -13653,7 +13666,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   var _tqRulesT = null;
   function tqRules() {
     var groups = [];
-    COACH_RULES.forEach(function (r) { if (groups.indexOf(r.g) < 0) groups.push(r.g); });
+    COACH_RULES.forEach(function (r) { if (!r.goal && groups.indexOf(r.g) < 0) groups.push(r.g); });
     var show = function (r) { var v = r.get(); return (r.fmt ? r.fmt(v) : (Math.round(v * 10) / 10).toLocaleString('en-AU')); };
     var row = function (r) {
       var changed = Math.abs(r.get() - COACH_RULE_DEFAULTS[r.id]) > 1e-9;
@@ -13679,7 +13692,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
         r.set(Math.min(bd[1], Math.max(bd[0], v)));
         rw.outerHTML = row(r); save(); return;
       }
-      if ((x = e.target.closest('[data-rreset]'))) { coachRulesApply({}); tqRules(); save(); }
+      if ((x = e.target.closest('[data-rreset]'))) { var keep = {}; COACH_RULES.forEach(function (q) { if (q.goal) keep[q.id] = q.get(); }); coachRulesApply(keep); tqRules(); save(); }   // goals are not rules: a reset leaves them
     };
   }
   function tqCopy(ta, done) {
@@ -17712,6 +17725,157 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
     fleet().then(function (sc) { if (root.isConnected) paint(sc); });
   }
   window.LI_HABITS = { card: card, fill: fill, fillScores: fillScores };
+})();
+</script>
+<style id="scorecard-css">
+/* ─── COACH SCORECARD (Omar 2026-12-02) ─── scoped to #v2-page-scorecard */
+#v2-scorecard .sc-sum { font-size: 15px; line-height: 1.5; color: var(--v2-ink); margin: 0 0 14px; }
+#v2-scorecard .sc-sum b { font-weight: 700; }
+#v2-scorecard .sc-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; background: var(--v2-card); border: 1px solid var(--v2-line); border-radius: 12px; }
+.sc-t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 760px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sc-t th, .sc-t td { padding: 9px 10px; text-align: center; border-bottom: 1px solid var(--v2-line2, var(--v2-line)); white-space: nowrap; }
+.sc-t tbody tr:last-child th, .sc-t tbody tr:last-child td { border-bottom: 0; }
+.sc-t thead th { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--v2-muted); padding: 6px 4px; }
+.sc-t th.sc-m { text-align: left; position: sticky; left: 0; z-index: 1; background: var(--v2-card); font-weight: 600; color: var(--v2-ink); min-width: 150px; white-space: normal; }
+.sc-t th.sc-m small { display: block; font-weight: 400; font-size: 11.5px; color: var(--v2-muted); }
+.sc-wk { display: block; width: 100%; border: 1px solid transparent; background: none; border-radius: 8px; padding: 5px 4px; font: inherit; color: inherit; cursor: pointer; letter-spacing: inherit; text-transform: inherit; }
+.sc-wk b { display: block; font-size: 12.5px; letter-spacing: 0; text-transform: none; color: var(--v2-ink); }
+.sc-wk small { display: block; font-size: 10.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.sc-wk:hover { background: var(--v2-ws); }
+.sc-wk.sel { border-color: var(--v2-ink); background: var(--v2-ws); }
+.sc-t td.sel { background: var(--v2-ws); }
+.sc-t td b { font-size: 14px; font-weight: 700; }
+.sc-t td small { display: block; font-size: 10.5px; color: var(--v2-muted); }
+.sc-t td.ok b { color: var(--v2-accent-ink, #00845b); } .sc-t td.miss b { color: var(--v2-red, #d0423b); }
+.sc-t td.none b { color: #b4b8c2; font-weight: 500; }
+.sc-t td.sc-g { border-right: 1px solid var(--v2-line); }
+.sc-goal { border: 1px dashed var(--v2-line); background: none; border-radius: 8px; padding: 3px 9px; font: inherit; font-weight: 600; color: var(--v2-ink2); cursor: pointer; }
+.sc-goal:hover { border-color: var(--v2-ink2); }
+.sc-goal.unset { font-weight: 500; color: var(--v2-muted); }
+.sc-goal-in { width: 64px; padding: 3px 6px; border: 1px solid var(--v2-ink); border-radius: 8px; font: inherit; text-align: center; background: var(--v2-card); color: var(--v2-ink); }
+.sc-det { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.sc-det > div { background: var(--v2-card); border: 1px solid var(--v2-line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.sc-det h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--v2-muted); }
+.sc-det ul { margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.6; }
+.sc-det li small { color: var(--v2-muted); }
+.sc-det .sc-empty { font-size: 13px; color: var(--v2-muted); }
+.sc-dh { margin: 18px 0 0; font-size: 13px; font-weight: 600; color: var(--v2-ink); }
+.sc-foot { margin-top: 12px; font-size: 12px; line-height: 1.5; color: var(--v2-muted); }
+.sc-load { height: 320px; border-radius: 12px; background: linear-gradient(90deg, var(--v2-line2) 25%, var(--v2-ws) 50%, var(--v2-line2) 75%); background-size: 200% 100%; animation: cwsh 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .sc-load { animation: none; } }
+@media (max-width: 767px) { .sc-det { grid-template-columns: 1fr; } .sc-t th.sc-m { min-width: 118px; } }
+</style>
+<script id="scorecard-js">
+// ─── COACH SCORECARD (Omar 2026-12-02, CoachVault parity) ─────────────────────────────────────────────────────────────
+// #/scorecard: one column per Monday-to-Sunday week. Clients on the books, new, lost, churn over 4 weeks, check-ins in,
+// on track %, average score, who logged nothing. One coach read (coachScorecard); nothing is written except the goals,
+// which are saved with the coach rules (coachSettingsPut) so every device shows the same ones.
+(function () {
+  var box = document.getElementById('v2-scorecard');
+  if (typeof UIV2 === 'undefined' || !box) return;
+  var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+  var dm = function (d) { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
+  var len = function (a) { return a ? a.length : null; };
+  var SC = { data: null, at: 0, loading: false, failed: false, sel: null, edit: null }, TTL = 5 * 60e3;
+  // dir 1 = at least the goal, -1 = at most. grow = adds up through the week, so "this week so far" is not judged.
+  var ROWS = [
+    { id: 'active', label: 'Clients on the books', goal: 'goalActive', dir: 1, val: function (w) { return w.active; } },
+    { id: 'added', label: 'New', goal: 'goalNewWeek', dir: 1, grow: true, val: function (w) { return len(w.added); } },
+    { id: 'lost', label: 'Lost', val: function (w) { return len(w.lost); }, tone: function (v) { return v > 0 ? 'miss' : ''; } },
+    { id: 'churn', label: 'Churn', hint: 'lost over 4 weeks', goal: 'goalChurn4Pct', dir: -1, unit: '%', val: function (w) { return w.churn4Pct; } },
+    { id: 'checkin', label: 'Check-ins in', goal: 'goalCheckinPct', dir: 1, grow: true, unit: '%', val: function (w) { return w.checkinPct; }, sub: function (w) { return w.checkins + ' of ' + w.due; } },
+    { id: 'ontrack', label: 'On track', hint: 'score 70 or more', goal: 'goalOnTrackPct', dir: 1, unit: '%', val: function (w) { return w.onTrackPct; }, sub: function (w) { return w.onTrack + ' of ' + w.due; } },
+    { id: 'score', label: 'Average score', hint: 'out of 100', val: function (w) { return w.avgScore; } },
+    { id: 'quiet', label: 'Logged nothing', hint: 'all week', val: function (w) { return len(w.quiet); } },
+  ];
+  function rule(id) { return (typeof COACH_RULES !== 'undefined' ? COACH_RULES : []).filter(function (r) { return r.id === id; })[0] || null; }
+  function goalOf(row) { var r = row.goal && rule(row.goal); return r ? Number(r.get()) || 0 : 0; }
+  function load(force) {
+    if (SC.loading || (!force && SC.data && Date.now() - SC.at < TTL)) return;
+    SC.loading = true; SC.failed = false; render();
+    coachFetch('coachScorecard', {}).then(function (r) {
+      SC.loading = false;
+      if (r && r.ok !== false && Array.isArray(r.weeks)) { SC.data = r; SC.at = Date.now(); if (SC.sel == null || SC.sel >= r.weeks.length) SC.sel = r.weeks.length - 1; }
+      else SC.failed = true;
+      render();
+    }, function () { SC.loading = false; SC.failed = true; render(); });
+  }
+  function cell(row, w, i) {
+    var v = w.known ? row.val(w) : null, cls = i === SC.sel ? ' sel' : '';
+    if (v == null) return '<td class="none' + cls + '"' + (w.known ? '' : ' title="No saved client list this far back"') + '><b>–</b></td>';
+    var g = goalOf(row), t = '';
+    if (row.tone) t = row.tone(v);
+    else if (g > 0 && !(row.grow && w.partial)) t = (row.dir > 0 ? v >= g : v <= g) ? 'ok' : 'miss';
+    return '<td class="' + t + cls + '"><b>' + esc(v) + (row.unit || '') + '</b>' + (row.sub ? '<small>' + esc(row.sub(w)) + '</small>' : '') + '</td>';
+  }
+  function goalCell(row) {
+    if (!row.goal) return '<td class="sc-g"></td>';
+    var g = goalOf(row);
+    if (SC.edit === row.id) return '<td class="sc-g"><input class="sc-goal-in" type="number" inputmode="decimal" min="0" step="any" data-sc-goal-in="' + row.id + '" value="' + (g || '') + '" aria-label="Goal for ' + esc(row.label) + '"></td>';
+    return '<td class="sc-g"><button type="button" class="sc-goal' + (g ? '' : ' unset') + '" data-sc-goal="' + row.id + '" title="Change this goal">' +
+      (g ? (row.dir < 0 ? 'under ' : '') + esc(g) + (row.unit || '') : 'Set') + '</button></td>';
+  }
+  function summary(ws) {
+    var last = null; for (var i = ws.length - 1; i >= 0; i--) if (ws[i].known) { last = ws[i]; break; }
+    if (!last) return '';
+    var four = ws.slice(-4), nu = 0, lo = 0, full = true;
+    four.forEach(function (w) { if (!w.added || !w.lost) full = false; else { nu += w.added.length; lo += w.lost.length; } });
+    return '<p class="sc-sum"><b>' + last.active + '</b> client' + (last.active === 1 ? '' : 's') + ' on the books.' +
+      (full ? ' Over the last 4 weeks: <b>' + nu + '</b> new, <b>' + lo + '</b> lost' + (last.churn4Pct != null ? ' (' + last.churn4Pct + '% churn)' : '') + '.' : '') + '</p>';
+  }
+  function detail(w) {
+    if (!w || !w.known) return '<p class="sc-foot">No saved client list for this week, so there is nothing to show.</p>';
+    var list = function (title, items, line, none) {
+      return '<div><h3>' + title + (items && items.length ? ' · ' + items.length : '') + '</h3>' +
+        (items == null ? '<div class="sc-empty">Not known for this week.</div>' : !items.length ? '<div class="sc-empty">' + none + '</div>' : '<ul>' + items.map(line).join('') + '</ul>') + '</div>';
+    };
+    return '<div class="sc-det">' +
+      list('New', w.added, function (x) { return '<li>' + esc(x.name) + (x.back ? ' <small>back again</small>' : '') + '</li>'; }, 'Nobody new.') +
+      list('Lost', w.lost, function (x) { return '<li>' + esc(x.name) + (x.reason ? ' <small>' + esc(x.reason) + '</small>' : '') + '</li>'; }, 'Nobody lost.') +
+      list('Logged nothing', w.quiet, function (x) { return '<li>' + esc(x) + '</li>'; }, 'Everyone logged something.') + '</div>';
+  }
+  function render() {
+    if (!SC.data) { box.innerHTML = SC.failed ? '<p class="sc-foot">The scorecard could not be loaded. <button type="button" class="v2-btn sm" data-sc-act="refresh">Try again</button></p>' : '<div class="sc-load" aria-label="Loading"></div>'; return; }
+    var ws = SC.data.weeks, sel = ws[SC.sel];
+    var old = box.querySelector('.sc-wrap'), keep = old ? old.scrollLeft : null;
+    var head = '<tr><th class="sc-m"></th><th>Goal</th>' + ws.map(function (w, i) {
+      return '<th><button type="button" class="sc-wk' + (i === SC.sel ? ' sel' : '') + '" data-sc-week="' + i + '" aria-pressed="' + (i === SC.sel) + '"><b>' + (w.partial ? 'This week' : dm(w.start)) + '</b><small>' + (w.partial ? 'so far' : 'to ' + dm(w.end)) + '</small></button></th>';
+    }).join('') + '</tr>';
+    var body = ROWS.map(function (row) {
+      return '<tr data-sc-row="' + row.id + '"><th class="sc-m" scope="row">' + esc(row.label) + (row.hint ? '<small>' + esc(row.hint) + '</small>' : '') + '</th>' + goalCell(row) + ws.map(function (w, i) { return cell(row, w, i); }).join('') + '</tr>';
+    }).join('');
+    box.innerHTML = summary(ws) + '<div class="sc-wrap"><table class="sc-t"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
+      '<div class="sc-dh">' + (sel && sel.partial ? 'This week so far' : sel ? 'Week of ' + dm(sel.start) + ' to ' + dm(sel.end) : '') + '</div>' + detail(sel) +
+      '<p class="sc-foot">Weeks run Monday to Sunday. Check-ins, on track and score count clients who were coached for the whole week (not paused, started by the Monday). ' +
+      'Churn is everyone lost over 4 weeks against the clients you had when those 4 weeks began. Tap a week to see the names, tap a goal to change it.</p>';
+    var wrap = box.querySelector('.sc-wrap'); if (wrap) wrap.scrollLeft = keep == null ? wrap.scrollWidth : keep;   // a narrow screen opens on the newest weeks
+    var inp = box.querySelector('.sc-goal-in'); if (inp) { inp.focus(); inp.select(); }
+  }
+  function saveGoal(inp) {
+    var row = ROWS.filter(function (r) { return r.id === inp.getAttribute('data-sc-goal-in'); })[0], r = row && rule(row.goal);
+    SC.edit = null;
+    if (r) {
+      var b = (typeof COACH_RULE_BOUNDS !== 'undefined' && COACH_RULE_BOUNDS[r.id]) || [0, 100], v = Math.round((Number(inp.value) || 0) * 10) / 10;
+      v = Math.min(b[1], Math.max(b[0], v));
+      if (v !== r.get()) { r.set(v); try { coachRulesSave(); } catch (e) {} }
+    }
+    render();
+  }
+  var page = document.getElementById('v2-page-scorecard');
+  page.addEventListener('click', function (ev) {
+    var t = ev.target, b;
+    if ((b = t.closest('[data-sc-act="refresh"]'))) return load(true);
+    if ((b = t.closest('[data-sc-week]'))) { SC.sel = +b.getAttribute('data-sc-week'); SC.edit = null; return render(); }
+    if ((b = t.closest('[data-sc-goal]'))) { SC.edit = b.getAttribute('data-sc-goal'); return render(); }
+  });
+  page.addEventListener('keydown', function (ev) {
+    var inp = ev.target.closest && ev.target.closest('.sc-goal-in'); if (!inp) return;
+    if (ev.key === 'Enter') { ev.preventDefault(); saveGoal(inp); }
+    else if (ev.key === 'Escape') { SC.edit = null; render(); }
+  });
+  page.addEventListener('focusout', function (ev) { var inp = ev.target.closest && ev.target.closest('.sc-goal-in'); if (inp && SC.edit) saveGoal(inp); });
+  UIV2.renderScorecard = function () { try { render(); load(false); } catch (e) { console.warn('[ui-v2] Scorecard render failed', e); } };
+  if (UIV2.route === 'scorecard') UIV2.renderScorecard();
 })();
 </script>
 </body>

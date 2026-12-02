@@ -39,6 +39,7 @@ const READ_TYPES = ['dashboard', 'rosterGet', 'checkinDraftsGet', 'healthGet', '
   'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'coachMediaList', 'coachPayments', 'communityCoachGet'];
 READ_TYPES.push('habitsCoachGet', 'habitScoresGet');   // HABITS + SCORE (2026-11-27)
 READ_TYPES.push('checkinWeekGet');                     // CHECK-IN REVIEW: week at a glance (2026-12-02)
+READ_TYPES.push('coachScorecard');                     // COACH SCORECARD: the business week by week (2026-12-02)
 
 // Static third-party assets coach_dashboard.html links in <head>; served from local stubs, never fetched.
 const CHART_STUB = `(function(){function C(ctx,cfg){this.ctx=ctx;this.config=cfg||{};this.data=(cfg&&cfg.data)||{};this.options=(cfg&&cfg.options)||{};C.__instances.push(this);}
@@ -196,6 +197,21 @@ const INIT = String.raw`
         return { ok: true, storageKey: b.client, end: b.end, available: true, days: cwDays, score: cwOn ? 62 : 0, trend: cwT, stepTarget: cwOn ? 10000 : null,
           parts: { workouts: { done: cwOn ? 3 : 0, planned: 4, pct: 75 }, meals: { days: cwOn ? 5 : 0, of: 7, pct: 71 }, habits: cwOn ? { done: 23, total: 35, pct: 66 } : null,
                    steps: cwOn ? { avg: 5085, target: 10000, pct: 51 } : null } };
+      }
+      case 'coachScorecard': {                                      // 8 Monday-to-Sunday weeks; the oldest has no saved roster
+        if (window.__scFail) return { ok: false, error: 'read_failed' };
+        var scAdd = function (d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
+        var scToday = new Date().toISOString().slice(0, 10), scMon = scAdd(scToday, -((new Date(scToday + 'T12:00:00Z').getUTCDay() + 6) % 7));
+        var scAct = [null, 39, 39, 41, 42, 42, 44, 45], scChk = [null, 72, 81, 85, 79, 88, 90, 40], scOn = [null, 55, 61, 66, 71, 64, 73, 70];
+        var scNew = [null, [{ name: 'Leila H', back: false }], [], [{ name: 'Omar K', back: false }, { name: 'Sam T', back: true }], [{ name: 'Jo P', back: false }], [], [{ name: 'Ray D', back: false }, { name: 'Ali M', back: false }], [{ name: 'Tess W', back: false }]];
+        var scLost = [null, [], [], [], [], [], [], [{ name: 'Dan <b>V</b>', reason: 'finished, no renewal' }]];
+        var scWk = scAct.map(function (a, i) {
+          var st = scAdd(scMon, -7 * (7 - i)), last = i === 7, due = a == null ? null : a - 3;
+          if (a == null) return { start: st, end: scAdd(st, 6), partial: false, known: false, active: null, added: null, lost: null, churn4Pct: null, due: null, checkins: null, checkinPct: null, onTrack: null, onTrackPct: null, avgScore: null, quiet: null };
+          return { start: st, end: last ? scToday : scAdd(st, 6), partial: last, known: true, active: a, added: i === 1 ? null : scNew[i], lost: i === 1 ? null : scLost[i], churn4Pct: i < 4 ? null : (i === 7 ? 2.4 : 0),
+            due: due, checkins: Math.round(due * scChk[i] / 100), checkinPct: scChk[i], onTrack: Math.round(due * scOn[i] / 100), onTrackPct: scOn[i], avgScore: scOn[i] - 4, quiet: last ? ['Marcus B', 'Nina R'] : [] };
+        });
+        return { ok: true, today: scToday, onTrackAt: 70, weeks: scWk };
       }
       case 'habitsCoachSet': {
         var hk = String(b.client || ''); window.__hbSet = b;
@@ -1390,8 +1406,53 @@ const knownBug = (name, holds, detail) => {
         const t2 = await txt('#v2-pay-admin');
         t('after linking: the email is gone from the list and the message confirms', !/sam\.new@example\.com.*Sam New/.test(t2) && /linked to Ben Thornton/.test(t2), t2);
       }, { shot: 'payments_admin', writes: ['coachPaymentLink'] });
+      // ── COACH SCORECARD: weekly table, week detail, goals ──
+      await step('Scorecard: weekly table, names for a week, goals (write allowed: coachSettingsPut)', async () => {
+        await ev(`localStorage.removeItem('__fx_rules'); __ui.calls.length = 0; 1`);
+        await go('#/scorecard', 600);
+        t('one coachScorecard read', await ev(`__ui.calls.filter(function (c) { return c.type === 'coachScorecard'; }).length`) === 1);
+        t('8 week columns, the last is "This week so far" and selected', (await count('#v2-scorecard .sc-wk')) === 8 && /This week\s*so far/.test(await txt('#v2-scorecard .sc-wk.sel')), await txt('#v2-scorecard .sc-wk.sel'));
+        t('8 rows in plain words', (await count('#v2-scorecard tr[data-sc-row]')) === 8 && /Clients on the books/.test(await txt('#v2-scorecard tr[data-sc-row="active"] th')) && /Logged nothing/.test(await txt('#v2-scorecard tr[data-sc-row="quiet"] th')));
+        t('summary sentence: clients now + the last 4 weeks', /45 clients on the books\. Over the last 4 weeks: 4 new, 1 lost \(2\.4% churn\)/.test(await txt('#v2-scorecard .sc-sum')), await txt('#v2-scorecard .sc-sum'));
+        const cells = (row) => ev(`Array.prototype.map.call(document.querySelectorAll('#v2-scorecard tr[data-sc-row="${row}"] td:not(.sc-g)'), function (td) { return [td.className.trim(), td.innerText.replace(/\\s+/g, ' ').trim()]; })`);
+        const act = await cells('active'), chk = await cells('checkin'), on = await cells('ontrack'), lost = await cells('lost'), churn = await cells('churn'), nu = await cells('added');
+        t('a week with no saved client list shows a dash, not a zero', act[0][1] === '–' && /none/.test(act[0][0]) && chk[0][1] === '–', [act[0], chk[0]]);
+        t('clients on the books per week', act[1][1] === '39' && act[7][1] === '45', act);
+        t('new / lost are unknown (dash) when the week before has no saved list', nu[1][1] === '–' && lost[1][1] === '–' && nu[3][1] === '2', [nu, lost]);
+        t('check-ins: % with "n of due", green at or over the 80% goal, red under', /^81% \d+ of 36$/.test(chk[2][1]) && /ok/.test(chk[2][0]) && /miss/.test(chk[1][0]), chk);
+        t('this week so far is not judged on check-ins (still coming in)', !/ok|miss/.test(chk[7][0]) && /^40%/.test(chk[7][1]), chk[7]);
+        t('on track: judged against the 70% goal, this week included', /miss/.test(on[1][0]) && /ok/.test(on[4][0]) && /ok/.test(on[7][0]) && /miss/.test(on[5][0]), on);
+        t('lost: red only when someone was lost', /miss/.test(lost[7][0]) && lost[7][1] === '1' && !/miss/.test(lost[5][0]), lost);
+        t('churn: needs 4 weeks of history; under the 5% goal is green', churn[2][1] === '–' && churn[7][1] === '2.4%' && /ok/.test(churn[7][0]), churn);
+        const det = await txt('#v2-scorecard .sc-det');
+        t('this week: names of new, lost (with the reason) and who logged nothing', /Tess W/.test(det) && /Dan <b>V<\/b>\s*finished, no renewal/.test(det) && /Marcus B/.test(det) && /Nina R/.test(det), det);
+        t('names are escaped (no markup from a client name)', (await count('#v2-scorecard .sc-det b')) === 0);
+        await click('#v2-scorecard .sc-wk[data-sc-week="3"]'); await idle(150);
+        const det3 = await txt('#v2-scorecard .sc-det');
+        t('tap another week: its names, "back again" for a returning client, and the column is marked', /Omar K/.test(det3) && /Sam T\s*back again/.test(det3) && /Nobody lost/.test(det3) && /Everyone logged something/.test(det3) && (await count('#v2-scorecard td.sel')) === 8, det3);
+        // goals
+        t('goals: defaults shown, clients + new not set', /under 5%/.test(await txt('#v2-scorecard tr[data-sc-row="churn"] .sc-goal')) && (await txt('#v2-scorecard tr[data-sc-row="active"] .sc-goal')) === 'Set' && (await txt('#v2-scorecard tr[data-sc-row="checkin"] .sc-goal')) === '80%');
+        await click('#v2-scorecard tr[data-sc-row="active"] .sc-goal'); await idle(120);
+        t('tap a goal: a number box', await exists('#v2-scorecard .sc-goal-in'));
+        await ev(`(function(){ var i = document.querySelector('#v2-scorecard .sc-goal-in'); i.value = '44'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })(); 1`); await idle(250);
+        const act2 = await cells('active');
+        t('goal 44 clients: saved, weeks judged against it', (await txt('#v2-scorecard tr[data-sc-row="active"] .sc-goal')) === '44' && /miss/.test(act2[5][0]) && /ok/.test(act2[6][0]) && /ok/.test(act2[7][0]), act2);
+        t('saved with the coach rules (every device), only the changed goal', await ev(`(function(){ var r = JSON.parse(localStorage.getItem('__fx_rules') || '{}'); return r.goalActive === 44 && Object.keys(r).length === 1; })()`), await ev(`localStorage.getItem('__fx_rules')`));
+        await go('#/today', 300); await click('#v2-tq-rules'); await idle(200);
+        t('goals are not listed in the Rules panel', (await count('#v2-tq-panel [data-rule]')) > 5 && (await count('#v2-tq-panel [data-rule^="goal"]')) === 0);
+        await click('#v2-tq-panel [data-rreset]'); await idle(700);
+        t('"Reset to defaults" in Rules leaves the goals alone', await ev(`SC_GOALS.goalActive === 44 && JSON.parse(localStorage.getItem('__fx_rules')).goalActive === 44`));
+        await key('Escape'); await idle(150);
+        await ev(`SC_GOALS.goalActive = 0; localStorage.removeItem('__fx_rules'); localStorage.removeItem('coach_rules_v1'); 1`);
+        await go('#/scorecard', 300);
+        t('coming back within 5 minutes does not read again', await ev(`__ui.calls.filter(function (c) { return c.type === 'coachScorecard'; }).length`) === 1);
+        await ev(`window.__scFail = true; 1`);
+        await click('#v2-page-scorecard [data-sc-act="refresh"]'); await idle(300);
+        t('a failed refresh keeps the last numbers on screen', (await count('#v2-scorecard tr[data-sc-row]')) === 8);
+        await ev(`window.__scFail = false; 1`);
+      }, { shot: 'scorecard', writes: ['coachSettingsPut'] });
       await step('Sidebar navigation', async () => {
-        for (const r of ['today', 'activity', 'renewals', 'community', 'clients', 'check-ins', 'onboarding', 'admin']) {
+        for (const r of ['today', 'activity', 'scorecard', 'renewals', 'community', 'clients', 'check-ins', 'onboarding', 'admin']) {
           await click(`.v2-nav[data-route="${r}"]`); await idle(300);
           t(`nav "${r}" -> page + topbar title`, (await ev('location.hash')) === '#/' + r && (await ev(`document.getElementById('v2-page-${r}').classList.contains('active')`)));
         }
@@ -1414,7 +1475,7 @@ const knownBug = (name, holds, detail) => {
         t('tapping a nav item closes the drawer', !(await ev(`document.body.classList.contains('v2-drawer-open')`)));
         await go('#/today');
       }, { shot: 'today' });
-      for (const [name, hash] of [['activity', '#/activity'], ['renewals', '#/renewals'], ['clients', '#/clients'], ['client_overview', '#/clients/priya_n'], ['client_progress', '#/clients/kwame_a/progress'],
+      for (const [name, hash] of [['activity', '#/activity'], ['scorecard', '#/scorecard'], ['renewals', '#/renewals'], ['clients', '#/clients'], ['client_overview', '#/clients/priya_n'], ['client_progress', '#/clients/kwame_a/progress'],
         ['client_training', '#/clients/priya_n/training'], ['client_strength', '#/clients/priya_n/strength'], ['client_compare', '#/clients/priya_n/compare'], ['client_trends', '#/clients/priya_n/trends'],
         ['checkins', '#/check-ins'], ['checkin_review', '#/check-ins/priya_n/' + encodeURIComponent(FX.ciTs.priya)],
         ['onboarding', '#/onboarding'], ['admin', '#/admin']]) {
@@ -1423,6 +1484,7 @@ const knownBug = (name, holds, detail) => {
           t('page rendered with content', await ev(`(function(){ var p = document.querySelector('.v2-page.active'); return !!p && p.innerText.trim().length > 40; })()`));
           t('no horizontal page scroll', await ev(`document.documentElement.scrollWidth <= window.innerWidth + 1`), await ev(`[document.documentElement.scrollWidth, window.innerWidth]`));
         }, { shot: name });
+        if (name === 'scorecard') t('phone scorecard opens on the newest weeks (table scrolled to the end)', await ev(`(function(){ var w = document.querySelector('#v2-scorecard .sc-wrap'); return !!w && w.scrollWidth > w.clientWidth && w.scrollLeft + w.clientWidth >= w.scrollWidth - 2; })()`));
         if (name === 'checkin_review') { await key('Escape'); await idle(200); }
       }
       await step('Phone: journey panel', async () => {
