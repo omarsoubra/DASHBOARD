@@ -12,6 +12,7 @@ const KEY = process.argv.slice(2).find((a) => !a.startsWith('--') && !/\//.test(
 const CLASSIC = 'abdullah';
 const shots = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const INIT = (opts) => String.raw`
+window.__LI_TEST_CV_CLIENT = true;   // client side is off in production until Omar's second GO
 (function () {
   ${opts.coachView ? 'window.__COACH_VIEW = true;' : ''}
   window.__h = { calls: [], bodies: [], offline: ${opts.offline ? 'true' : 'false'} };

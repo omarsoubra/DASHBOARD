@@ -749,9 +749,14 @@
       bootCheckin(opts || {});
       bootTidy(opts || {});
       bootFood(opts || {});   // every V2 page since 2026-11-19 (food-client.js keeps its own OFF list)
-      bootFeedback(opts || {});
-      bootCommunity(opts || {});   // COMMUNITY (2026-11-27)
-      bootHabits(opts || {});   // V2 pages only (habits-client.js checks)
+      // CLIENT SIDE OF THE COACHVAULT FEATURES IS OFF (Omar 2026-12-03 "Go coach side"): the coach dashboard is live
+      // first; clients get video replies, community and habits only on his second GO. Flip CV_CLIENT_ON then.
+      var CV_CLIENT_ON = false || window.__LI_TEST_CV_CLIENT === true;   // the test hook is set only by tests/*_client.test.js
+      if (CV_CLIENT_ON) {
+        bootFeedback(opts || {});
+        bootCommunity(opts || {});   // COMMUNITY (2026-11-27)
+        bootHabits(opts || {});   // V2 pages only (habits-client.js checks)
+      }
       return p;
     },
   };
