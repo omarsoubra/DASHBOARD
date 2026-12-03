@@ -17162,6 +17162,8 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
       '.cm-panel{margin-top:10px;border:1px solid var(--v2-line);border-radius:10px;padding:10px;background:var(--v2-ws)}',
       '.cm-panel video,.cm-item video{display:block;width:100%;max-height:260px;border-radius:8px;background:#0c0d13}',
       '.cm-panel audio,.cm-item audio{display:block;width:100%}',
+      '.cm-panel.is-big{position:fixed;z-index:9999;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,92vw);margin:0;padding:14px;background:var(--v2-card,#fff);box-shadow:0 0 0 200vmax rgba(10,12,20,.55),0 20px 60px rgba(0,0,0,.35)}',
+      '.cm-panel.is-big video{max-height:62vh}.cm-panel.is-big .cm-live{transform:scaleX(-1)}.cm-panel.is-big .cm-bar{margin-top:12px}.cm-panel.is-big .cm-time{font-size:15px}',
       '.cm-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}',
       '.cm-time{font:600 13px "DM Mono",monospace;color:var(--v2-ink)}.cm-time.is-rec::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--v2-red);margin-right:6px;vertical-align:1px}',
       '.cm-note{margin:8px 0 0;font-size:12.5px;color:var(--v2-muted)}.cm-note.is-warn{color:var(--v2-amber)}.cm-note.is-err{color:var(--v2-red)}',
@@ -17213,33 +17215,63 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
       if (!md || !md.getUserMedia) return Promise.reject(new Error('This browser can\'t record. Use Chrome or Safari.'));
       if (mode === 'audio') return md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       if (mode === 'video') return md.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: { echoCancellation: true, noiseSuppression: true } });
-      return md.getDisplayMedia({ video: { frameRate: 30 }, audio: false }).then(function (screen) {
-        return md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (mic) {
-          return new MediaStream(screen.getVideoTracks().concat(mic.getAudioTracks()));
-        }, function () { return screen; });                       // no mic: screen only
+      // 720p / 15 fps on purpose (Omar 2026-12-03 "stays on 0:00"): a full Retina screen (2880x1800+) makes Chrome's MP4
+      // encoder stall or write an empty file. Asked for at capture, then again on the track for browsers that ignore it.
+      var SCREEN = { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 15 } };
+      return md.getDisplayMedia({ video: SCREEN, audio: false }).then(function (screen) {
+        var vt = screen.getVideoTracks()[0];
+        var fit = vt && vt.applyConstraints ? vt.applyConstraints(SCREEN).catch(function () {}) : Promise.resolve();
+        return fit.then(function () {
+          return md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (mic) {
+            return new MediaStream(screen.getVideoTracks().concat(mic.getAudioTracks()));
+          }, function () { return screen; });                     // no mic: screen only
+        });
       });
     }
     function startRecording(mode) {
       reset();
       var kind = mode === 'audio' ? 'audio' : 'video', type = pickType(kind);
       if (!type) { work.innerHTML = '<p class="cm-note is-err">This browser can\'t record ' + (kind === 'audio' ? 'voice notes' : 'video') + '. Use Chrome or Safari, or upload a file.</p>'; return; }
-      work.innerHTML = '<div class="cm-panel">' + (kind === 'video' ? '<video class="cm-live" muted playsinline autoplay></video>' : '<p class="cm-note" style="margin:0">Recording a voice note…</p>') +
-        '<div class="cm-bar"><span class="cm-time is-rec">0:00 / ' + mmss(MAX_SEC) + '</span><button type="button" class="v2-btn sm primary" data-cm-stop>Stop</button><button type="button" class="v2-btn sm" data-cm-cancel>Cancel</button></div></div>';
+      S.big = mode === 'video';                                     // camera: a large centred recorder. Screen stays small so it doesn't cover what is being shown
+      work.innerHTML = '<div class="cm-panel' + (S.big ? ' is-big' : '') + '">' + (kind === 'video' ? '<video class="cm-live" muted playsinline autoplay></video>' : '<p class="cm-note" style="margin:0">Recording a voice note…</p>') +
+        '<div class="cm-bar"><span class="cm-time">Starting…</span><button type="button" class="v2-btn sm primary" data-cm-stop disabled>Stop</button><button type="button" class="v2-btn sm" data-cm-cancel>Cancel</button></div></div>';
       note(mode === 'screen' ? 'Pick the screen or window to share.' : 'Allow the ' + (kind === 'audio' ? 'microphone' : 'camera and microphone') + ' if asked.');
       var run = S.run;
+      var slow = setTimeout(function () { if (run === S.run && !S.stream) note('Still waiting for the ' + (mode === 'screen' ? 'screen' : kind === 'audio' ? 'microphone' : 'camera') + '. If nothing happens, press Cancel and try again.', 'is-warn'); }, 8000);
+      var failed = function (msg) { clearInterval(S.timer); if (S.rec) { S.rec.onstop = null; S.rec.onerror = null; try { if (S.rec.state !== 'inactive') S.rec.stop(); } catch (e) {} } S.rec = null; stopStream(); work.innerHTML = '<p class="cm-note is-err">' + esc(msg) + '</p>'; };
       getStream(mode).then(function (stream) {
+        clearTimeout(slow);
         if (!sec.isConnected || run !== S.run) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
-        S.stream = stream; S.kind = kind; S.mime = type;
-        var live = work.querySelector('.cm-live'); if (live) { live.srcObject = stream; try { live.play(); } catch (e) {} }
-        var opts = { mimeType: type, audioBitsPerSecond: 96000 }; if (kind === 'video') opts.videoBitsPerSecond = 1000000;   // ~40 MB for 5 min
-        var rec; try { rec = new MediaRecorder(stream, opts); } catch (e) { rec = new MediaRecorder(stream); S.mime = rec.mimeType || type; }
-        S.rec = rec; S.chunks = [];
-        rec.ondataavailable = function (e) { if (e.data && e.data.size) S.chunks.push(e.data); };
-        rec.onstop = function () { finishRecording(); };
+        S.stream = stream; S.kind = kind;
+        var live = work.querySelector('.cm-live'); if (live) { live.srcObject = stream; try { var pl = live.play(); if (pl && pl.catch) pl.catch(function () {}); } catch (e) {} }
         stream.getVideoTracks().forEach(function (tr) { tr.addEventListener('ended', function () { if (S.rec && S.rec.state === 'recording') S.rec.stop(); }); });   // "Stop sharing"
-        rec.start(1000);
-        S.t0 = Date.now();
-        note(webmWarning(S.mime), 'is-warn'); if (!webmWarning(S.mime)) { var n = work.querySelector('.cm-note.is-live'); if (n) n.remove(); }
+        var fallback = kind === 'video' ? ['video/webm;codecs=vp8,opus', 'video/webm'] : ['audio/webm;codecs=opus', 'audio/webm'];
+        var begin = function (useType, canFallBack) {
+          var opts = { mimeType: useType, audioBitsPerSecond: 96000 }; if (kind === 'video') opts.videoBitsPerSecond = 1000000;   // ~40 MB for 5 min
+          var rec; S.mime = useType;
+          try { rec = new MediaRecorder(stream, opts); } catch (e) { rec = new MediaRecorder(stream); S.mime = rec.mimeType || useType; }
+          S.rec = rec; S.chunks = []; S.bytes = 0;
+          var retry = function () {
+            // nothing is being written (seen with MP4 on very large screens): start again once in WebM, else say so
+            if (rec !== S.rec || run !== S.run) return false;
+            rec.onstop = null; rec.onerror = null; try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
+            var next = canFallBack && !/webm/.test(S.mime) ? fallback.filter(function (t) { return MediaRecorder.isTypeSupported(t); })[0] : null;
+            if (next) { begin(next, false); return true; }
+            failed('The recording didn\'t start properly. Try again, or use Upload video.'); return true;
+          };
+          rec.ondataavailable = function (e) { if (rec !== S.rec) return; if (e.data && e.data.size) { S.chunks.push(e.data); S.bytes += e.data.size; if (S.bytes > MAX_BYTES - 2 * 1024 * 1024 && rec.state === 'recording') rec.stop(); } };
+          rec.onerror = function () { retry(); };
+          rec.onstop = function () { if (rec === S.rec) finishRecording(); };
+          rec.start(1000);
+          S.t0 = Date.now();
+          setTimeout(function () { if (rec === S.rec && run === S.run && (rec.state !== 'recording' || !S.bytes)) retry(); }, 3500);
+          var w = webmWarning(S.mime), n = work.querySelector('.cm-note.is-live');
+          if (w) note(w, 'is-warn'); else if (mode === 'screen') note('Recording your screen and your voice. Come back to this tab and press Stop when you are done.'); else if (n) n.remove();
+        };
+        begin(type, true);
+        var tm = work.querySelector('.cm-time'), st = work.querySelector('[data-cm-stop]');
+        if (tm) { tm.classList.add('is-rec'); tm.textContent = '0:00 / ' + mmss(MAX_SEC); } if (st) st.disabled = false;
+        clearInterval(S.timer);
         S.timer = setInterval(function () {
           if (!sec.isConnected) { reset(); return; }                // review closed mid-recording
           var s = (Date.now() - S.t0) / 1000, el = work.querySelector('.cm-time');
@@ -17247,11 +17279,13 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
           if (s >= MAX_SEC && S.rec && S.rec.state === 'recording') S.rec.stop();
         }, 250);
       }).catch(function (e) {
+        clearTimeout(slow);
         if (run !== S.run) return;
-        stopStream();
         var msg = e && e.name === 'NotAllowedError' ? 'The browser wasn\'t allowed to use the ' + (kind === 'audio' ? 'microphone' : mode === 'screen' ? 'screen' : 'camera') + '. Allow it in the address bar and try again.'
+          : e && e.name === 'NotFoundError' ? 'No ' + (kind === 'audio' ? 'microphone' : 'camera') + ' was found on this computer.'
+          : e && e.name === 'NotReadableError' ? 'The ' + (kind === 'audio' ? 'microphone' : 'camera') + ' is being used by another app. Close it and try again.'
           : (e && e.message) || 'Couldn\'t start recording.';
-        work.innerHTML = '<p class="cm-note is-err">' + esc(msg) + '</p>';
+        failed(msg);
       });
     }
     function finishRecording() {
@@ -17260,6 +17294,7 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
       stopStream();
       var type = baseType(S.mime || (S.rec && S.rec.mimeType));
       S.blob = new Blob(S.chunks, { type: type }); S.mime = type; S.rec = null;
+      if (!S.blob.size) { S.blob = null; work.innerHTML = '<p class="cm-note is-err">Nothing was recorded. Try again.</p>'; return; }
       showPreview('Recorded ' + mmss(S.dur));
     }
     // ── upload a file ──
@@ -17270,12 +17305,12 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
       var kind = /^audio\//.test(type) ? 'audio' : /^video\//.test(type) ? 'video' : null;
       if (!kind) { work.innerHTML = '<p class="cm-note is-err">That file isn\'t a video or audio file.</p>'; return; }
       if (f.size > MAX_BYTES) { work.innerHTML = '<p class="cm-note is-err">That file is ' + Math.round(f.size / 1048576) + ' MB. The limit is 50 MB, about 5 minutes. Trim it or record here.</p>'; return; }
-      S.blob = f; S.mime = type; S.kind = kind; S.dur = 0;
+      S.blob = f; S.mime = type; S.kind = kind; S.dur = 0; S.big = false;
       showPreview(f.name);
     }
     function showPreview(label) {
       S.url = URL.createObjectURL(S.blob);
-      work.innerHTML = '<div class="cm-panel">' + (S.kind === 'audio' ? '<audio controls preload="metadata" class="cm-prev"></audio>' : '<video controls playsinline preload="metadata" class="cm-prev"></video>') +
+      work.innerHTML = '<div class="cm-panel' + (S.big && S.kind === 'video' ? ' is-big' : '') + '">' + (S.kind === 'audio' ? '<audio controls preload="metadata" class="cm-prev"></audio>' : '<video controls playsinline preload="metadata" class="cm-prev"></video>') +
         '<div class="cm-bar"><span class="cm-time">' + esc(label) + '</span><button type="button" class="v2-btn sm primary" data-cm-send>Send to ' + esc(first) + '</button>' +
         '<button type="button" class="v2-btn sm" data-cm-again>' + (S.blob instanceof File ? 'Pick another' : 'Re-record') + '</button><button type="button" class="v2-btn sm" data-cm-cancel>Cancel</button></div></div>';
       var pv = work.querySelector('.cm-prev'); pv.src = S.url;

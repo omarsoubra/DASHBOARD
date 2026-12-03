@@ -30,10 +30,13 @@ body{font-family:Inter,system-ui,sans-serif;width:380px;padding:12px}.v2-btn{bor
       var iv = setInterval(function () { g.fillStyle = 'hsl(' + (n++ * 9) + ',60%,45%)'; g.fillRect(0, 0, 640, 360); }, 40);
       var vt = cv.captureStream(25).getVideoTracks()[0]; vt.addEventListener('ended', function () { clearInterval(iv); }); tracks.push(vt); }
     if (c && c.audio) { var ac = new AudioContext(), osc = ac.createOscillator(), dst = ac.createMediaStreamDestination(); osc.connect(dst); osc.start(); tracks.push(dst.stream.getAudioTracks()[0]); }
-    var s = new MediaStream(tracks); __cm.streams.push(s); return Promise.resolve(s);
+    var s = new MediaStream(tracks); __cm.streams.push(s); return new Promise(function (res) { setTimeout(function () { res(s); }, __cm.delay || 0); });
   }
   navigator.mediaDevices.getUserMedia = fakeStream;
-  navigator.mediaDevices.getDisplayMedia = function () { return fakeStream({ video: true }); };
+  navigator.mediaDevices.getDisplayMedia = function (c) { __cm.display = c; return fakeStream({ video: true }); };
+  // a recorder that never writes anything (what Chrome's MP4 encoder does on a very large screen): __cm.dead = how many
+  (function () { var Real = window.MediaRecorder; function Fake(stream, opts) { var r = new Real(stream, opts); if (__cm.dead > 0 && !/webm/.test((opts && opts.mimeType) || '')) { __cm.dead--; __cm.deadMade = (__cm.deadMade || 0) + 1; r.start = function () {}; } return r; }
+    Fake.isTypeSupported = function (t) { return Real.isTypeSupported(t); }; Fake.prototype = Real.prototype; window.MediaRecorder = Fake; })();
   window.COACH = { clients: [{ storageKey: 'priya_n', displayName: 'Priya Nair' }] };
   var media = [{ id: '0f0f0f0f-0000-4000-8000-000000000001', kind: 'video', durationSec: 95, week: 5, createdAt: '2026-11-20T09:00:00Z', seenAt: '2026-11-20T18:00:00Z', url: '/none.mp4' }];
   window.coachFetch = function (type, body) {
@@ -152,6 +155,24 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     await ev(`document.getElementById('side').innerHTML = ''; 1`); await wait(600);
     t('review closed mid-recording: the camera and mic are turned off', await ev(`__cm.streams.every(function (s) { return s.getTracks().every(function (t) { return t.readyState === 'ended'; }); })`));
     t('nothing extra was uploaded or saved', UPLOADS.length === 3 && (await calls('coachMediaCreate')).length === 4);
+    // ── 2026-12-03 "it stays on 0:00": slow camera, big recorder, scaled-down screen, a recorder that writes nothing ──
+    await ev(`mount(); __cm.delay = 1500; 1`); await click('[data-cm="video"]'); await wait(400);
+    t('camera not live yet: "Starting…" (no 0:00 timer), Stop disabled, large centred recorder', /Starting/.test(await txt('.cm-time')) && !/0:00/.test(await txt('.cm-time')) && (await ev(`document.querySelector('[data-cm-stop]').disabled && document.querySelector('.cm-panel').classList.contains('is-big') && getComputedStyle(document.querySelector('.cm-panel')).position === 'fixed'`)), await txt('.cm-bar'));
+    await wait(2600);
+    t('camera live: the timer runs and Stop works', /0:0[1-2] \/ 5:00/.test(await txt('.cm-time')) && (await ev(`!document.querySelector('[data-cm-stop]').disabled && document.querySelector('.cm-time').classList.contains('is-rec')`)), await txt('.cm-time'));
+    await click('[data-cm-stop]'); await wait(700);
+    t('the preview keeps the large recorder', await ev(`!!document.querySelector('.cm-panel.is-big .cm-prev')`));
+    await click('[data-cm-cancel]'); await ev(`__cm.delay = 0; 1`);
+    await click('[data-cm="screen"]'); await wait(1500);
+    const disp = await ev(`JSON.stringify(__cm.display)`);
+    t('screen: asked for 720p at 15 fps at most, small panel, says it is recording the screen', /"width":\{"max":1280\}/.test(disp) && /"height":\{"max":720\}/.test(disp) && /"frameRate":\{"max":15\}/.test(disp) && (await ev(`!document.querySelector('.cm-panel').classList.contains('is-big')`)) && /Recording your screen/.test(await txt('.cm-work')), disp);
+    await click('[data-cm-cancel]');
+    await ev(`__cm.dead = 1; __cm.deadMade = 0; 1`); await click('[data-cm="video"]'); await wait(5600);
+    t('a recorder that writes nothing is restarted once in WebM, and the timer restarts with it', (await ev(`__cm.deadMade`)) === 1 && /0:0[1-2] \/ 5:00/.test(await txt('.cm-time')) && /WebM/.test(await txt('.cm-work')), await txt('.cm-work'));
+    await click('[data-cm-stop]'); await wait(800);
+    t('...and that second recording has a real preview', await ev(`new Promise(function (res) { var v = document.querySelector('.cm-prev'); if (!v) return res(false); var ok = function () { res(v.videoWidth > 0); }; if (v.readyState >= 1) ok(); else { v.addEventListener('loadedmetadata', ok); setTimeout(function () { res(false); }, 3000); } })`));
+    await click('[data-cm-cancel]');
+    t('nothing from these checks was uploaded or saved', UPLOADS.length === 3 && (await calls('coachMediaCreate')).length === 4);
     const errs = page.errors.filter((x) => !/Failed to load resource|favicon|none\.mp4/i.test(x));
     t('no script errors', errs.length === 0, errs);
   } finally { close(); srv.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
