@@ -5527,6 +5527,17 @@ function hbWeekAt(days: Record<string, HbDay>, end: string,
     done: win.map((w) => w.hTotal ? hbDone(days[w.day], h.id, target) : null) }));
   return { days: win, score: cur.score, parts: cur.parts, trend, stepTarget: target, grid };
 }
+const CW_WEIGHT_DAYS = 35;         // weigh-ins sent with the week: this week, the week before, and three more for the chart
+/** Pure. The last weigh-in of each day in [from, end], oldest first, and the average of the 7 days to `end` against the
+ *  7 days before that (null when a week has no weigh-in). */
+function cwWeights(rows: { day: string; kg: unknown }[], from: string, end: string) {
+  const by: Record<string, number> = {};
+  for (const w of rows) { const n = Number(w.kg); if (w.day && w.day >= from && w.day <= end && Number.isFinite(n) && n > 0) by[w.day] = Math.round(n * 10) / 10; }
+  const series = Object.keys(by).sort().map((day) => ({ day, kg: by[day] }));
+  const avg = (a: string, b: string) => { const v = series.filter((x) => x.day >= a && x.day <= b).map((x) => x.kg); return v.length ? Math.round(10 * v.reduce((p, c) => p + c, 0) / v.length) / 10 : null; };
+  const now = avg(hbAddDays(end, -6), end), before = avg(hbAddDays(end, -13), hbAddDays(end, -7));
+  return { series, avg: now, prevAvg: before, change: now != null && before != null ? Math.round((now - before) * 10) / 10 : null };
+}
 /** Pure. Puts kg (the last weigh-in of the day) and sleepMin on each day of the week; null when there is none. */
 function cwAttach(win: any[], weights: { day: string; kg: unknown }[], health: { day: unknown; sleep_min: unknown }[]) {
   const kg: Record<string, number> = {}, sl: Record<string, number> = {};
@@ -5549,13 +5560,16 @@ async function checkinWeekGet(body: any) {
   if (!r) return err('read_failed');
   const wk = hbWeekAt(r.days, end, r), from = wk.days[0].day;
   // the numbers behind the ticks: the weight they logged each day and the sleep Apple Health sent
-  const [wl, hd] = await Promise.all([
-    admin.from('weight_logs').select('logged_at, weight_kg').eq('client_key', c.key).gte('logged_at', new Date(Date.parse(from + 'T00:00:00Z') - 86400000).toISOString())
-      .order('logged_at', { ascending: true }).limit(200),
+  const wFrom = hbAddDays(end, -(CW_WEIGHT_DAYS - 1));
+  const [wl, hd, sy] = await Promise.all([
+    admin.from('weight_logs').select('logged_at, weight_kg').eq('client_key', c.key).gte('logged_at', new Date(Date.parse(wFrom + 'T00:00:00Z') - 86400000).toISOString())
+      .order('logged_at', { ascending: true }).limit(400),
     admin.from('health_daily').select('day, sleep_min').eq('client_id', c.id).gte('day', from).lte('day', end),
+    admin.from('health_daily').select('received_at').eq('client_id', c.id).order('received_at', { ascending: false }).limit(1).maybeSingle(),
   ]);
-  cwAttach(wk.days, (wl.data ?? []).map((x: any) => ({ day: sydneyDate(Date.parse(x.logged_at)), kg: x.weight_kg })), hd.data ?? []);
-  return ok({ storageKey: c.key, end, available: true, ...wk });
+  const weighs = (wl.data ?? []).map((x: any) => ({ day: sydneyDate(Date.parse(x.logged_at)), kg: x.weight_kg }));
+  cwAttach(wk.days, weighs.filter((x: any) => x.day >= from && x.day <= end), hd.data ?? []);
+  return ok({ storageKey: c.key, end, available: true, ...wk, weight: cwWeights(weighs, wFrom, end), healthSyncedAt: sy.data?.received_at ?? null, weights: HB_WEIGHT });
 }
 
 // ─── COACH SCORECARD (Omar 2026-12-02, CoachVault parity) ────────────────────────────────────────────────────────────

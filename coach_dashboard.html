@@ -15020,6 +15020,92 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
   .v2-ci-head { flex-wrap: wrap; }
   .v2-ci-nav { order: 3; flex-basis: 100%; justify-content: flex-start; margin-left: 0; }
 }
+
+/* detail panels (Omar 2026-12-04): every tile opens one, right under the tiles */
+.v2-ci-week { grid-template-columns: 1.2fr repeat(5, minmax(0, 1fr)); }
+button.cw-tile.is-sel { border-color: var(--v2-ink); box-shadow: 0 0 0 1px var(--v2-ink); }
+button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fday:focus-visible { outline: 2px solid var(--v2-ink); outline-offset: 2px; }
+.cw-chg { font-weight: 600; color: var(--v2-ink2); }
+.cw-sub b.up { color: var(--v2-accent-ink, #00845b); }
+.cw-wspark { display: block; width: 100%; height: 26px; margin-top: auto; color: var(--v2-ink2); overflow: visible; }
+.cw-pager { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--v2-muted); flex-wrap: wrap; }
+.cw-pager b { color: var(--v2-ink2); font-weight: 600; }
+.cw-pg { width: 26px; height: 26px; border: 1px solid var(--v2-line); background: var(--v2-card); border-radius: 7px; font-size: 15px; line-height: 1; color: var(--v2-ink); cursor: pointer; }
+.cw-pg:disabled { opacity: .35; cursor: default; } .cw-pg:hover:not(:disabled) { background: var(--v2-ws); }
+.cw-panel { grid-column: 1 / -1; background: var(--v2-card); border: 1px solid var(--v2-ink); border-radius: 12px; padding: 12px 14px 12px; min-width: 0; }
+.cw-panel[hidden] { display: none; }
+.cw-phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.cw-phead h3 { margin: 0; font-size: 14px; font-weight: 700; color: var(--v2-ink); letter-spacing: -.01em; }
+.cw-phead h3 small { font-size: 12px; font-weight: 500; color: var(--v2-muted); margin-left: 6px; }
+.cw-px { width: 28px; height: 28px; border: 1px solid var(--v2-line); background: var(--v2-card); border-radius: 8px; font-size: 13px; color: var(--v2-ink2); cursor: pointer; }
+.cw-px:hover { background: var(--v2-ws); }
+.cw-psum { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--v2-ink2); }
+.cw-psum b { color: var(--v2-ink); font-weight: 600; } .cw-psum b.green, .cw-smeta b.green { color: var(--v2-accent-ink, #00845b); } .cw-psum b.amber { color: var(--v2-amber, #b7790f); } .cw-psum b.red, .cw-smeta b.red { color: var(--v2-red, #d0423b); }
+.cw-pnone { margin: 4px 0; font-size: 13px; color: var(--v2-muted); }
+.cw-pfoot { margin: 10px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--v2-muted); }
+.cw-ph { margin: 14px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--v2-muted); }
+.cw-ph small { font-weight: 500; letter-spacing: 0; text-transform: none; margin-left: 6px; }
+.cw-pload { height: 96px; border-radius: 8px; background: linear-gradient(90deg, var(--v2-line2) 25%, var(--v2-ws) 50%, var(--v2-line2) 75%); background-size: 200% 100%; animation: cwsh 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .cw-pload { animation: none; } }
+.cw-parts { display: grid; gap: 6px; }
+.cw-part { display: grid; grid-template-columns: 120px minmax(0, 1.2fr) minmax(80px, 2fr) 44px; gap: 10px; align-items: center; font-size: 13px; }
+.cw-part > span:first-child { font-weight: 600; color: var(--v2-ink); } .cw-part-d { color: var(--v2-muted); font-size: 12.5px; }
+.cw-part-bar { height: 8px; border-radius: 4px; background: var(--v2-ws); overflow: hidden; } .cw-part-bar i { display: block; height: 100%; border-radius: 4px; }
+.cw-part-n { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cw-part.is-off > span:first-child { color: var(--v2-muted); font-weight: 500; }
+.cw-part-bar i.green, .cw-bar i.green { background: var(--v2-accent-ink, #00845b); } .cw-part-bar i.amber, .cw-bar i.amber { background: var(--v2-amber, #b7790f); } .cw-part-bar i.red, .cw-bar i.red { background: var(--v2-red, #d0423b); }
+.cw-bar i.ink { background: var(--v2-ink2); } .cw-bar i.none { background: var(--v2-line); }
+.cw-cols { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; height: 150px; }
+.cw-cols-score { height: 120px; max-width: 420px; }
+.cw-col { display: grid; grid-template-rows: minmax(0, 1fr) 18px; min-width: 0; text-align: center; }
+.cw-bar { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; }
+.cw-bar b { font-size: 11.5px; font-weight: 600; line-height: 14px; height: 14px; margin-bottom: 2px; color: var(--v2-ink2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cw-bar i { display: block; border-radius: 4px 4px 0 0; height: calc((100% - 16px) * var(--f, 0)); min-height: 2px; }
+.cw-col > span { font-size: 10.5px; line-height: 18px; color: var(--v2-muted); white-space: nowrap; }
+.cw-col.is-now > span { color: var(--v2-ink); font-weight: 600; }
+.cw-cols > .cw-tline { position: absolute; left: 0; right: 0; bottom: calc(18px + (100% - 18px - 16px) * var(--cw-tf, 0)); border-top: 1px dashed var(--v2-muted); opacity: .6; pointer-events: none; }
+.cw-fdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cw-fday { border: 1px solid var(--v2-line); background: var(--v2-card); border-radius: 10px; padding: 6px 4px 7px; font: inherit; color: var(--v2-ink); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; border-top-width: 3px; }
+.cw-fday span { font-size: 10.5px; font-weight: 600; color: var(--v2-muted); } .cw-fday b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; } .cw-fday small { font-size: 10.5px; color: var(--v2-muted); white-space: nowrap; }
+.cw-fday.green { border-top-color: var(--v2-accent-ink, #00845b); } .cw-fday.amber { border-top-color: var(--v2-amber, #b7790f); } .cw-fday.red { border-top-color: var(--v2-red, #d0423b); } .cw-fday.ink { border-top-color: var(--v2-ink2); }
+.cw-fday.none b { color: #b4b8c2; } .cw-fday.is-sel { border-color: var(--v2-ink); box-shadow: 0 0 0 1px var(--v2-ink); background: var(--v2-ws); }
+.cw-fday.is-sel.green { border-top-color: var(--v2-accent-ink, #00845b); } .cw-fday.is-sel.amber { border-top-color: var(--v2-amber, #b7790f); } .cw-fday.is-sel.red { border-top-color: var(--v2-red, #d0423b); }
+.cw-fdet h5 { margin: 10px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--v2-muted); }
+.cw-macros { display: flex; gap: 16px; margin: 0; font-size: 12.5px; color: var(--v2-muted); flex-wrap: wrap; } .cw-macros b { color: var(--v2-ink); font-weight: 600; }
+.cw-flist, .cw-ex { list-style: none; margin: 0; padding: 0; }
+.cw-flist li { display: grid; grid-template-columns: minmax(0, 1fr) auto 118px; gap: 10px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--v2-line2, var(--v2-line)); font-size: 13px; }
+.cw-flist li:first-child { border-top: 0; } .cw-flist li > span:first-child { overflow-wrap: anywhere; } .cw-flist small { color: var(--v2-muted); }
+.cw-fn { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; } .cw-fm { color: var(--v2-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.cw-tag { font-style: normal; font-size: 10.5px; font-weight: 600; background: var(--v2-amber-soft, #fdf3e1); color: var(--v2-amber, #b7790f); border-radius: 999px; padding: 1px 7px; margin-right: 6px; }
+.cw-sess { border: 1px solid var(--v2-line); border-radius: 10px; margin-top: 6px; }
+.cw-sess > summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: 96px minmax(0, 1fr) auto 64px; gap: 10px; align-items: center; padding: 8px 10px; font-size: 13px; }
+.cw-sess > summary::-webkit-details-marker { display: none; }
+.cw-sday { font-weight: 600; color: var(--v2-muted); white-space: nowrap; } .cw-sname { font-weight: 600; color: var(--v2-ink); overflow-wrap: anywhere; }
+.cw-smeta { color: var(--v2-muted); font-size: 12px; white-space: nowrap; } .cw-smin { text-align: right; font-variant-numeric: tabular-nums; color: var(--v2-ink2); white-space: nowrap; }
+.cw-ex { border-top: 1px solid var(--v2-line); padding: 2px 10px 6px; }
+.cw-ex li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 10px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--v2-line2, var(--v2-line)); font-size: 12.5px; }
+.cw-ex li:first-child { border-top: 0; } .cw-exn { font-weight: 500; color: var(--v2-ink); overflow-wrap: anywhere; } .cw-exn small { color: var(--v2-muted); font-weight: 400; }
+.cw-exs { color: var(--v2-ink2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cw-chip.grey { background: var(--v2-ws); color: var(--v2-muted); }
+.cw-wchart { display: block; width: 100%; max-width: 760px; height: auto; }
+.cw-wchart .plan { fill: none; stroke: var(--v2-amber, #b7790f); stroke-width: 1.5; stroke-dasharray: 2 4; stroke-linecap: round; }
+.cw-wkey { display: flex; gap: 14px; flex-wrap: wrap; margin: 6px 0 0; font-size: 11.5px; color: var(--v2-muted); }
+.cw-wkey i { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--v2-ink2); vertical-align: middle; margin-right: 5px; }
+.cw-wkey i.a { border-top: 3px solid var(--v2-accent-ink, #00845b); } .cw-wkey i.b { border-top: 2px dashed var(--v2-muted); } .cw-wkey i.p { border-top: 2px dotted var(--v2-amber, #b7790f); }
+.cw-wchart text { font: 10.5px 'Inter', system-ui, sans-serif; fill: var(--v2-muted); }
+.cw-wchart .g { stroke: var(--v2-line2, var(--v2-line)); stroke-width: 1; } .cw-wchart .wk { fill: var(--v2-ws); }
+.cw-wchart .ln { fill: none; stroke: var(--v2-ink2); stroke-width: 1.5; stroke-linejoin: round; } .cw-wchart circle { fill: var(--v2-ink); }
+.cw-wchart .avg { stroke: var(--v2-accent-ink, #00845b); stroke-width: 2.5; stroke-linecap: round; } .cw-wchart .avg.prev { stroke: var(--v2-muted); stroke-dasharray: 4 3; }
+@media (max-width: 1099px) { .v2-ci-week { grid-template-columns: repeat(3, minmax(0, 1fr)); } .v2-ci-week .cw-score { grid-column: auto; } }
+@media (max-width: 767px) {
+  .v2-ci-week { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cw-part { grid-template-columns: 84px minmax(0, 1fr) 40px; } .cw-part .cw-part-d { display: none; }
+  .cw-fdays { gap: 3px; } .cw-fday b { font-size: 12px; } .cw-fday small { font-size: 9.5px; }
+  .cw-flist li { grid-template-columns: minmax(0, 1fr) auto; } .cw-fm { grid-column: 1 / -1; text-align: left; }
+  .cw-sess > summary { grid-template-columns: minmax(0, 1fr) auto; } .cw-sday { grid-column: 1 / -1; } .cw-smeta { grid-column: 1; }
+  .cw-ex li { grid-template-columns: minmax(0, 1fr) auto; } .cw-exs { grid-column: 1 / -1; order: 3; }
+  .cw-cols { gap: 4px; height: 130px; } .cw-bar b { font-size: 10px; } .cw-col > span { font-size: 9.5px; }
+}
 </style>
 <script id="ci-week-js">
 // ─── CHECK-IN REVIEW: WEEK AT A GLANCE + LAST WEEK (Omar 2026-12-02, CoachVault parity) ────────────────────────────────
@@ -15048,10 +15134,14 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
   function dots(days, cls, tip) {
     return '<div class="cw-dots">' + days.map(function (d) { var c = cls(d); return '<span class="cw-d' + (c ? ' ' + c : '') + '" title="' + esc(longDay(d.day) + ': ' + tip(d)) + '">' + letter(d.day) + '</span>'; }).join('') + '</div>';
   }
-  function tiles(r) {
+  // ── tiles: every one is a button that opens its detail panel underneath (Omar 2026-12-04, "make them open") ──
+  var PANELS = { score: 'Score', workouts: 'Workouts', food: 'Nutrition', habits: 'Habits', steps: 'Steps', weight: 'Weight' };
+  function tileOpen(name, sel, cls) { return '<button type="button" class="cw-tile' + (cls ? ' ' + cls : '') + (sel === name ? ' is-sel' : '') + '" data-cw-open="' + name + '" aria-expanded="' + (sel === name) + '" aria-controls="cw-panel" title="Open ' + PANELS[name] + '">'; }
+  function tiles(r, sel) {
     var days = r.days || [], p = r.parts || {}, w = p.workouts || { done: 0, planned: 4 }, m = p.meals || { days: 0 };
     var tr = r.trend || [], now = tr[tr.length - 1] || { score: r.score, active: 1 };
-    if (!now.active) return '<div class="cw-note">Nothing logged in the app in the 7 days before this check-in.</div>';
+    var wt = r.weight || null, hasW = !!(wt && wt.series && wt.series.length);
+    if (!now.active && !hasW) return '<div class="cw-note">Nothing logged in the app in the 7 days before this check-in.</div>';
     // score + trend
     var prev = tr.length > 1 && tr[tr.length - 2].active ? tr[tr.length - 2] : null, far = null, farWeeks = 0, i;
     for (i = 0; i < tr.length - 2; i++) if (tr[i].active) { far = tr[i]; farWeeks = tr.length - 1 - i; break; }
@@ -15064,45 +15154,59 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
     if (far) lines.push(dl(far, 'since ' + farWeeks + ' weeks ago'));
     var spark = tr.length > 1 ? '<div class="cw-spark" aria-hidden="true">' + tr.map(function (t, j) {
       return '<i class="' + (j === tr.length - 1 ? 'now' : '') + '" style="height:' + (t.active ? Math.max(8, t.score) : 4) + '%" title="' + esc(longDay(t.end) + ': ' + (t.active ? t.score + ' / 100' : 'nothing logged')) + '"></i>'; }).join('') + '</div>' : '';
-    var h = '<div class="cw-tile cw-score"><div class="cw-h"><span>Score</span></div><div class="cw-v ' + tone(r.score) + '">' + r.score + ' <small>/ 100</small></div>' +
-      '<div class="cw-sub">' + (lines.length ? lines.join(' · ') : 'First week with data') + '</div>' + spark + '</div>';
+    var h = tileOpen('score', sel, 'cw-score') + '<div class="cw-h"><span>Score</span></div><div class="cw-v ' + tone(r.score) + '">' + r.score + ' <small>/ 100</small></div>' +
+      '<div class="cw-sub">' + (lines.length ? lines.join(' · ') : 'First week with data') + '</div>' + spark + '</button>';
     // workouts
     var short = w.planned - w.done;
-    h += '<button type="button" class="cw-tile" data-cw-go="sec-changed"><div class="cw-h"><span>Workouts</span>' + (short <= 0 ? chip('green', 'On track') : chip(short >= 2 ? 'red' : 'amber', short + ' short')) + '</div>' +
-      '<div class="cw-v">' + w.done + ' <small>/ ' + w.planned + '</small></div>' +
+    h += tileOpen('workouts', sel) + '<div class="cw-h"><span>Workouts</span>' + (short <= 0 ? chip('green', 'On track') : chip(short >= 2 ? 'red' : 'amber', short + ' short')) + '</div>' +
+      '<div class="cw-v">' + w.done + ' <small>/ ' + w.planned + '</small></div><div class="cw-sub" data-cw-prog></div>' +
       dots(days, function (d) { return d.workout ? 'on' : ''; }, function (d) { return d.workout ? 'trained' : 'no workout logged'; }) + '</button>';
     // meals
-    h += '<button type="button" class="cw-tile" data-cw-go="sec-food"><div class="cw-h"><span>Meals</span>' + (m.days >= 6 ? chip('green', 'On track') : chip(m.days >= 4 ? 'amber' : 'red', (7 - m.days) + ' missed')) + '</div>' +
+    h += tileOpen('food', sel) + '<div class="cw-h"><span>Nutrition</span>' + (m.days >= 6 ? chip('green', 'On track') : chip(m.days >= 4 ? 'amber' : 'red', (7 - m.days) + ' missed')) + '</div>' +
       '<div class="cw-v">' + m.days + ' <small>/ 7 days logged</small></div>' +
       dots(days, function (d) { return d.meal ? 'on' : ''; }, function (d) { return d.meal ? 'meals logged' : 'nothing logged'; }) + '</button>';
     // habits
-    var hb = p.habits;
-    h += '<div class="cw-tile"><div class="cw-h"><span>Habits</span>' + (hb ? chip(hb.pct >= 70 ? 'green' : hb.pct >= 40 ? 'amber' : 'red', hb.done + ' of ' + hb.total) : '') + '</div>' +
-      (hb ? '<div class="cw-v">' + hb.pct + '<small>%</small></div>' +
+    var hb = p.habits, full = days.filter(function (d) { return d.hTotal && d.hDone >= d.hTotal; }).length;
+    h += tileOpen('habits', sel) + '<div class="cw-h"><span>Habits</span>' + (hb ? chip(hb.pct >= 70 ? 'green' : hb.pct >= 40 ? 'amber' : 'red', hb.done + ' of ' + hb.total) : '') + '</div>' +
+      (hb ? '<div class="cw-v">' + hb.pct + '<small>%</small></div><div class="cw-sub">' + full + ' full day' + (full === 1 ? '' : 's') + '</div>' +
             dots(days, function (d) { return !d.hTotal ? '' : d.hDone >= d.hTotal ? 'on' : d.hDone ? 'part' : ''; }, function (d) { return d.hTotal ? d.hDone + ' of ' + d.hTotal + ' habits' : 'not counted'; })
-          : '<div class="cw-v"><small>Not started</small></div><div class="cw-sub">They have not ticked a habit yet.</div>') + '</div>';
+          : '<div class="cw-v"><small>Not started</small></div><div class="cw-sub">They have not ticked a habit yet.</div>') + '</button>';
     // steps
     var st = p.steps, mx = Math.max.apply(null, days.map(function (d) { return d.steps || 0; }).concat([r.stepTarget || 0, 1]));
-    h += '<button type="button" class="cw-tile" data-cw-go="sec-health"><div class="cw-h"><span>Steps</span>' + (st ? (st.pct >= 90 ? chip('green', 'On target') : chip(st.pct >= 60 ? 'amber' : 'red', 'Off target')) : '') + '</div>' +
+    h += tileOpen('steps', sel) + '<div class="cw-h"><span>Steps</span>' + (st ? (st.pct >= 90 ? chip('green', 'On target') : chip(st.pct >= 60 ? 'amber' : 'red', 'Off target')) : '') + '</div>' +
       (st ? '<div class="cw-v">' + k1(st.avg) + ' <small>avg / ' + k1(st.target) + '</small></div>' +
             '<div class="cw-bars" aria-hidden="true">' + days.map(function (d) {
               return d.steps == null ? '<i class="none" title="' + esc(longDay(d.day) + ': no data') + '"></i>'
                 : '<i class="' + (d.steps >= st.target ? 'hit' : '') + '" style="height:' + Math.max(6, Math.round(100 * d.steps / mx)) + '%" title="' + esc(longDay(d.day) + ': ' + Math.round(d.steps).toLocaleString('en-AU') + ' steps') + '"></i>'; }).join('') + '</div>'
           : '<div class="cw-v"><small>No step data</small></div><div class="cw-sub">Apple Health is not connected, or no target is set.</div>') + '</button>';
-    return h + grid(r);
+    // weight: this week's average against the week before, and the last 5 weeks of weigh-ins as a line
+    h += tileOpen('weight', sel) + '<div class="cw-h"><span>Weight</span></div>' +
+      (hasW && wt.avg != null ? '<div class="cw-v">' + wt.avg.toFixed(1) + ' <small>kg avg</small></div><div class="cw-sub">' +
+            (wt.change == null ? 'No weigh-in the week before' : wt.change === 0 ? 'Same as the week before' : '<b class="cw-chg">' + (wt.change < 0 ? '▼ ' : '▲ ') + Math.abs(wt.change).toFixed(1) + ' kg</b> on the week before') + '</div>' + wSpark(wt.series, 26)
+        : hasW ? '<div class="cw-v"><small>No weigh-in this week</small></div><div class="cw-sub">Last: ' + wt.series[wt.series.length - 1].kg.toFixed(1) + ' kg on ' + esc(longDay(wt.series[wt.series.length - 1].day)) + '</div>' + wSpark(wt.series, 26)
+        : '<div class="cw-v"><small>No weigh-ins</small></div><div class="cw-sub">Nothing logged in the last 5 weeks.</div>') + '</button>';
+    return h;
+  }
+  function wSpark(series, hgt) {
+    if (!series || series.length < 2) return '';
+    var lo = Math.min.apply(null, series.map(function (x) { return x.kg; })), hi = Math.max.apply(null, series.map(function (x) { return x.kg; })), span = hi - lo || 1;
+    var t0 = Date.parse(series[0].day + 'T00:00:00Z'), t1 = Date.parse(series[series.length - 1].day + 'T00:00:00Z'), tw = t1 - t0 || 1;
+    var pts = series.map(function (x) { return (Math.round(1000 * (Date.parse(x.day + 'T00:00:00Z') - t0) / tw) / 10) + ',' + (Math.round(10 * (hgt - 2 - (hgt - 4) * (x.kg - lo) / span)) / 10); }).join(' ');
+    return '<svg class="cw-wspark" viewBox="0 0 100 ' + hgt + '" preserveAspectRatio="none" aria-hidden="true"><polyline points="' + pts + '" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/></svg>';
   }
   // day by day: weight, sleep, steps, workout, meals, then one row per habit. Open or closed is remembered on this device.
   var GKEY = 'v2ci_grid';
+  var hm = function (m) { return Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + ('0' + m % 60).slice(-2) : ''); };
+  function tickRow(label, vals, sep) {
+    var counted = vals.filter(function (v) { return v != null; }), yes = counted.filter(Boolean).length;
+    return '<tr' + (sep ? ' class="cw-gsep"' : '') + '><th class="cw-gl" scope="row" title="' + esc(label) + '">' + esc(label) + '</th>' + vals.map(function (v) {
+      return v == null ? '<td class="na" title="Not counted yet">–</td>' : v ? '<td class="y" title="Done">✓</td>' : '<td class="n" title="Not done">·</td>'; }).join('') +
+      '<td class="cw-gsum">' + (counted.length ? yes + ' of ' + counted.length : '') + '</td></tr>';
+  }
+  function dayHead(days) { return '<thead><tr><th></th>' + days.map(function (d) { return '<th title="' + esc(longDay(d.day)) + '"><b>' + letter(d.day) + '</b>' + (+d.day.slice(8)) + '</th>'; }).join('') + '<th></th></tr></thead>'; }
   function grid(r) {
     var days = r.days || [], rows = [], any = function (k) { return days.some(function (d) { return d[k] != null; }); };
-    var hm = function (m) { return Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + ('0' + m % 60).slice(-2) : ''); };
     var num = function (label, cells, sum) { rows.push('<tr><th class="cw-gl" scope="row">' + esc(label) + '</th>' + cells.join('') + '<td class="cw-gsum">' + esc(sum) + '</td></tr>'); };
-    var tick = function (label, vals, sep) {
-      var counted = vals.filter(function (v) { return v != null; }), yes = counted.filter(Boolean).length;
-      rows.push('<tr' + (sep ? ' class="cw-gsep"' : '') + '><th class="cw-gl" scope="row" title="' + esc(label) + '">' + esc(label) + '</th>' + vals.map(function (v) {
-        return v == null ? '<td class="na" title="Not counted yet">–</td>' : v ? '<td class="y" title="Done">✓</td>' : '<td class="n" title="Not done">·</td>'; }).join('') +
-        '<td class="cw-gsum">' + (counted.length ? yes + ' of ' + counted.length : '') + '</td></tr>');
-    };
     if (any('kg')) {
       var ks = days.filter(function (d) { return d.kg != null; }), ch = ks.length > 1 ? Math.round((ks[ks.length - 1].kg - ks[0].kg) * 10) / 10 : null;
       num('Weight (kg)', days.map(function (d) { return d.kg == null ? '<td class="n">·</td>' : '<td>' + d.kg.toFixed(1) + '</td>'; }), ch == null ? '' : ch === 0 ? 'no change' : (ch > 0 ? '+' : '−') + Math.abs(ch).toFixed(1) + ' kg');
@@ -15117,30 +15221,239 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
       num('Steps', days.map(function (d) { return d.steps == null ? '<td class="n">·</td>' : '<td class="' + (tg && d.steps >= tg ? 'hit' : '') + '">' + k1(d.steps) + '</td>'; }),
         'avg ' + k1(st.reduce(function (a, d) { return a + d.steps; }, 0) / st.length));
     }
-    tick('Workout', days.map(function (d) { return !!d.workout; }));
-    tick('Meals logged', days.map(function (d) { return !!d.meal; }));
-    (r.grid || []).forEach(function (g, i) { tick(g.label, g.done || [], i === 0); });
+    rows.push(tickRow('Workout', days.map(function (d) { return !!d.workout; })));
+    rows.push(tickRow('Meals logged', days.map(function (d) { return !!d.meal; })));
+    (r.grid || []).forEach(function (g, i) { rows.push(tickRow(g.label, g.done || [], i === 0)); });
     var open = true; try { open = localStorage.getItem(GKEY) !== '0'; } catch (e) {}
-    return '<details class="cw-grid"' + (open ? ' open' : '') + '><summary><span>Day by day</span><i class="hide">Hide</i><i class="show">Show</i></summary><div class="cw-gx"><table class="cw-gt"><thead><tr><th></th>' +
-      days.map(function (d) { return '<th title="' + esc(longDay(d.day)) + '"><b>' + letter(d.day) + '</b>' + (+d.day.slice(8)) + '</th>'; }).join('') + '<th></th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></details>';
+    return '<details class="cw-grid"' + (open ? ' open' : '') + '><summary><span>Day by day</span><i class="hide">Hide</i><i class="show">Show</i></summary><div class="cw-gx"><table class="cw-gt">' +
+      dayHead(days) + '<tbody>' + rows.join('') + '</tbody></table></div></details>';
   }
+
+  // ── the detail panels ──────────────────────────────────────────────────────────────────────────────────────────────
+  var num0 = function (n) { return Math.round(n).toLocaleString('en-AU'); };
+  var dayName = function (d) { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' }); };
+  var addDays = function (d, n) { return new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
+  var wd = function (d) { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', timeZone: 'UTC' }); };
+  var diffDays = function (a, b) { return Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 864e5); };
+  function agoText(iso) {
+    var t = Date.parse(iso || ''); if (!isFinite(t)) return '';
+    var m = Math.max(0, Math.round((Date.now() - t) / 60000));
+    return m < 2 ? 'just now' : m < 60 ? m + ' minutes ago' : m < 120 ? '1 hour ago' : m < 48 * 60 ? Math.round(m / 60) + ' hours ago' : Math.round(m / 1440) + ' days ago';
+  }
+  function pScore(r) {
+    var p = r.parts || {}, wts = r.weights || { workouts: 25, meals: 25, habits: 25, steps: 25 }, tr = r.trend || [];
+    var rows = [['workouts', 'Workouts', p.workouts ? p.workouts.done + ' of ' + p.workouts.planned + ' planned' : null, p.workouts],
+                ['meals', 'Meals logged', p.meals ? p.meals.days + ' of 7 days' : null, p.meals],
+                ['habits', 'Habits', p.habits ? p.habits.done + ' of ' + p.habits.total + ' ticks' : null, p.habits],
+                ['steps', 'Steps', p.steps ? k1(p.steps.avg) + ' a day against ' + k1(p.steps.target) : null, p.steps]];
+    var counted = rows.filter(function (x) { return x[3]; }), den = counted.reduce(function (a, x) { return a + (wts[x[0]] || 0); }, 0) || 1;
+    var body = rows.map(function (x) {
+      if (!x[3]) return '<div class="cw-part is-off"><span>' + x[1] + '</span><span class="cw-part-d">' + (x[0] === 'habits' ? 'Not counted: no habit ticked yet' : 'Not counted: no step data or no target') + '</span><span></span><span></span></div>';
+      var pct = Math.min(100, x[3].pct);
+      return '<div class="cw-part"><span>' + x[1] + '</span><span class="cw-part-d">' + esc(x[2]) + '</span><span class="cw-part-bar"><i class="' + tone(pct) + '" style="width:' + pct + '%"></i></span><span class="cw-part-n">' + pct + '%</span></div>';
+    }).join('');
+    var bars = tr.map(function (t, j) {
+      return col(t.active ? String(t.score) : '–', t.active ? tone(t.score) : 'none', t.active ? t.score / 100 : 0,
+        new Date(t.end + 'T12:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' }), t.active ? '' : 'Nothing logged that week', j === tr.length - 1);
+    }).join('');
+    return '<p class="cw-psum"><b class="' + tone(r.score) + '">' + r.score + ' out of 100.</b> The average of the ' + counted.length + ' part' + (counted.length === 1 ? '' : 's') + ' below, each counting ' + Math.round(100 * (wts[counted[0] ? counted[0][0] : 'workouts'] || 25) / den) + '%. It is the same number the client sees. 70 or more is on track.</p>' +
+      '<div class="cw-parts">' + body + '</div>' +
+      (tr.length > 1 ? '<h4 class="cw-ph">Week by week <small>the 7 days up to each date</small></h4><div class="cw-cols cw-cols-score">' + bars + '</div>' : '');
+  }
+  function pHabits(r) {
+    var days = r.days || [], g = r.grid || [], p = r.parts || {};
+    if (!g.length || !p.habits) return '<p class="cw-pnone">They have not ticked a habit yet, so there is nothing to show. Habits are set on the client\'s page.</p>';
+    var counted = days.filter(function (d) { return d.hTotal; }), full = counted.filter(function (d) { return d.hDone >= d.hTotal; }).length, part = counted.filter(function (d) { return d.hDone > 0 && d.hDone < d.hTotal; }).length;
+    var worst = g.map(function (x) { var c = (x.done || []).filter(function (v) { return v != null; }); return { label: x.label, yes: c.filter(Boolean).length, of: c.length }; }).filter(function (x) { return x.of; }).sort(function (a, b) { return a.yes / a.of - b.yes / b.of; })[0];
+    return '<p class="cw-psum"><b>' + full + ' of ' + counted.length + ' days complete</b> · ' + part + ' partly done · <b>' + p.habits.pct + '%</b> of habits ticked (' + p.habits.done + ' of ' + p.habits.total + ')' +
+      (worst && worst.yes < worst.of ? '. Missed most: <b>' + esc(worst.label) + '</b> (' + worst.yes + ' of ' + worst.of + ').' : '.') + '</p>' +
+      '<div class="cw-gx"><table class="cw-gt">' + dayHead(days) + '<tbody>' + g.map(function (x) { return tickRow(x.label, x.done || []); }).join('') +
+      '<tr class="cw-gsep"><th class="cw-gl" scope="row">Done that day</th>' + days.map(function (d) { return d.hTotal ? '<td class="' + (d.hDone >= d.hTotal ? 'hit' : d.hDone ? 'low' : 'n') + '">' + d.hDone + '/' + d.hTotal + '</td>' : '<td class="na">–</td>'; }).join('') + '<td class="cw-gsum"></td></tr>' +
+      '</tbody></table></div><p class="cw-pfoot">A dash means the day is before they first ticked a habit, so it is not counted. Weigh-in and step habits tick themselves from the weigh-in log and Apple Health.</p>';
+  }
+  // one column of a bar chart: the value on top of its bar, the label underneath. frac is 0..1 of the chart's height.
+  function col(text, cls, frac, label, tip, now) {
+    return '<div class="cw-col' + (now ? ' is-now' : '') + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><div class="cw-bar"><b>' + esc(text) + '</b><i class="' + cls + '" style="--f:' + Math.max(0.015, Math.min(1, frac)).toFixed(3) + '"></i></div><span>' + esc(label) + '</span></div>';
+  }
+  function barCols(days, val, fmt, cls, target, mxMin) {
+    var mx = Math.max.apply(null, days.map(function (d) { return val(d) || 0; }).concat([target || 0, mxMin || 1]));
+    return '<div class="cw-cols"' + (target ? ' style="--cw-tf:' + (target / mx).toFixed(3) + '"' : '') + '>' + (target ? '<em class="cw-tline" title="Target"></em>' : '') + days.map(function (d) {
+      var v = val(d);
+      return col(v == null ? '–' : fmt(v), v == null ? 'none' : cls(v), v == null ? 0 : v / mx, letter(d.day) + ' ' + (+d.day.slice(8)), dayName(d.day));
+    }).join('') + '</div>';
+  }
+  function pSteps(r) {
+    var days = r.days || [], tg = r.stepTarget, have = days.filter(function (d) { return d.steps != null; }), sl = days.filter(function (d) { return d.sleepMin != null; });
+    var sync = r.healthSyncedAt ? 'Apple Health last sent data ' + agoText(r.healthSyncedAt) + '.' : '';
+    if (!have.length && !sl.length) return '<p class="cw-pnone">No Apple Health data for these 7 days. ' + (sync || 'They have not connected Apple Health.') + '</p>';
+    var h = '';
+    if (have.length) {
+      var avg = have.reduce(function (a, d) { return a + d.steps; }, 0) / have.length, hi = have.slice().sort(function (a, b) { return b.steps - a.steps; })[0], lo = have.slice().sort(function (a, b) { return a.steps - b.steps; })[0];
+      var hit = tg ? have.filter(function (d) { return d.steps >= tg; }).length : 0;
+      h += '<p class="cw-psum"><b>' + num0(avg) + ' steps a day</b> on average' + (tg ? ' against a target of <b>' + num0(tg) + '</b> · target hit on <b>' + hit + ' of ' + have.length + '</b> day' + (have.length === 1 ? '' : 's') : ' (no step target set)') +
+        ' · high ' + num0(hi.steps) + ' on ' + wd(hi.day) + (have.length > 1 ? ', low ' + num0(lo.steps) + ' on ' + wd(lo.day) : '') + '</p>' +
+        barCols(days, function (d) { return d.steps; }, function (v) { return v >= 1000 ? k1(v) : String(Math.round(v)); }, function (v) { return tg && v >= tg ? 'green' : tg ? 'amber' : 'ink'; }, tg);
+    } else h += '<p class="cw-psum">No step counts for these 7 days.</p>';
+    if (sl.length) {
+      var sa = Math.round(sl.reduce(function (a, d) { return a + d.sleepMin; }, 0) / sl.length);
+      h += '<h4 class="cw-ph">Sleep <small>average ' + hm(sa) + ' over ' + sl.length + ' night' + (sl.length === 1 ? '' : 's') + ' · 7 hours is the line</small></h4>' +
+        barCols(days, function (d) { return d.sleepMin; }, hm, function (v) { return v >= 420 ? 'green' : v < 360 ? 'red' : 'amber'; }, 420, 540);
+    }
+    return h + (sync ? '<p class="cw-pfoot">' + esc(sync) + '</p>' : '');
+  }
+  function pWeight(r, exp) {
+    var wt = r.weight, s = (wt && wt.series) || [], days = r.days || [];
+    if (!s.length) return '<p class="cw-pnone">No weigh-ins in the 5 weeks up to this date.</p>';
+    // where the plan says they should be (the same expected-weight curve the client page draws), when there is one
+    var planAt = function (day) { if (!exp || !exp.start_date || !Array.isArray(exp.curve)) return null; var n = diffDays(day, exp.start_date), v = n >= 0 && n < exp.curve.length ? Number(exp.curve[n]) : NaN; return isFinite(v) && v > 0 ? v : null; };
+    var plan = []; for (var pi = 34; pi >= 0; pi--) { var pd = addDays(r.end, -pi), pv = planAt(pd); if (pv != null) plan.push({ day: pd, kg: pv }); }
+    var planWk = plan.filter(function (x) { return x.day >= addDays(r.end, -6); }), planAvg = planWk.length ? Math.round(10 * planWk.reduce(function (a, x) { return a + x.kg; }, 0) / planWk.length) / 10 : null;
+    var all = s.concat(plan);
+    var from = days.length ? days[0].day : null, wk = s.filter(function (x) { return from && x.day >= from; }), lo = Math.min.apply(null, all.map(function (x) { return x.kg; })), hi = Math.max.apply(null, all.map(function (x) { return x.kg; }));
+    var pad = Math.max(0.3, (hi - lo) * 0.15), y0 = lo - pad, y1 = hi + pad, W = 640, H = 170, L = 38, R = 8, T = 10, B = 22;
+    var d0 = addDays(r.end, -34), X = function (day) { return L + (W - L - R) * diffDays(day, d0) / 34; }, Y = function (kg) { return T + (H - T - B) * (1 - (kg - y0) / (y1 - y0)); };
+    var line = s.map(function (x) { return X(x.day).toFixed(1) + ',' + Y(x.kg).toFixed(1); }).join(' ');
+    var ticks = [y0 + (y1 - y0) * 0.1, (y0 + y1) / 2, y1 - (y1 - y0) * 0.1].map(function (v) { return '<text x="' + (L - 6) + '" y="' + (Y(v) + 3.5).toFixed(1) + '" text-anchor="end">' + v.toFixed(1) + '</text><line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '" class="g"/>'; }).join('');
+    var xl = [0, 7, 14, 21, 28, 34].map(function (n) { var d = addDays(d0, n); return '<text x="' + X(d).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + esc(new Date(d + 'T12:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' })) + '</text>'; }).join('');
+    var avgLine = function (v, a, b, cls) { return v == null ? '' : '<line x1="' + X(a).toFixed(1) + '" x2="' + X(b).toFixed(1) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '" class="' + cls + '"/>'; };
+    var svg = '<svg class="cw-wchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Weigh-ins over the last 5 weeks">' +
+      '<rect x="' + X(addDays(r.end, -6)).toFixed(1) + '" y="' + T + '" width="' + (X(r.end) - X(addDays(r.end, -6))).toFixed(1) + '" height="' + (H - T - B) + '" class="wk"/>' + ticks + xl +
+      avgLine(wt.prevAvg, addDays(r.end, -13), addDays(r.end, -7), 'avg prev') + avgLine(wt.avg, addDays(r.end, -6), r.end, 'avg') +
+      (plan.length > 1 ? '<polyline points="' + plan.map(function (x) { return X(x.day).toFixed(1) + ',' + Y(x.kg).toFixed(1); }).join(' ') + '" class="plan"/>' : '') +
+      (s.length > 1 ? '<polyline points="' + line + '" class="ln"/>' : '') +
+      s.map(function (x) { return '<circle cx="' + X(x.day).toFixed(1) + '" cy="' + Y(x.kg).toFixed(1) + '" r="3"><title>' + esc(longDay(x.day) + ': ' + x.kg.toFixed(1) + ' kg') + '</title></circle>'; }).join('') + '</svg>';
+    var first = s[0], last = s[s.length - 1], tot = Math.round((last.kg - first.kg) * 10) / 10;
+    var sign = function (v) { return v === 0 ? 'no change' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(1) + ' kg'; };
+    return '<p class="cw-psum">' + (wt.avg != null ? '<b>' + wt.avg.toFixed(1) + ' kg</b> average this week from ' + wk.length + ' weigh-in' + (wk.length === 1 ? '' : 's') : 'No weigh-in this week') +
+      (wt.prevAvg != null ? ' · <b>' + wt.prevAvg.toFixed(1) + ' kg</b> the week before' : '') + (wt.change != null ? ' · <b>' + sign(wt.change) + '</b> week on week' : '') +
+      (s.length > 1 ? ' · ' + sign(tot) + ' since ' + esc(longDay(first.day)) : '') +
+      (planAvg != null && wt.avg != null ? ' · the plan has them at <b>' + planAvg.toFixed(1) + ' kg</b> this week: ' + (Math.abs(wt.avg - planAvg) < 0.05 ? 'right on it' : '<b>' + Math.abs(Math.round((wt.avg - planAvg) * 10) / 10).toFixed(1) + ' kg ' + (wt.avg > planAvg ? 'above' : 'below') + '</b>') : '') + '</p>' + svg +
+      '<p class="cw-wkey"><span><i></i>Weigh-ins</span><span><i class="a"></i>This week\'s average</span><span><i class="b"></i>The week before</span>' + (plan.length > 1 ? '<span><i class="p"></i>Where the plan has them</span>' : '') + '</p>' +
+      '<p class="cw-pfoot">One dot per day they weighed in (the last weigh-in that day). Averages are compared, not single days, because daily weight swings with water and food.' + (plan.length > 1 ? '' : ' This client has no plan weight curve on file.') + '</p>';
+  }
+  function pFood(r, st, res) {
+    var by = {}; (res[0] || []).forEach(function (d) { by[d.day] = d; });
+    var exp = res[1], days = r.days || [];
+    var target = function (day) { if (!exp || !exp.start_date || !Array.isArray(exp.daily_kcal)) return null; var n = diffDays(day, exp.start_date); return n >= 0 && n < exp.daily_kcal.length ? Math.round(exp.daily_kcal[n]) : null; };
+    var logged = days.filter(function (d) { return by[d.day]; });
+    if (!logged.length) return '<p class="cw-pnone">No meals ticked and no food logged in these 7 days.</p>';
+    if (!st.foodDay || !days.some(function (d) { return d.day === st.foodDay; })) st.foodDay = logged[logged.length - 1].day;
+    var kcal = 0, prot = 0, tSum = 0, tN = 0, extras = 0;
+    logged.forEach(function (d) { var x = by[d.day]; kcal += x.kcal; prot += x.p; extras += x.extra.length; var t = target(d.day); if (t) { tSum += t; tN++; } });
+    var cls = function (x, t) { return !x ? 'none' : !t ? 'ink' : x.kcal > t * 1.1 ? 'red' : x.kcal < t * 0.9 ? 'amber' : 'green'; };
+    var strip = '<div class="cw-fdays" role="group" aria-label="Pick a day">' + days.map(function (d) {
+      var x = by[d.day], t = target(d.day);
+      return '<button type="button" class="cw-fday ' + cls(x, t) + (d.day === st.foodDay ? ' is-sel' : '') + '" data-cw-fday="' + d.day + '" aria-pressed="' + (d.day === st.foodDay) + '" title="' + esc(dayName(d.day)) + '">' +
+        '<span>' + letter(d.day) + ' ' + (+d.day.slice(8)) + '</span><b>' + (x ? num0(x.kcal) : '–') + '</b><small>' + (t ? '/ ' + num0(t) : x ? 'kcal' : 'nothing') + '</small></button>';
+    }).join('') + '</div>';
+    var x = by[st.foodDay], t = target(st.foodDay), det;
+    if (!x) det = '<div class="cw-fdet"><h4 class="cw-ph">' + esc(dayName(st.foodDay)) + '</h4><p class="cw-pnone">Nothing ticked or logged this day.' + (t ? ' The plan was ' + num0(t) + ' kcal.' : '') + '</p></div>';
+    else {
+      var li = function (m, extra) { return '<li' + (extra ? ' class="is-extra"' : '') + '><span>' + (extra ? '<i class="cw-tag">Extra</i>' : '') + esc(m.name) + (m.note ? ' <small>· ' + esc(m.note) + '</small>' : '') + '</span><span class="cw-fn">' + num0(m.kcal) + ' kcal</span><span class="cw-fm">P' + num0(m.p) + ' C' + num0(m.c) + ' F' + num0(m.f) + '</span></li>'; };
+      det = '<div class="cw-fdet"><h4 class="cw-ph">' + esc(dayName(st.foodDay)) + ' <small>' + num0(x.kcal) + (t ? ' / ' + num0(t) + ' kcal' + (x.kcal > t * 1.1 ? ' · ' + num0(x.kcal - t) + ' over' : x.kcal < t * 0.9 ? ' · ' + num0(t - x.kcal) + ' under' : ' · on plan') : ' kcal') + '</small></h4>' +
+        '<p class="cw-macros"><span><b>' + num0(x.p) + ' g</b> protein</span><span><b>' + num0(x.c) + ' g</b> carbs</span><span><b>' + num0(x.f) + ' g</b> fat</span></p>' +
+        (x.plan.length ? '<h5>Plan meals ticked · ' + x.plan.length + '</h5><ul class="cw-flist">' + x.plan.map(function (m) { return li(m, false); }).join('') + '</ul>' : '<h5>No plan meals ticked</h5>') +
+        (x.extra.length ? '<h5>Logged on top of the plan · ' + x.extra.length + ' · ' + num0(x.extraKcal) + ' kcal</h5><ul class="cw-flist">' + x.extra.map(function (m) { return li(m, true); }).join('') + '</ul>' : '') + '</div>';
+    }
+    return '<p class="cw-psum"><b>' + logged.length + ' of 7 days logged</b> · average <b>' + num0(kcal / logged.length) + ' kcal</b>' + (tN === logged.length ? ' against a plan of <b>' + num0(tSum / tN) + '</b>' : '') +
+      ' · <b>' + num0(prot / logged.length) + ' g</b> protein a day · ' + (extras ? extras + ' food' + (extras === 1 ? '' : 's') + ' added on top of the plan' : 'nothing added on top of the plan') + '</p>' + strip + det +
+      '<p class="cw-pfoot">' + (exp && exp.start_date ? 'Green is within 10% of the plan\'s calories for that day, amber is under, red is over. ' : 'This client has no plan calories on file, so days are not coloured. ') + 'Totals count the plan meals they ticked plus anything they logged themselves.</p>';
+  }
+  var KCHIP = { up: ['green', 'Moved up'], attn: ['red', 'Needs attention'], swap: ['amber', 'Replaced'], same: ['grey', 'Same as last time'], new: ['grey', 'First time'] };
+  function pWorkouts(r, wk) {
+    var days = r.days || [], p = r.parts || {}, w = p.workouts || { done: 0, planned: 4 }, ss = (wk && wk.sessions) || [], c = (wk && wk.count) || {};
+    var seen = {}; ss.forEach(function (s) { seen[s.day] = 1; });
+    var bare = days.filter(function (d) { return d.workout && !seen[d.day]; });
+    if (!ss.length && !bare.length) return '<p class="cw-pnone">No workout logged in these 7 days. ' + w.planned + ' were planned.</p>';
+    var moved = (c.up || 0) + (c.attn || 0) + (c.same || 0);
+    var h = '<p class="cw-psum"><b>' + w.done + ' of ' + w.planned + ' done</b>' + (moved ? ' · <b>' + (c.up || 0) + ' of ' + moved + '</b> lift' + (moved === 1 ? '' : 's') + ' moved up on the time before' + (c.attn ? ' · <b class="red">' + c.attn + '</b> went backwards' : '') : '') +
+      (c.swap ? ' · ' + c.swap + ' swapped' : '') + '</p>';
+    h += ss.map(function (s, i) {
+      var ups = s.rows.filter(function (x) { return x.k === 'up'; }).length, bad = s.rows.filter(function (x) { return x.k === 'attn'; }).length;
+      return '<details class="cw-sess"' + (ss.length === 1 || i === ss.length - 1 ? ' open' : '') + '><summary><span class="cw-sday">' + esc(longDay(s.day)) + '</span><span class="cw-sname">' + esc(s.label) + '</span>' +
+        '<span class="cw-smeta">' + s.rows.length + ' exercise' + (s.rows.length === 1 ? '' : 's') + (ups ? ' · <b class="green">' + ups + ' up</b>' : '') + (bad ? ' · <b class="red">' + bad + ' down</b>' : '') + '</span>' +
+        '<span class="cw-smin">' + (s.minutes ? '~' + s.minutes + ' min' : '') + '</span></summary><ul class="cw-ex">' + s.rows.map(function (x) {
+          var k = KCHIP[x.k] || KCHIP.same;
+          return '<li><span class="cw-exn">' + esc(x.name) + (x.was ? ' <small>instead of ' + esc(x.was) + '</small>' : '') + '</span><span class="cw-exs">' + esc(x.sets.filter(Boolean).join(' · ') || 'logged') + '</span><span class="cw-chip ' + k[0] + '" title="' + esc(x.why) + '">' + k[1] + '</span></li>'; }).join('') + '</ul></details>';
+    }).join('');
+    if (bare.length) h += '<p class="cw-pfoot">Marked done with no sets logged: ' + bare.map(function (d) { return esc(longDay(d.day)); }).join(', ') + '.</p>';
+    return h + '<p class="cw-pfoot">' + (wk && wk.partial ? 'Only the last 90 days of sets loaded, so "first time" may be wrong for older lifts. ' : '') + 'Each lift is compared with the last time they did it: more weight, or more reps at the same weight, counts as up. Minutes are from the first set saved to the last.</p>';
+  }
+
   function strip(key, iso) {
     var el = document.createElement('div'); el.className = 'v2-ci-week'; el.setAttribute('aria-label', 'The 7 days before this check-in');
-    el.innerHTML = [0, 1, 2, 3, 4].map(function (i) { return '<div class="cw-tile cw-load' + (i ? '' : ' cw-score') + '" aria-hidden="true"></div>'; }).join('');
-    var end = syd(iso);
-    load(key, end).then(function (r) {
-      if (!r || r.ok === false) { el.hidden = true; return; }                       // api not deployed yet / refused: no strip, review unchanged
-      if (r.available === false) { el.innerHTML = '<div class="cw-note">This check-in is too old for the week view (it covers about the last 12 weeks).</div>'; return; }
-      el.innerHTML = tiles(r);
-    }, function () {
-      el.innerHTML = '<div class="cw-note">Could not load the week. <button type="button" class="v2-link" data-cw-retry="1">Try again</button></div>';
-    });
+    var end0 = syd(iso), st = { end: end0, open: null, foodDay: null, r: null, tok: 0 };
+    var skeleton = function () { el.innerHTML = [0, 1, 2, 3, 4, 5].map(function (i) { return '<div class="cw-tile cw-load' + (i ? '' : ' cw-score') + '" aria-hidden="true"></div>'; }).join(''); };
+    function pager() {
+      var from = addDays(st.end, -6), away = st.end !== end0;
+      return '<div class="cw-pager"><button type="button" class="cw-pg" data-cw-week="-1" aria-label="The week before" title="The week before">‹</button>' +
+        '<span><b>' + esc(longDay(from)) + ' – ' + esc(longDay(st.end)) + '</b>' + (away ? ' · ' + (diffDays(end0, st.end) / 7) + ' week' + (diffDays(end0, st.end) === 7 ? '' : 's') + ' before this check-in' : ' · the 7 days up to this check-in') + '</span>' +
+        '<button type="button" class="cw-pg" data-cw-week="1" aria-label="The week after" title="The week after"' + (away ? '' : ' disabled') + '>›</button>' +
+        (away ? '<button type="button" class="v2-link" data-cw-week="0">Back to the check-in week</button>' : '') + '</div>';
+    }
+    function draw() {
+      var r = st.r;
+      el.innerHTML = pager() + tiles(r, st.open) + '<section class="cw-panel" id="cw-panel" data-cw-panel aria-live="polite"' + (st.open ? '' : ' hidden') + '></section>' + grid(r);
+      if (st.open) fillPanel();
+      fillProg();
+    }
+    function panelShell(name, body) {
+      return '<header class="cw-phead"><h3>' + PANELS[name] + ' <small>' + esc(longDay(addDays(st.end, -6))) + ' – ' + esc(longDay(st.end)) + '</small></h3><button type="button" class="cw-px" data-cw-close="1" aria-label="Close ' + PANELS[name] + '" title="Close">✕</button></header><div class="cw-pbody">' + body + '</div>';
+    }
+    function weekData() {                                                  // sets and lifts for the Workouts panel + tile line
+      var cv = window.UIV2 && UIV2.cv;
+      return cv && typeof cv.week === 'function' ? cv.week(key, addDays(st.end, -6), st.end) : Promise.resolve(null);
+    }
+    function fillProg() {
+      var tok = st.tok;
+      weekData().then(function (wk) {
+        if (tok !== st.tok || !el.isConnected || !wk) return;
+        var c = wk.count || {}, moved = (c.up || 0) + (c.attn || 0) + (c.same || 0), t = el.querySelector('[data-cw-prog]');
+        if (t && moved) t.innerHTML = '<b class="' + (c.up ? 'up' : '') + '">' + (c.up || 0) + ' of ' + moved + '</b> lifts up';
+      }, function () {});
+    }
+    function fillPanel() {
+      var host = el.querySelector('[data-cw-panel]'), name = st.open, r = st.r, tok = st.tok; if (!host || !name) return;
+      var put = function (html) { if (tok === st.tok && st.open === name && host.isConnected) host.innerHTML = panelShell(name, html); };
+      var fail = function () { put('<p class="cw-pnone">Could not load this. <button type="button" class="v2-link" data-cw-open="' + name + '" data-cw-again="1">Try again</button></p>'); };
+      if (name === 'score') return put(pScore(r));
+      if (name === 'habits') return put(pHabits(r));
+      if (name === 'steps') return put(pSteps(r));
+      if (name === 'weight') { var fw = window.UIV2 && UIV2.fdx; if (!fw) return put(pWeight(r, null)); put('<div class="cw-pload" aria-label="Loading"></div>'); return void fw.expected(key).then(function (exp) { put(pWeight(r, exp)); }, function () { put(pWeight(r, null)); }); }
+      put('<div class="cw-pload" aria-label="Loading"></div>');
+      if (name === 'workouts') return void weekData().then(function (wk) { put(pWorkouts(r, wk)); }, fail);
+      if (name === 'food') {
+        var fx = window.UIV2 && UIV2.fdx; if (!fx) return fail();
+        var back = Math.min(120, Math.max(10, diffDays(syd(Date.now()), st.end) + 9));
+        return void Promise.all([fx.load(key, back), fx.expected(key)]).then(function (res) { st.food = res; put(pFood(r, st, res)); }, fail);
+      }
+    }
+    function go(end) {
+      st.end = end; st.tok++; st.foodDay = null;
+      var keep = st.open; skeleton();
+      load(key, end).then(function (r) {
+        if (st.end !== end || !el.isConnected && st.r) return;
+        if (!r || r.ok === false) { if (end === end0) { el.hidden = true; return; } el.innerHTML = pager() + '<div class="cw-note">Could not load that week.</div>'; return; }
+        if (r.available === false) { el.innerHTML = (end === end0 ? '' : pager()) + '<div class="cw-note">' + (end === end0 ? 'This check-in is too old for the week view (it covers about the last 12 weeks).' : 'That week is too far back for the week view (it covers about the last 12 weeks).') + '</div>'; return; }
+        st.r = r; st.open = keep; draw();
+      }, function () {
+        el.innerHTML = '<div class="cw-note">Could not load the week. <button type="button" class="v2-link" data-cw-retry="1">Try again</button></div>';
+      });
+    }
+    go(end0);
     el.addEventListener('toggle', function (e) { if (e.target.classList && e.target.classList.contains('cw-grid')) { try { localStorage.setItem(GKEY, e.target.open ? '1' : '0'); } catch (x) {} } }, true);
     el.addEventListener('click', function (e) {
       if (e.target.closest('[data-cw-retry]')) { el.replaceWith(strip(key, iso)); return; }
-      var b = e.target.closest('[data-cw-go]'); if (!b) return;
-      var panel = document.getElementById('v2-ci-panel'), sec = panel && panel.querySelector('.' + b.getAttribute('data-cw-go'));
-      if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      var wkb = e.target.closest('[data-cw-week]');
+      if (wkb) { var n = +wkb.getAttribute('data-cw-week'); if (wkb.disabled) return; go(n === 0 ? end0 : n < 0 ? addDays(st.end, -7) : (st.end >= end0 ? end0 : addDays(st.end, 7))); return; }
+      if (e.target.closest('[data-cw-close]')) { var was = st.open; st.open = null; draw(); var tb = el.querySelector('[data-cw-open="' + was + '"]'); if (tb) tb.focus(); return; }
+      var fd = e.target.closest('[data-cw-fday]');
+      if (fd && st.food && st.r) { st.foodDay = fd.getAttribute('data-cw-fday'); var host = el.querySelector('[data-cw-panel]'); host.innerHTML = panelShell('food', pFood(st.r, st, st.food)); var nb = host.querySelector('.cw-fday.is-sel'); if (nb) nb.focus(); return; }
+      var b = e.target.closest('[data-cw-open]'); if (!b || !st.r) return;
+      var name = b.getAttribute('data-cw-open');
+      st.open = st.open === name && !b.hasAttribute('data-cw-again') ? null : name;
+      draw();
+      var nt = el.querySelector('.cw-tile[data-cw-open="' + name + '"]'); if (nt) nt.focus();
     });
     return el;
   }
@@ -15190,7 +15503,7 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
       lwrite(m);
     },
   };
-  window.CIWeek = { strip: strip, lastWeek: lastWeek, later: later, _tiles: tiles, _grid: grid };
+  window.CIWeek = { strip: strip, lastWeek: lastWeek, later: later, _tiles: tiles, _grid: grid, _panels: { score: pScore, habits: pHabits, steps: pSteps, weight: pWeight, food: pFood, workouts: pWorkouts } };
 })();
 </script>
 <script id="ui-v2-p3-js">
@@ -15647,6 +15960,7 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
   function fdDiff(a, b) { return Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 864e5); }
   function fdAddDays(day, n) { return new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
   function fdNum(n) { return Math.round(n).toLocaleString('en-AU'); }
+  UIV2.fdx = { load: fdLoad, expected: fdExpected };                // the review's Nutrition panel (ci-week-js) reads the same two
   function foodSection(key, iso) {
     var sec = document.createElement('section'); sec.className = 'v2-ci-sec sec-food';
     sec.innerHTML = '<h3>Food <span class="v2-ph-sub">7 days to this check-in</span></h3><div class="v2-fd-body"><p class="v2-ph-note">Loading…</p></div>';
@@ -16199,6 +16513,30 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
     });
     return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.t - a.t; });
   }
+  // The check-in review's Workouts panel (ci-week-js, Omar 2026-12-04): the sessions logged between two Sydney dates,
+  // each lift with its sets and how it moved against the time before (same rules as the Strength table above).
+  CV.week = function (key, from, end) {
+    return Promise.all([load(key), loadProgram(key)]).then(function (res) {
+      var d = res[0], out = [], cnt = { up: 0, attn: 0, same: 0, swap: 0, new: 0 };
+      strengthModel(d, res[1]).forEach(function (g) {
+        var ss = sessionsOf(g);                                      // newest first
+        ss.forEach(function (sn, i) {
+          if (sn.day < from || sn.day > end) return;
+          var t0 = Infinity, t1 = 0;
+          var rows = Object.keys(sn.ex).map(function (slot) {
+            var r = sn.ex[slot], stt = status(slot, ss.slice(i));
+            if (r.t < t0) t0 = r.t; if (r.t > t1) t1 = r.t;
+            if (cnt[stt.k] != null) cnt[stt.k]++;
+            return { name: r.ex, was: r.rx && r.rx !== r.ex ? r.rx : null, sets: setsOf(r).map(cellText), k: stt.k, why: stt.why, t: r.t };
+          }).sort(function (a, b) { return a.t - b.t; });
+          var min = Math.round((t1 - t0) / 60000);
+          out.push({ day: sn.day, label: g.label, minutes: rows.length > 1 && min >= 5 && min <= 240 ? min : null, rows: rows });
+        });
+      });
+      out.sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : 0; });
+      return { sessions: out, count: cnt, partial: !!d.partialW };
+    });
+  };
   function strengthHtml(key, d, prog) {
     var note = d.partialW ? '<p class="v2-cv-note">Showing the last 90 days only (the full history did not load).</p>' : '';
     var days = strengthModel(d, prog);

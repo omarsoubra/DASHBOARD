@@ -212,7 +212,11 @@ const INIT = String.raw`
         var cwT = [75, 0, 70, 56, 62].map(function (sc, i) { return { end: cwAdd(b.end, -7 * (4 - i)), score: cwOn ? sc : 0, active: cwOn && i !== 1 ? 7 : 0 }; });
         return { ok: true, storageKey: b.client, end: b.end, available: true, days: cwDays, score: cwOn ? 62 : 0, trend: cwT, stepTarget: cwOn ? 10000 : null, grid: cwGrid,
           parts: { workouts: { done: cwOn ? 3 : 0, planned: 4, pct: 75 }, meals: { days: cwOn ? 5 : 0, of: 7, pct: 71 }, habits: cwOn ? { done: 23, total: 35, pct: 66 } : null,
-                   steps: cwOn ? { avg: 5085, target: 10000, pct: 51 } : null } };
+                   steps: cwOn ? { avg: 5085, target: 10000, pct: 51 } : null },
+          // 5 weeks of weigh-ins: 63.0 the week before, 62.1 this week
+          weight: cwOn ? { series: [[30, 64.0], [24, 63.6], [17, 63.4], [12, 63.1], [9, 62.9], [6, 62.4], [4, 62.2], [2, 62.0], [0, 61.8]].map(function (x) { return { day: cwAdd(b.end, -x[0]), kg: x[1] }; }), avg: 62.1, prevAvg: 63.0, change: -0.9 }
+                       : { series: [], avg: null, prevAvg: null, change: null },
+          healthSyncedAt: cwOn ? new Date(Date.now() - 40 * 60000).toISOString() : null, weights: { workouts: 25, meals: 25, habits: 25, steps: 25 } };
       }
       case 'coachScorecard': {                                      // 8 Monday-to-Sunday weeks; the oldest has no saved roster
         if (window.__scFail) return { ok: false, error: 'read_failed' };
@@ -1221,28 +1225,81 @@ const knownBug = (name, holds, detail) => {
         await click('#v2-ci-panel [data-rd-more]'); await idle(100);
         t('"1 more" reveals the extra coach note', (await count('#v2-ci-panel .v2-rd-extra:not([hidden])')) === 1);
         // Week at a glance + last week (Omar 2026-12-02): the 7 days before the check-in, above everything.
-        t('week strip sits above the review columns with 5 tiles', (await ev(`(function(){ var w = document.querySelector('#v2-ci-panel .v2-ci-week'), g = document.querySelector('#v2-ci-panel .v2-ci-grid'); return !!w && w.nextElementSibling === g; })()`)) && (await count('#v2-ci-panel .v2-ci-week .cw-tile')) === 5, await txt('#v2-ci-panel .v2-ci-week'));
+        t('week strip sits above the review columns with 6 tiles, every one a button that opens a panel', (await ev(`(function(){ var w = document.querySelector('#v2-ci-panel .v2-ci-week'), g = document.querySelector('#v2-ci-panel .v2-ci-grid'); return !!w && w.nextElementSibling === g; })()`)) && (await count('#v2-ci-panel .v2-ci-week .cw-tile')) === 6 && (await count('#v2-ci-panel .v2-ci-week button.cw-tile[data-cw-open][aria-expanded="false"]')) === 6, await txt('#v2-ci-panel .v2-ci-week'));
         { const wk = (await txt('#v2-ci-panel .v2-ci-week')).replace(/\s+/g, ' ');
           t('score 62 / 100 with its trend: up 6 on the week before, down 13 since 4 weeks ago (the empty week is skipped)', /Score 62 \/ 100/i.test(wk) && /Up 6 on the week before/.test(wk) && /Down 13 since 4 weeks ago/.test(wk), wk);
-          t('workouts 3 / 4 (1 short), meals 5 / 7 days logged, habits 66%, steps 5.1k avg / 10k off target', /Workouts\s*1 short\s*3 \/ 4/i.test(wk) && /Meals\s*2 missed\s*5 \/ 7 days logged/i.test(wk) && /Habits\s*23 of 35\s*66\s*%/i.test(wk) && /Steps\s*Off target\s*5\.1k avg \/ 10k/i.test(wk), wk); }
-        t('day marks: 3 workout days on, 5 meal days on; step bars: 2 on target, 1 with no data', (await count('#v2-ci-panel .v2-ci-week .cw-tile:nth-child(2) .cw-d.on')) === 3 && (await count('#v2-ci-panel .v2-ci-week .cw-tile:nth-child(3) .cw-d.on')) === 5 &&
+          t('workouts 3 / 4 (1 short), meals 5 / 7 days logged, habits 66%, steps 5.1k avg / 10k off target', /Workouts\s*1 short\s*3 \/ 4/i.test(wk) && /Nutrition\s*2 missed\s*5 \/ 7 days logged/i.test(wk) && /Habits\s*23 of 35\s*66\s*%/i.test(wk) && /Steps\s*Off target\s*5\.1k avg \/ 10k/i.test(wk), wk);
+          t('weight tile: this week\'s average and the change on the week before, with a line', /Weight\s*62\.1 kg avg\s*▼ 0\.9 kg on the week before/i.test(wk) && (await count('#v2-ci-panel .cw-tile[data-cw-open="weight"] svg.cw-wspark polyline')) === 1, wk);
+          t('workouts tile says how many lifts moved up (3 of 4)', /3 of 4 lifts up/.test(await txt('#v2-ci-panel .cw-tile[data-cw-open="workouts"]')), await txt('#v2-ci-panel .cw-tile[data-cw-open="workouts"]'));
+          t('the week is named, and there is no "next week" past the check-in', /the 7 days up to this check-in/.test(await txt('#v2-ci-panel .cw-pager')) && (await ev(`document.querySelector('#v2-ci-panel [data-cw-week="1"]').disabled`)), await txt('#v2-ci-panel .cw-pager')); }
+        t('day marks: 3 workout days on, 5 meal days on; step bars: 2 on target, 1 with no data', (await count('#v2-ci-panel .v2-ci-week .cw-tile[data-cw-open="workouts"] .cw-d.on')) === 3 && (await count('#v2-ci-panel .v2-ci-week .cw-tile[data-cw-open="food"] .cw-d.on')) === 5 &&
           (await count('#v2-ci-panel .v2-ci-week .cw-bars i.hit')) === 2 && (await count('#v2-ci-panel .v2-ci-week .cw-bars i.none')) === 1);
         t('one checkinWeekGet for the review', await ev(`__ui.calls.filter(function (c) { return c.type === 'checkinWeekGet'; }).length`) === 1);
         // day by day grid
-        const gRows = await ev(`Array.prototype.map.call(document.querySelectorAll('#v2-ci-panel .cw-gt tbody tr'), function (tr) { return Array.prototype.map.call(tr.children, function (c) { return c.innerText.trim(); }); })`);
+        const gRows = await ev(`Array.prototype.map.call(document.querySelectorAll('#v2-ci-panel .cw-grid .cw-gt tbody tr'), function (tr) { return Array.prototype.map.call(tr.children, function (c) { return c.innerText.trim(); }); })`);
         const gRow = (name) => gRows.find((x) => x[0] === name) || [];
-        t('day by day: open, 7 day columns, weight / sleep / steps / workout / meals then the 5 habits', (await ev(`document.querySelector('#v2-ci-panel .cw-grid').open`)) === true && (await count('#v2-ci-panel .cw-gt thead th')) === 9 &&
+        t('day by day: open, 7 day columns, weight / sleep / steps / workout / meals then the 5 habits', (await ev(`document.querySelector('#v2-ci-panel .cw-grid').open`)) === true && (await count('#v2-ci-panel .cw-grid .cw-gt thead th')) === 9 &&
           J(gRows.map((x) => x[0])) === J(['Weight (kg)', 'Sleep', 'Steps', 'Workout', 'Meals logged', 'Drink 500 ml of water', 'Weigh in', 'Hit your step target', 'Hit your <protein> target', '7+ hours sleep last night']), gRows.map((x) => x[0]));
         t('weight: kg per day, a dot when they did not weigh, the change over the week', gRow('Weight (kg)')[1] === '62.4' && gRow('Weight (kg)')[4] === '·' && gRow('Weight (kg)')[7] === '61.8' && gRow('Weight (kg)')[8] === '−0.6 kg', gRow('Weight (kg)'));
         t('sleep: hours and minutes from Apple Health, with the average', gRow('Sleep')[3] === '6h 35' && gRow('Sleep')[1] === '·' && /^avg 6h 4\d$/.test(gRow('Sleep')[8]), gRow('Sleep'));
         t('steps: per day with the average', gRow('Steps')[1] === '11k' && gRow('Steps')[6] === '·' && /^avg /.test(gRow('Steps')[8]), gRow('Steps'));
         t('workout + meals: ticks with "n of 7"', gRow('Workout')[8] === '3 of 7' && gRow('Meals logged')[8] === '5 of 7' && gRow('Workout').filter((x) => x === '✓').length === 3, [gRow('Workout'), gRow('Meals logged')]);
         t('a habit: tick / dot per day; days before they started are left out of the count', gRow('7+ hours sleep last night')[1] === '–' && gRow('7+ hours sleep last night')[8] === '3 of 5' && gRow('Drink 500 ml of water')[8] === '4 of 7', [gRow('7+ hours sleep last night'), gRow('Drink 500 ml of water')]);
-        t('habit labels are escaped', (await count('#v2-ci-panel .cw-gt protein')) === 0);
+        t('habit labels are escaped', (await count('#v2-ci-panel .cw-grid .cw-gt protein')) === 0);
         await ev(`document.querySelector('#v2-ci-panel .cw-grid > summary').click(); 1`); await idle(120);
         t('Hide is remembered on this device', (await ev(`document.querySelector('#v2-ci-panel .cw-grid').open`)) === false && (await ev(`localStorage.getItem('v2ci_grid')`)) === '0');
         await ev(`document.querySelector('#v2-ci-panel .cw-grid > summary').click(); 1`); await idle(120);
         t('Show brings it back', (await ev(`document.querySelector('#v2-ci-panel .cw-grid').open`)) === true && (await ev(`localStorage.getItem('v2ci_grid')`)) === '1');
+        // ── detail panels (Omar 2026-12-04): every tile opens one under the tiles ──
+        { const P = '#v2-ci-panel .v2-ci-week', panel = P + ' [data-cw-panel]';
+          const openTile = async (name) => { await ev(`document.querySelector('${P} .cw-tile[data-cw-open="${name}"]').click(); 1`); await idle(350); return ((await txt(panel)) || '').replace(/\s+/g, ' '); };
+          t('no panel is open to begin with', await ev(`document.querySelector('${panel}').hidden`));
+          const sc = await openTile('score');
+          t('Score opens: the panel shows, the tile is marked open, the title names the week', (await ev(`!document.querySelector('${panel}').hidden && document.querySelector('${P} .cw-tile[data-cw-open="score"]').getAttribute('aria-expanded') === 'true' && document.querySelector('${P} .cw-tile[data-cw-open="score"]').classList.contains('is-sel')`)) && /^Score /.test(sc), sc);
+          t('score: what it is made of, each part with its numbers', /62 out of 100/.test(sc) && /4 parts below, each counting 25%/.test(sc) && /Workouts 3 of 4 planned 75%/.test(sc) && /Meals logged 5 of 7 days 71%/.test(sc) && /Habits 23 of 35 ticks 66%/.test(sc) && /Steps 5\.1k a day against 10k 51%/.test(sc), sc);
+          t('score: week by week, 5 columns, the empty week shown as a dash', (await count(panel + ' .cw-cols-score .cw-col')) === 5 && J(await ev(`[].map.call(document.querySelectorAll('${panel} .cw-cols-score .cw-col b'), function (b) { return b.textContent; })`)) === J(['75', '–', '70', '56', '62']) && (await count(panel + ' .cw-col.is-now')) === 1);
+          await shot('checkin_panel_score');
+          await ev(`document.querySelector('${P} .cw-tile[data-cw-open="score"]').click(); 1`); await idle(150);
+          t('clicking the open tile again closes its panel', (await ev(`document.querySelector('${panel}').hidden`)) && (await count(P + ' .cw-tile.is-sel')) === 0);
+          const wo = await openTile('workouts');
+          t('workouts: done against planned, how many lifts moved up, went backwards, were swapped', /3 of 4 done/.test(wo) && /3 of 4 lifts moved up on the time before/.test(wo) && /1 went backwards/.test(wo) && /1 swapped/.test(wo), wo);
+          t('workouts: one row per session (2), the latest open, with its exercises', (await count(panel + ' details.cw-sess')) === 2 && (await count(panel + ' details.cw-sess[open]')) === 1 && (await count(panel + ' details.cw-sess[open] .cw-ex li')) === 4, wo);
+          t('workouts: each lift shows its sets and how it moved', /Hip Thrust 8 × 105 kg · 8 × 105 kg · 8 × 105 kg Moved up/.test(wo) && /Romanian Deadlift 8 × 70 kg · 7 × 70 kg · 6 × 70 kg Needs attention/.test(wo) && /Bulgarian Split Squat instead of Walking Lunge[^A-Z]*Replaced/.test(wo) && /Calf Raise 12 × 110 lb[^A-Z]*Moved up/.test(wo), wo);
+          await shot('checkin_panel_workouts');
+          const fo = await openTile('food');
+          t('opening another tile swaps the panel (one open at a time)', /^Nutrition /.test(fo) && (await count(P + ' .cw-tile.is-sel')) === 1 && (await count(P + ' [data-cw-panel]')) === 1);
+          t('nutrition: days logged, the average against the plan, protein, extras', /3 of 7 days logged/.test(fo) && /average 1,900 kcal against a plan of 1,800/.test(fo) && /40 g protein a day|1\d\d g protein a day/.test(fo) && /2 foods added on top of the plan/.test(fo), fo);
+          t('nutrition: 7 day buttons with calories against the plan; on plan green (2), over red (1), nothing logged (4)', (await count(panel + ' .cw-fday')) === 7 && (await count(panel + ' .cw-fday.green')) === 2 && (await count(panel + ' .cw-fday.red')) === 1 && (await count(panel + ' .cw-fday.none')) === 4 && /2,300 \/ 1,800/.test(fo), fo);
+          t('nutrition: opens on the last day with food; plan meals, then what was logged on top, each with calories and macros', (await count(panel + ' .cw-fday.is-sel.red')) === 1 && /2,300 \/ 1,800 kcal · 500 over/.test(fo) && /Plan meals ticked · 3 Breakfast 500 kcal P30 C0 F0/i.test(fo) && /Logged on top of the plan · 2 · 600 kcal Extra ?Tim Tam · 2 biscuits 190 kcal P2 C24 F10/i.test(fo), fo);
+          await shot('checkin_panel_food');
+          await ev(`document.querySelectorAll('${panel} .cw-fday.green')[0].click(); 1`); await idle(150);
+          const fo2 = ((await txt(panel)) || '').replace(/\s+/g, ' ');
+          t('nutrition: pick another day and its food shows (1,700 / 1,800, on plan, nothing extra)', /1,700 \/ 1,800 kcal · on plan/.test(fo2) && !/Tim Tam/.test(fo2) && (await count(panel + ' .cw-fday.is-sel.green')) === 1 && (await count(panel + ' .cw-flist li')) === 3, fo2);
+          const hb = await openTile('habits');
+          t('habits: full days, partly done days, the share ticked, and the habit missed most', /3 of 7 days complete/.test(hb) && /4 partly done/.test(hb) && /66% of habits ticked \(23 of 35\)/.test(hb) && /Missed most:/.test(hb), hb);
+          t('habits: one row per habit across the 7 days plus "done that day"', (await count(panel + ' .cw-gt tbody tr')) === 6 && /Done that day/.test(hb) && (await count(panel + ' .cw-gt protein')) === 0, hb);
+          await shot('checkin_panel_habits');
+          const sp = await openTile('steps');
+          t('steps: the average against the target, days on target, high and low', /5,085 steps a day on average against a target of 10,000/.test(sp) && /target hit on 2 of 6 days/.test(sp) && /high 11,300 on (Mon|Tue|Wed|Thu|Fri|Sat|Sun), low 90 on (Mon|Tue|Wed|Thu|Fri|Sat|Sun) /.test(sp), sp);
+          t('steps: a bar per day with its number, green on target, a target line, and a dash on the day with no data', (await count(panel + ' .cw-cols:first-of-type .cw-col')) === 7 && (await count(panel + ' .cw-cols:first-of-type .cw-bar i.green')) === 2 && (await count(panel + ' .cw-cols:first-of-type .cw-bar i.none')) === 1 && (await count(panel + ' .cw-cols:first-of-type .cw-tline')) === 1 && /11k/.test(sp) && /530/.test(sp), sp);
+          t('steps: sleep from Apple Health underneath, and when Apple Health last sent data', /Sleep average 6h \d\d over 5 nights/i.test(sp) && /Apple Health last sent data 40 minutes ago/.test(sp), sp);
+          const barH = await ev(`(function(){ var c = document.querySelectorAll('${panel} .cw-cols')[0], b = c.querySelectorAll('.cw-bar i'), r = c.getBoundingClientRect(); return { top: Math.round(b[6].getBoundingClientRect().top - r.top), low: Math.round(b[4].getBoundingClientRect().height), tall: Math.round(b[6].getBoundingClientRect().height), h: Math.round(r.height), line: Math.round(c.querySelector('.cw-tline').getBoundingClientRect().top - r.top) }; })()`);
+          t('steps: bars are drawn to scale inside the chart (tallest near the top, 90 steps a sliver, target line below the 11.3k bar top)', barH.tall > 80 && barH.low <= 4 && barH.top >= 14 && barH.line > barH.top && barH.line < barH.h - 30, barH);
+          await shot('checkin_panel_steps');
+          const we = await openTile('weight');
+          t('weight: this week\'s average, the week before, the change, and the change over the 5 weeks', /62\.1 kg average this week from 4 weigh-ins/.test(we) && /63\.0 kg the week before/.test(we) && /−0\.9 kg week on week/.test(we) && /−2\.2 kg since/.test(we), we);
+          t('weight: a chart with a dot per weigh-in (9), a line, this week shaded and the two weekly averages', (await count(panel + ' svg.cw-wchart circle')) === 9 && (await count(panel + ' svg.cw-wchart polyline.ln')) === 1 && (await count(panel + ' svg.cw-wchart rect.wk')) === 1 && (await count(panel + ' svg.cw-wchart line.avg')) === 2);
+          t('weight: the plan\'s expected-weight line is drawn, and the summary says how far off the plan they are', (await count(panel + ' svg.cw-wchart polyline.plan')) === 1 && /the plan has them at 62\.\d kg this week: (right on it|0\.\d kg (above|below))/.test(we) && /Where the plan has them/.test(we), we);
+          await shot('checkin_panel_weight');
+          // the week pager: step back a week, everything follows, the panel stays open
+          const nWk = await ev(`__ui.calls.filter(function (c) { return c.type === 'checkinWeekGet'; }).length`);
+          await ev(`document.querySelector('${P} [data-cw-week="-1"]').click(); 1`); await idle(400);
+          t('‹ loads the week before (one more read), says so, keeps the panel open, and offers the way back', (await ev(`__ui.calls.filter(function (c) { return c.type === 'checkinWeekGet'; }).length`)) === nWk + 1 && /1 week before this check-in/.test(await txt(P + ' .cw-pager')) && /^Weight /.test(((await txt(panel)) || '').trim()) && (await exists(P + ' [data-cw-week="0"]')) && !(await ev(`document.querySelector('${P} [data-cw-week="1"]').disabled`)), await txt(P + ' .cw-pager'));
+          await ev(`document.querySelector('${P} [data-cw-week="0"]').click(); 1`); await idle(400);
+          t('"Back to the check-in week" returns (no new read: it is cached)', /the 7 days up to this check-in/.test(await txt(P + ' .cw-pager')) && (await ev(`__ui.calls.filter(function (c) { return c.type === 'checkinWeekGet'; }).length`)) === nWk + 1);
+          await ev(`document.querySelector('${panel} [data-cw-close]').click(); 1`); await idle(150);
+          t('✕ closes the panel and puts the keyboard back on its tile', (await ev(`document.querySelector('${panel}').hidden`)) && (await ev(`document.activeElement && document.activeElement.getAttribute('data-cw-open')`)) === 'weight');
+                  }
         t('"Last week" sits just above the client responses: week 5, what she wrote, what Omar decided', await ev(`(function(){ var s = [].slice.call(document.querySelectorAll('#v2-ci-panel .v2-ci-main > .v2-ci-sec')); var i = s.findIndex(function (x) { return x.classList.contains('sec-lastweek'); }); return i >= 0 && s[i + 1].classList.contains('sec-notes'); })()`) &&
           /Last week[\s\S]*wk 5[\s\S]*Good week overall\.[\s\S]*You reviewed it\s*No change required/i.test(await txt('#v2-ci-panel .sec-lastweek')), await txt('#v2-ci-panel .sec-lastweek'));
         await shot('checkin_review_week');
@@ -1524,7 +1581,15 @@ const knownBug = (name, holds, detail) => {
           t('no horizontal page scroll', await ev(`document.documentElement.scrollWidth <= window.innerWidth + 1`), await ev(`[document.documentElement.scrollWidth, window.innerWidth]`));
         }, { shot: name });
         if (name === 'scorecard') t('phone scorecard opens on the newest weeks (table scrolled to the end)', await ev(`(function(){ var w = document.querySelector('#v2-scorecard .sc-wrap'); return !!w && w.scrollWidth > w.clientWidth && w.scrollLeft + w.clientWidth >= w.scrollWidth - 2; })()`));
-        if (name === 'checkin_review') { await key('Escape'); await idle(200); }
+        if (name === 'checkin_review') {
+          for (const pn of ['score', 'workouts', 'food', 'habits', 'steps', 'weight']) {
+            await ev(`(function(){ var b = document.querySelector('#v2-ci-panel .cw-tile[data-cw-open="${pn}"]'); b.scrollIntoView({ block: 'start' }); b.click(); })()`); await idle(400);
+            const fit = await ev(`(function(){ var p = document.querySelector('#v2-ci-panel [data-cw-panel]'), sc = document.querySelector('#v2-ci-panel'); var wide = [].filter.call(p.querySelectorAll('*'), function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.right > window.innerWidth + 1 && !e.closest('.cw-gx'); }).length; return { open: !p.hidden, wide: wide, page: document.documentElement.scrollWidth <= window.innerWidth + 1, text: p.innerText.trim().length }; })()`);
+            t('phone: the ' + pn + ' panel opens and fits the screen', fit.open && fit.wide === 0 && fit.page && fit.text > 40, fit);
+            await ev(`document.querySelector('#v2-ci-panel [data-cw-panel]').scrollIntoView({ block: 'start' }); 1`); await idle(120); await shot('checkin_panel_' + pn);
+          }
+          await key('Escape'); await idle(200);
+        }
       }
       await step('Phone: journey panel', async () => {
         await go('#/today', 400);

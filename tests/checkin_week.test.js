@@ -10,7 +10,7 @@ const from = SRC.indexOf('const HB_ID_RE'), to = SRC.indexOf('async function hbP
 const wk = SRC.indexOf('const CW_TREND_WEEKS'), wkEnd = SRC.indexOf('async function checkinWeekGet');
 if (from < 0 || to < 0 || wk < 0 || wkEnd < 0) throw new Error('locate source');
 const js = ts.transpileModule(SRC.slice(from, to) + '\n' + SRC.slice(wk, wkEnd), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-const M = new Function(js + '\nreturn { hbWeekAt, hbStats, hbAddDays, cwAttach };')();
+const M = new Function(js + '\nreturn { hbWeekAt, hbStats, hbAddDays, cwAttach, cwWeights };')();
 let pass = 0, fail = 0;
 const t = (name, ok, extra) => { if (ok) pass++; else { fail++; console.log('  FAIL ' + name + (extra !== undefined ? '  -- ' + JSON.stringify(extra) : '')); } };
 
@@ -65,5 +65,18 @@ t('the date is validated and never in the future', /HB_DATE_RE\.test\(end\)/.tes
 t('an old check-in says so instead of showing zeros', /available: false/.test(body));
 t('weight + sleep are read for this client only', /\.eq\('client_key', c\.key\)/.test(body) && /\.eq\('client_id', c\.id\)/.test(body));
 t('read only: no insert / update / upsert / delete', !/\.(insert|update|upsert|delete)\(/.test(body));
+// weekly weight averages + the series for the chart (2026-12-04)
+{
+  const E = '2026-11-30', day = (n) => M.hbAddDays(E, -n);
+  const rows = [[40, 70], [20, 66.04], [13, 65], [9, 64.6], [8, 64.4], [6, 64], [6, 63.96], [3, 63.5], [0, 63.1], [0, '0'], [2, 'abc'], [-1, 60]].map((x) => ({ day: day(x[0]), kg: x[1] }));
+  const w = M.cwWeights(rows, day(34), E);
+  t('weights: only days inside the window, oldest first, one per day (the last weigh-in that day), bad values dropped', JSON.stringify(w.series.map((x) => x.kg)) === JSON.stringify([66, 65, 64.6, 64.4, 64, 63.5, 63.1]) && w.series[0].day === day(20), w.series);
+  t('weights: this week averages the 7 days to the check-in, the week before the 7 before that', w.avg === 63.5 && w.prevAvg === 64.7 && w.change === -1.2, w);
+  const one = M.cwWeights([{ day: day(2), kg: 80 }], day(34), E);
+  t('weights: no weigh-in the week before -> no change is claimed', one.avg === 80 && one.prevAvg === null && one.change === null, one);
+  const none = M.cwWeights([], day(34), E);
+  t('weights: nothing logged -> empty series and nulls', none.series.length === 0 && none.avg === null && none.change === null);
+  t('wiring: the week read sends the series, the last Apple Health sync and the score weights', /weight: cwWeights\(weighs, wFrom, end\), healthSyncedAt: sy\.data\?\.received_at \?\? null, weights: HB_WEIGHT/.test(SRC));
+}
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
