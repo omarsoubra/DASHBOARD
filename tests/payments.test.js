@@ -25,8 +25,9 @@ const reset = () => {
     profiles: [{ id: 'p1', email: 'other@example.com' }, { id: 'p2', email: 'Sam@X.com' }],
     intakes: [{ email: 'ravi@x.com', linked_client_id: 'c3' }, { email: 'lead@x.com', linked_client_id: null }],
     roster_snapshots: [{ snapshot_ts: '2026-11-26T00:00:00Z', roster_json: [
-      { storageKey: 'ali_khan', email: 'ali@example.com' }, { storageKey: 'zara_m', email: 'zara@x.com' },
-      { storageKey: 'twin_a', email: 'shared@x.com' }, { storageKey: 'twin_b', email: 'shared@x.com' }] }],
+      { storageKey: 'ali_khan', email: 'ali@example.com', displayName: 'Ali Khan' }, { storageKey: 'zara_m', email: 'zara@x.com', displayName: 'Zara Malik' },
+      { storageKey: 'twin_a', email: 'shared@x.com', displayName: 'Sam Twin' }, { storageKey: 'twin_b', email: 'shared@x.com', displayName: 'Sam  Twin' },
+      { storageKey: 'kwame_o', displayName: 'Kwame' }, { storageKey: 'ravi_p', displayName: 'Rávi Patel-Singh' }] }],
   });
 };
 let nextId = 1;
@@ -249,6 +250,23 @@ const pay = (k) => DB.client_payments.find((r) => r.client_key === k);
   t('reprocess: a link made by hand stays where Omar put it, with the amount fixed', rp2.client_key === 'sam_lee' && rp2.matched_by === 'coach' && rp2.amount === 99, rp2);
   t('reprocess: summaries rebuilt: the coach\'s own row is gone, the real clients have theirs', !pay('coach_self') && pay('ali_khan') && pay('ali_khan').status === 'overdue' && pay('sam_lee') && pay('sam_lee').status === 'overdue', DB.client_payments);
   t('reprocess is wired to the dispatch and is coach only', /case 'coachPaymentsReprocess': return coachPaymentsReprocess\(body\);/.test(SRC) && /async function coachPaymentsReprocess\(body: any\) \{\s*if \(!verifyCoachToken\(body\?\.coachToken\)\) return err\('unauthorized'\);/.test(SRC));
+  // ── linking by name when the email is not one we know (2026-12-04) ──
+  reset();
+  const nm = (name, email) => post({ event: 'payment.overdue', eventID: 'n' + Math.random(), schemaVersion: 2, payload: { amount: 5000, formattedAmount: '$50.00', currency: 'aud', invoiceStatus: 'overdue', user: { email, name }, offeringUser: { email: 'coach.provider@example.com' } } }, '&k=' + encodeURIComponent(ENV.NEWIE_HOOK_KEY) + '&e=payment.overdue');
+  await nm('zara  MALIK', 'zara.other@mail.com');
+  t('name: an unknown email with a full name that is exactly one client links itself, and the email is remembered', DB.newie_events[0].client_key === 'zara_m' && DB.newie_events[0].matched_by === 'map' && DB.newie_email_map.some((r) => r.email === 'zara.other@mail.com' && r.client_key === 'zara_m') && pay('zara_m').status === 'overdue', DB.newie_events[0]);
+  await nm('Ravi Patel Singh', 'rps@mail.com');
+  t('name: accents, hyphens and capitals do not get in the way', DB.newie_events[1].client_key === 'ravi_p', DB.newie_events[1]);
+  await nm('Kwame', 'k@mail.com');
+  t('name: a one-word name never links (too easy to be someone else)', DB.newie_events[2].client_key === null && !DB.newie_email_map.some((r) => r.email === 'k@mail.com'));
+  await nm('Sam Twin', 'st@mail.com');
+  t('name: a name two clients share is left for the coach', DB.newie_events[3].client_key === null);
+  await nm('Zara Malick', 'zm@mail.com');
+  t('name: a near miss does not link', DB.newie_events[4].client_key === null);
+  await nm('Nobody Known', 'nk@mail.com');
+  t('name: a name on no client stays unmatched', DB.newie_events[5].client_key === null && B(await M.coachPayments({ coachToken: COACH })).unmatched.length === 4);
+  await nm('Someone Else Entirely', 'zara.other@mail.com');
+  t('name: once remembered, that email matches whatever name comes with it', DB.newie_events[6].client_key === 'zara_m');
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

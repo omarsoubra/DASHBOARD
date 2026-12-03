@@ -4757,6 +4757,24 @@ function newieExtract(raw: any, hookEvent: string | null) {
     amount, currency, nextDueAt, endsAt, paidAt, subscriptionId, product, name };
 }
 
+// Name -> client, when the email matched nobody (Omar 2026-12-04 "find a way to link them yourself"): clients often pay
+// with a different email from the one on the roster. Only a FULL name (two words or more) that is exactly one roster
+// client's name links, and it is saved in newie_email_map so every later event from that email matches straight away.
+// One-word names, near misses and names shared by two clients are left for the coach.
+function newieNameKey(n: unknown): string { return String(n ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+async function newieMatchByName(name: string | null, email: string | null): Promise<{ clientKey: string; by: string; email: string } | null> {
+  const want = newieNameKey(name);
+  if (!email || want.split(' ').length < 2) return null;
+  const { data: snap } = await admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1).maybeSingle();
+  const hits = (Array.isArray(snap?.roster_json) ? snap.roster_json : []).filter((c: any) => c?.storageKey && newieNameKey(c.displayName) === want);
+  if (hits.length !== 1) return null;
+  const key = String(hits[0].storageKey).toLowerCase();
+  if (!NEWIE_KEY_RE.test(key)) return null;
+  const { data: c } = await admin.from('clients').select('storage_key').eq('storage_key', key).maybeSingle();
+  if (!c) return null;
+  const { error } = await admin.from('newie_email_map').upsert({ email, client_key: key, created_at: new Date().toISOString() }, { onConflict: 'email' });
+  return error ? null : { clientKey: key, by: 'map', email };
+}
 // Email -> client. Coach map first, then roster, account, linked intake. Ambiguous = no match.
 async function newieMatch(emails: string[]): Promise<{ clientKey: string; by: string; email: string } | null> {
   if (!emails.length) return null;
@@ -4850,7 +4868,7 @@ async function newieHook(req: Request, url: URL) {
   const raw = newieParseBody(text);
   const hookEvent = String(url.searchParams.get('e') ?? '').replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64) || null;
   const x = newieExtract(raw, hookEvent);
-  const m = await newieMatch(x.emails);
+  const m = (await newieMatch(x.emails)) ?? (await newieMatchByName(x.name, x.email));
   const receivedAt = new Date().toISOString();
   const extracted = { ...x, emails: undefined };
   const { data: ins, error } = await admin.from('newie_events').insert({
@@ -4893,7 +4911,7 @@ async function coachPaymentsReprocess(body: any) {
     if (e.client_key) touched.add(e.client_key);
     const x = newieExtract(e.raw ?? {}, e.event ?? null);
     const byHand = e.matched_by === 'coach' && e.client_key;
-    const m = byHand ? { clientKey: e.client_key, by: 'coach', email: x.email } : await newieMatch(x.emails);
+    const m = byHand ? { clientKey: e.client_key, by: 'coach', email: x.email } : ((await newieMatch(x.emails)) ?? (await newieMatchByName(x.name, x.email)));
     if (m) { matched++; touched.add(m.clientKey); }
     const { error: uErr } = await admin.from('newie_events').update({ event: x.event, email: (m?.email ?? x.email) ?? null, name: x.name, status: x.status, amount: x.amount,
       client_key: m?.clientKey ?? null, matched_by: m?.by ?? null, extracted: { ...x, emails: undefined } }).eq('id', e.id);
