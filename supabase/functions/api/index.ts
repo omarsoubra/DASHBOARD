@@ -4772,10 +4772,36 @@ function newieFold(prev: any, x: any, eventId: number | null, receivedAt: string
   return row;
 }
 
-async function newieHook(req: Request, url: URL) {
+// The hook key (2026-12-03): either the function secret NEWIE_HOOK_KEY, or a key whose SHA-256 the connect workflow
+// stored in the reserved coach row (checkin_drafts '_coach' / 'secret:newie_hook'). Only the hash is ever stored: the
+// key itself lives in the hook URLs Newie holds and nowhere else. (The deploy token cannot write function secrets.)
+const NEWIE_HOOK_ROW_TS = 'secret:newie_hook';
+let newieHashCache: { hash: string; at: number } | null = null;
+async function newieStoredHash(): Promise<string> {
+  if (newieHashCache && Date.now() - newieHashCache.at < 60000) return newieHashCache.hash;
+  const { data } = await admin.from('checkin_drafts').select('draft').eq('client_key', COACH_SETTINGS_KEY).eq('checkin_ts', NEWIE_HOOK_ROW_TS).maybeSingle();
+  const hash = /^[0-9a-f]{64}$/.test(String(data?.draft ?? '')) ? String(data!.draft) : '';
+  newieHashCache = { hash, at: Date.now() };
+  return hash;
+}
+async function newieSha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function newieKeyOk(got: string): Promise<boolean> {
   const want = String(Deno.env.get('NEWIE_HOOK_KEY') ?? '');
+  if (want.length >= 16 && newieSafeEq(got, want)) return true;
+  if (got.length < 32 || got.length > 128) return false;
+  const stored = await newieStoredHash();
+  return !!stored && newieSafeEq(await newieSha256Hex(got), stored);
+}
+async function newieHookReady(): Promise<boolean> {
+  return String(Deno.env.get('NEWIE_HOOK_KEY') ?? '').length >= 16 || !!(await newieStoredHash());
+}
+
+async function newieHook(req: Request, url: URL) {
   const got = String(url.searchParams.get('k') ?? '');
-  if (want.length < 16 || !newieSafeEq(got, want)) return json({ ok: false, error: 'unauthorized' }, 401);
+  if (!(await newieKeyOk(got))) return json({ ok: false, error: 'unauthorized' }, 401);
   const text = await req.text();
   if (text.length > NEWIE_MAX_BYTES) return json({ ok: false, error: 'too_large' }, 413);
   const raw = newieParseBody(text);
@@ -4834,7 +4860,7 @@ async function coachPayments(body: any) {
     payments: sumR.data ?? [],
     unmatched: [...groups.values()],
     lastEventAt: lastR.data?.[0]?.received_at ?? null,
-    hookReady: String(Deno.env.get('NEWIE_HOOK_KEY') ?? '').length >= 16,
+    hookReady: await newieHookReady(),
   });
 }
 

@@ -16,7 +16,7 @@ const js = ts.transpileModule(SRC.slice(a, b), { compilerOptions: { target: ts.S
 const DB = {};
 const reset = () => {
   Object.assign(DB, {
-    newie_events: [], client_payments: [], newie_email_map: [],
+    newie_events: [], client_payments: [], newie_email_map: [], checkin_drafts: [],
     clients: [
       { id: 'c1', storage_key: 'ali_khan', profile_id: 'p1' }, { id: 'c2', storage_key: 'sam_lee', profile_id: 'p2' },
       { id: 'c3', storage_key: 'ravi_p', profile_id: null }, { id: 'c4', storage_key: 'zara_m', profile_id: null },
@@ -78,8 +78,8 @@ const logEfError = (...x) => logs.push(x);
 const ENV = { NEWIE_HOOK_KEY: 'k3y-0123456789abcdef-SECRET', NEWIE_IGNORE_EMAILS: 'omar@lockedin.test' };
 const Deno = { env: { get: (k) => ENV[k] } };
 const M = {};
-new Function('admin', 'ok', 'err', 'json', 'verifyCoachToken', 'logEfError', 'Deno', 'exports',
-  js + '\nObject.assign(exports, { newieHook, coachPayments, coachPaymentLink, newieExtract, newieStatusFromEvent, newieDate });')(admin, ok, err, json, verifyCoachToken, logEfError, Deno, M);
+new Function('admin', 'ok', 'err', 'json', 'verifyCoachToken', 'logEfError', 'Deno', 'COACH_SETTINGS_KEY', 'exports',
+  js + '\nObject.assign(exports, { newieHook, coachPayments, coachPaymentLink, newieExtract, newieStatusFromEvent, newieDate, clearHash: function () { newieHashCache = null; } });')(admin, ok, err, json, verifyCoachToken, logEfError, Deno, '_coach', M);
 
 let pass = 0, fail = 0;
 const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (d !== undefined ? '  -- ' + JSON.stringify(d).slice(0, 400) : '')); } };
@@ -102,7 +102,19 @@ const pay = (k) => DB.client_payments.find((r) => r.client_key === k);
   const saved = ENV.NEWIE_HOOK_KEY; ENV.NEWIE_HOOK_KEY = '';
   t('secret unset on the server -> every call refused (even an empty k)', (await post({}, '&k=')).status === 401 && DB.newie_events.length === 0);
   ENV.NEWIE_HOOK_KEY = 'short'; t('secret too short -> refused', (await post({}, '&k=short')).status === 401);
-  ENV.NEWIE_HOOK_KEY = saved;
+  // the connect workflow's key: only its SHA-256 is stored (reserved coach row), no function secret needed
+  const WF_KEY = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718', sha = (x) => require('crypto').createHash('sha256').update(x).digest('hex');
+  ENV.NEWIE_HOOK_KEY = '';
+  t('no secret and no stored hash: the workflow key is refused, and hookReady is false', (await post({}, '&k=' + WF_KEY)).status === 401 && B(await M.coachPayments({ coachToken: COACH })).hookReady === false);
+  DB.checkin_drafts.push({ client_key: '_coach', checkin_ts: 'secret:newie_hook', action: 'settings', draft: sha(WF_KEY) }); M.clearHash();
+  const viaHash = await post({ email: 'nobody@nowhere.test' }, '&k=' + WF_KEY);
+  t('stored hash: the matching key is accepted with no function secret', viaHash.status === 200 && DB.newie_events.length === 1, viaHash);
+  t('...a different key of the same length is refused', (await post({}, '&k=' + WF_KEY.slice(0, -1) + '1')).status === 401 && DB.newie_events.length === 1);
+  t('...the hash itself is not a key', (await post({}, '&k=' + sha(WF_KEY))).status === 401);
+  t('...and hookReady is true', B(await M.coachPayments({ coachToken: COACH })).hookReady === true);
+  DB.checkin_drafts[0].draft = 'not-a-hash'; M.clearHash();
+  t('a stored value that is not a SHA-256 is ignored', (await post({}, '&k=' + WF_KEY)).status === 401);
+  reset(); M.clearHash(); ENV.NEWIE_HOOK_KEY = saved;
   const big = await post({ pad: 'x'.repeat(300 * 1024) });
   t('oversized body -> 413, nothing stored', big.status === 413 && DB.newie_events.length === 0);
 

@@ -2,11 +2,11 @@
 # Connect Newie (client payments) to the LOCKED IN api
 # ══════════════════════════════════════════════════════════════════════════════
 # Manual only. Omar pastes his Newie token once as the repo secret
-# NEWIE_API_TOKEN (Newie app -> Provider settings), then "Run workflow":
+# NEWIE_API_TOKEN (Newie app -> Settings -> Integrations -> Connect Zapier), then "Run workflow":
 #   test    - is the token good? (nothing is registered, nothing changes)
-#   create  - checks the token, makes a fresh random hook key inside the run, stores it as the api function's
-#             NEWIE_HOOK_KEY secret, then registers the payment / subscription hooks with that key (prints the hook
-#             ids). Nobody ever sees or stores the key anywhere else. Running create again makes a NEW key, so hooks
+#   create  - checks the token, makes a fresh random hook key inside the run, stores only its SHA-256 in the database
+#             (the api checks incoming hooks against it), then registers the payment / subscription hooks with that
+#             key (prints the hook ids). The key itself lives only in the hook URLs Newie holds. Running create again makes a NEW key, so hooks
 #             from an earlier create stop being accepted: remove those with destroy.
 #   destroy - remove one hook by id (from a create run's log)
 # The token and the hook key are never printed (masked here, and scripts/newie_hooks.py masks them too).
@@ -40,36 +40,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Supabase CLI (create only)
-        if: ${{ github.event.inputs.action == 'create' }}
-        uses: supabase/setup-cli@v1
-        with:
-          version: '2.117.0'
-
       - name: Run newie_hooks.py
         env:
           NEWIE_API_TOKEN: ${{ secrets.NEWIE_API_TOKEN }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
           ACTION: ${{ github.event.inputs.action }}
           HOOK_ID: ${{ github.event.inputs.hook_id }}
         run: |
           set -euo pipefail
-          [ -n "${NEWIE_API_TOKEN}" ] || { echo "::error::Add the repo secret NEWIE_API_TOKEN (Newie app -> Provider settings) first"; exit 1; }
+          [ -n "${NEWIE_API_TOKEN}" ] || { echo "::error::Add the repo secret NEWIE_API_TOKEN (Newie app -> Settings -> Integrations -> Connect Zapier) first"; exit 1; }
           case "${ACTION}" in
             test)
               python3 scripts/newie_hooks.py test ;;
             create)
               [ -n "${SUPABASE_PROJECT_REF}" ] || { echo "::error::SUPABASE_PROJECT_REF secret is not set"; exit 1; }
-              [ -n "${SUPABASE_ACCESS_TOKEN}" ] || { echo "::error::SUPABASE_ACCESS_TOKEN secret is not set"; exit 1; }
+              [ -n "${SUPABASE_SERVICE_ROLE_KEY}" ] || { echo "::error::SUPABASE_SERVICE_ROLE_KEY secret is not set"; exit 1; }
               python3 scripts/newie_hooks.py test          # a bad token stops here, before the key changes
               KEY="$(openssl rand -hex 24)"
               echo "::add-mask::${KEY}"
-              f="${RUNNER_TEMP}/newie.env"; umask 077; printf 'NEWIE_HOOK_KEY=%s\n' "${KEY}" > "$f"
-              supabase secrets set --env-file "$f" --project-ref "${SUPABASE_PROJECT_REF}" > /dev/null
-              rm -f "$f"
-              echo "A fresh hook key is set on the api function."
-              sleep 20                                     # give the function a moment to pick the new secret up
+              HASH="$(printf '%s' "${KEY}" | sha256sum | cut -d' ' -f1)"
+              # only the SHA-256 goes into the database (reserved coach row); the api checks incoming hooks against it
+              code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+                "https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1/checkin_drafts?on_conflict=client_key,checkin_ts" \
+                -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+                -H "Content-Type: application/json" -H "Prefer: resolution=merge-duplicates,return=minimal" \
+                -d "{\"client_key\":\"_coach\",\"checkin_ts\":\"secret:newie_hook\",\"action\":\"settings\",\"for_coach\":[],\"draft\":\"${HASH}\"}")"
+              [ "${code}" = "201" ] || [ "${code}" = "200" ] || [ "${code}" = "204" ] || { echo "::error::could not store the hook key hash (HTTP ${code})"; exit 1; }
+              echo "The hook key's hash is stored."
+              sleep 65                                     # the api caches the hash for 60 seconds
               export NEWIE_RECEIVER_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/api?type=newieHook&k=${KEY}"
               python3 scripts/newie_hooks.py create ;;
             destroy)
