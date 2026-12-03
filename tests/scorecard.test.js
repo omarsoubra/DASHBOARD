@@ -11,7 +11,7 @@ const sc = SRC.indexOf('const SC_WEEKS'), scEnd = SRC.indexOf('async function sc
 const mo = SRC.indexOf('function scMoney('), moEnd = SRC.indexOf('async function coachScorecard');
 if (from < 0 || to < 0 || sc < 0 || scEnd < 0) throw new Error('locate source');
 const js = ts.transpileModule(SRC.slice(from, to) + '\n' + SRC.slice(sc, scEnd) + '\n' + SRC.slice(mo, moEnd), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-const M = new Function(js + '\nreturn { scMoney, scWeeks, scBuild, scOnBooks, hbStats, hbAddDays, SC_WEEKS, SC_LEAD };')();
+const M = new Function(js + '\nreturn { scMoney, scTrend, scGoal, scWeeks, scBuild, scOnBooks, hbStats, hbAddDays, SC_WEEKS, SC_LEAD };')();
 let pass = 0, fail = 0;
 const t = (name, ok, extra) => { if (ok) pass++; else { fail++; console.log('  FAIL ' + name + (extra !== undefined ? '  -- ' + JSON.stringify(extra) : '')); } };
 
@@ -86,6 +86,37 @@ t('read only: no insert / update / upsert / delete', !/\.(insert|update|upsert|d
 t('history comes from saved rosters; a save far smaller than today is ignored (wiped browser)', /roster_snapshots/.test(ros) && /gte\('client_count', min\)/.test(ros) && /SC_MIN_SHARE/.test(ros));
 t('internal accounts are hidden', /is_internal === true/.test(body));
 t('goals are saved with the coach rules, within bounds', /goalActive: \[0, 500\], goalNewWeek: \[0, 50\], goalChurn4Pct: \[0, 50\], goalCheckinPct: \[0, 100\], goalOnTrackPct: \[0, 100\]/.test(SRC));
+// ── results: on track for their goal, from the 4-week weight trend (2026-12-04) ──
+{
+  const E = '2026-11-29', day = (n) => M.hbAddDays(E, -n);
+  const ser = (pairs) => pairs.map((x) => ({ day: day(x[0]), kg: x[1] }));
+  t('goal: lose / gain from start and goal weight; no goal when they are missing or within 0.5 kg', M.scGoal({ startWeight: 90, goalWeight: 80 }) === 'lose' && M.scGoal({ startWeight: 67, goalWeight: 72 }) === 'gain' && M.scGoal({ startWeight: 80, goalWeight: 80.3 }) === null && M.scGoal({ startWeight: 80 }) === null && M.scGoal({}) === null);
+  const down = M.scTrend(ser([[27, 90], [20, 89.5], [13, 89], [6, 88.5], [0, 88.07]]), E);
+  t('trend: least-squares slope in kg a week over the 28 days (about half a kilo down), with the last 7 days\' average', down && down.n === 5 && Math.abs(down.perWeek + 0.5) < 0.03 && down.last7 === 88.3, down);
+  t('trend: fewer than 4 weigh-in days -> not assessed', M.scTrend(ser([[20, 90], [10, 89.5], [0, 89]]), E) === null);
+  t('trend: 4 weigh-ins but all inside 2 weeks -> not assessed', M.scTrend(ser([[9, 90], [6, 89.8], [3, 89.6], [0, 89.5]]), E) === null);
+  t('trend: weigh-ins outside the 28 days or after the date are ignored; two on a day count once (the later)', (function () { const x = M.scTrend(ser([[40, 99], [27, 90], [27, 90.2], [14, 89.6], [7, 89.3], [0, 89], [-2, 70]]), E); return x && x.n === 4 && x.perWeek < 0; })());
+  t('trend: nonsense values are dropped', M.scTrend(ser([[27, 0], [20, 'x'], [13, 5], [6, 900], [0, 88]]), E) === null);
+  // in a build: amy losing (on track), ben flat (off), cat gaining but wants to lose (off), dan at goal, eve too few weigh-ins, fay no goal
+  const cl = (key, o) => Object.assign({ storageKey: key, displayName: key[0].toUpperCase() + key.slice(1), programStatus: 'active', startDate: '2026-06-01' }, o || {});
+  const ros = W.map(() => [cl('amy', { startWeight: 90, goalWeight: 80 }), cl('ben', { startWeight: 90, goalWeight: 80 }), cl('cat', { startWeight: 70, goalWeight: 65 }), cl('dan', { startWeight: 85, goalWeight: 80 }),
+    cl('eve', { startWeight: 60, goalWeight: 55 }), cl('fay', {}), cl('gil', { startWeight: 67, goalWeight: 72 })]);
+  const e9 = W[9].end, d9 = (n) => M.hbAddDays(e9, -n), s9 = (pairs) => pairs.map((x) => ({ day: d9(x[0]), kg: x[1] }));
+  const weights = { amy: s9([[27, 88], [20, 87.5], [13, 87], [6, 86.5], [0, 86]]), ben: s9([[27, 88], [20, 88.05], [13, 87.95], [6, 88], [0, 88]]), cat: s9([[27, 68], [20, 68.3], [13, 68.6], [0, 69]]),
+    dan: s9([[27, 80.2], [20, 80.1], [13, 80], [6, 79.9], [0, 79.9]]), eve: s9([[3, 59], [0, 58.8]]), gil: s9([[27, 68], [18, 68.4], [9, 68.9], [0, 69.4]]) };
+  const B = M.scBuild(W, ros, ros[0], { days: {}, checkins: {}, opts: {}, weights, stallKg14: 0.3 }, new Set());
+  const res = B[9 - 3].results;
+  t('results: 5 assessed, 3 on track (60%)', res && res.assessed === 5 && res.on === 3 && res.pct === 60, res);
+  t('results: on track = moving toward the goal faster than the stalled rule, or already at the goal weight', JSON.stringify(res.onList.map((x) => x.name)) === JSON.stringify(['Amy', 'Dan', 'Gil']) && res.onList[1].atGoal === true && res.onList[0].atGoal === false && res.onList[2].goal === 'gain', res.onList);
+  t('results: off track = flat, or moving the wrong way, each with its trend', JSON.stringify(res.off.map((x) => x.name)) === JSON.stringify(['Ben', 'Cat']) && Math.abs(res.off[0].perWeek) < 0.05 && res.off[1].perWeek > 0 && res.off[1].goal === 'lose', res.off);
+  t('results: too few weigh-ins and no goal weight are listed apart, never counted as off track', JSON.stringify(res.noData) === JSON.stringify(['Eve']) && JSON.stringify(res.noGoal) === JSON.stringify(['Fay']) && res.stallPerWeek === 0.15, res);
+  const strict = M.scBuild(W, ros, ros[0], { days: {}, checkins: {}, opts: {}, weights, stallKg14: 1.4 }, new Set())[9 - 3].results;
+  t('results: the line is the coach\'s own "stalled" rule (a stricter rule puts fewer on track)', strict.on === 1 && strict.onList[0].name === 'Dan' && strict.stallPerWeek === 0.7, strict);
+  t('results: without weigh-in data the row is unknown, not 0%', M.scBuild(W, ros, ros[0], { days: {}, checkins: {}, opts: {} }, new Set())[9 - 3].results === null);
+  const none = M.scBuild(W, ros, ros[0], { days: {}, checkins: {}, opts: {}, weights: {}, stallKg14: 0.3 }, new Set())[9 - 3].results;
+  t('results: nobody assessable -> no percentage, everyone under "not enough data"', none.assessed === 0 && none.pct === null && none.noData.length === 6, none);
+  t('wiring: weigh-ins come from the weigh-in log and check-ins, and the stalled rule from the saved coach rules', /from\('weight_logs'\)\.select\('client_key, logged_at, weight_kg'\)/.test(body) && /from\('check_ins'\)\.select\('client_key, submitted_at, weight_kg'\)/.test(body) && /stallKg14\)/.test(body) && /scBuild\(weeks, rosters\.slice\(1\), rosters\[0\], \{ days, checkins, opts, weights, stallKg14 \}, hidden\)/.test(body));
+}
 // ── money from Newie ──
 {
   const wk = [{ start: '2026-11-16', end: '2026-11-22' }, { start: '2026-11-23', end: '2026-11-29' }, { start: '2026-11-30', end: '2026-12-06' }];

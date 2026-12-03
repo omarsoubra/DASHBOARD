@@ -5581,6 +5581,32 @@ const SC_WEEKS = 8;                // columns shown: 7 finished weeks + this wee
 const SC_LEAD = 3;                 // earlier weeks read only for the 4-week churn
 const SC_ON_TRACK = 70;            // same green line as the score everywhere else
 const SC_MIN_SHARE = 0.4;          // a saved roster under 40% of today's size is a bad save (wiped browser), not history
+// "On track for their goal" (Omar 2026-12-04, from CoachVault's scorecard): results, not effort. A client is ASSESSED for a
+// week when they have a goal direction (start and goal weight on the roster differ by 0.5 kg or more) and at least
+// SC_TREND_MIN weigh-in days over SC_TREND_DAYS that span SC_TREND_SPAN days or more. Their trend is the least-squares
+// slope of those weigh-ins in kg a week. ON TRACK = the trend moves toward the goal faster than the coach's own "stalled"
+// rule (stallKg14 kg in 14 days, default 0.3), or their last 7 days already average at or past the goal weight.
+const SC_TREND_DAYS = 28, SC_TREND_MIN = 4, SC_TREND_SPAN = 14, SC_STALL_KG14 = 0.3;
+/** Pure. weighs: one client's weigh-ins [{ day, kg }] (any order, several a day allowed: the last of the day is used). */
+function scTrend(weighs: { day: string; kg: number }[], end: string): { n: number; perWeek: number; last7: number | null } | null {
+  const from = hbAddDays(end, -(SC_TREND_DAYS - 1)), by: Record<string, number> = {};
+  for (const w of weighs ?? []) { const v = Number(w?.kg); if (w?.day && w.day >= from && w.day <= end && Number.isFinite(v) && v > 20 && v < 400) by[w.day] = v; }
+  const dd = Object.keys(by).sort();
+  if (dd.length < SC_TREND_MIN) return null;
+  const t0 = Date.parse(dd[0] + 'T00:00:00Z'), xs = dd.map((d) => (Date.parse(d + 'T00:00:00Z') - t0) / 86400000), ys = dd.map((d) => by[d]);
+  if (xs[xs.length - 1] < SC_TREND_SPAN) return null;
+  const n = xs.length, mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+  let num = 0, den = 0; for (let i = 0; i < n; i++) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) ** 2; }
+  if (!(den > 0)) return null;
+  const wk = dd.filter((d) => d >= hbAddDays(end, -6)).map((d) => by[d]);
+  return { n, perWeek: Math.round(700 * num / den) / 100, last7: wk.length ? Math.round(10 * wk.reduce((a, b) => a + b, 0) / wk.length) / 10 : null };
+}
+/** Pure. 'lose' | 'gain' from the roster's start and goal weight; null when there is no real goal to judge against. */
+function scGoal(c: any): 'lose' | 'gain' | null {
+  const a = Number(c?.startWeight), b = Number(c?.goalWeight);
+  if (!(a > 0) || !(b > 0) || Math.abs(b - a) < 0.5) return null;
+  return b < a ? 'lose' : 'gain';
+}
 function scOnBooks(c: any): boolean {          // same rule as the dashboard's "Active clients" number
   if (!c || !c.storageKey) return false;
   if (c.accessStatus === 'revoked') return false;
@@ -5597,7 +5623,8 @@ function scWeeks(today: string): { start: string; end: string; partial: boolean;
 /** Pure (tests/scorecard.test.js). rosters[i] = the roster at the end of weeks[i] (null = no save that old);
  *  baseline = the roster at the end of the week before weeks[0]. */
 function scBuild(weeks: { start: string; end: string; partial: boolean; lead: boolean }[], rosters: (any[] | null)[], baseline: any[] | null,
-                 data: { days: Record<string, Record<string, HbDay>>; checkins: Record<string, string[]>; opts: Record<string, any> },
+                 data: { days: Record<string, Record<string, HbDay>>; checkins: Record<string, string[]>; opts: Record<string, any>;
+                         weights?: Record<string, { day: string; kg: number }[]>; stallKg14?: number },
                  hidden: Set<string>) {
   const index = (r: any[] | null) => {
     if (!Array.isArray(r)) return null;
@@ -5612,7 +5639,7 @@ function scBuild(weeks: { start: string; end: string; partial: boolean; lead: bo
   weeks.forEach((w, i) => {
     const cur = maps[i], prev = i ? maps[i - 1] : base;
     const row: any = { start: w.start, end: w.end, partial: w.partial, known: !!cur, active: null, added: null, lost: null, churn4Pct: null,
-      due: null, checkins: null, checkinPct: null, onTrack: null, onTrackPct: null, avgScore: null, quiet: null };
+      due: null, checkins: null, checkinPct: null, onTrack: null, onTrackPct: null, avgScore: null, quiet: null, results: null };
     if (!cur) { lostN.push(null); if (!w.lead) out.push(row); return; }
     const on = Object.keys(cur).filter((k) => scOnBooks(cur[k]));
     row.active = on.length;
@@ -5651,6 +5678,23 @@ function scBuild(weeks: { start: string; end: string; partial: boolean; lead: bo
         for (let d = w.start; d <= w.end; d = hbAddDays(d, 1)) { const x = dd[d]; if (x && (x.weigh || x.meal || x.workout || (x.ticks ?? []).length)) return false; }
         return true;
       }).map((k) => name(cur[k], k)).sort(byName);
+      // results: who is actually moving toward their goal (only when weigh-ins were read at all)
+      if (data.weights) {
+        const stall = (Number(data.stallKg14) > 0 ? Number(data.stallKg14) : SC_STALL_KG14) / 2;      // kg a week
+        const on: any[] = [], off: any[] = [], noData: string[] = [], noGoal: string[] = [];
+        for (const k of due) {
+          const goal = scGoal(cur[k]), nm = name(cur[k], k);
+          if (!goal) { noGoal.push(nm); continue; }
+          const t = scTrend(data.weights[k] ?? [], w.end);
+          if (!t) { noData.push(nm); continue; }
+          const gw = Number(cur[k].goalWeight), there = t.last7 != null && (goal === 'lose' ? t.last7 <= gw : t.last7 >= gw);
+          const moving = goal === 'lose' ? t.perWeek <= -stall : t.perWeek >= stall;
+          (there || moving ? on : off).push({ name: nm, goal, perWeek: t.perWeek, atGoal: there });
+        }
+        const assessed = on.length + off.length;
+        row.results = { on: on.length, assessed, pct: assessed ? Math.round(1000 * on.length / assessed) / 10 : null,
+          onList: on.sort(byName), off: off.sort(byName), noData: noData.sort(), noGoal: noGoal.sort(), stallPerWeek: Math.round(stall * 100) / 100 };
+      }
     }
     out.push(row);
   });
@@ -5691,18 +5735,28 @@ async function coachScorecard(body: any) {
   if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
   const today = sydneyDate(Date.now()), weeks = scWeeks(today), first = weeks.find((w) => !w.lead)!;
   const lookback = SC_WEEKS * 7 + 7, raw: Record<string, any> = {};
-  const [rosters, , ci, cl] = await Promise.all([
+  const wSince = new Date(Date.parse(first.start + 'T00:00:00Z') - (SC_TREND_DAYS + 1) * 86400000).toISOString();
+  const [rosters, , ci, cl, wl, wci, rules] = await Promise.all([
     scRosters([hbAddDays(weeks[0].start, -1), ...weeks.map((w) => w.end)], today),
     hbReport(null, today, lookback, raw),
     pagedRows(() => admin.from('check_ins').select('client_key, submitted_at').gte('submitted_at', new Date(Date.parse(first.start + 'T00:00:00Z') - 86400000).toISOString())
       .order('submitted_at', { ascending: true })),
     admin.from('clients').select('storage_key, is_internal'),
+    pagedRows(() => admin.from('weight_logs').select('client_key, logged_at, weight_kg').gte('logged_at', wSince).order('logged_at', { ascending: true })),
+    pagedRows(() => admin.from('check_ins').select('client_key, submitted_at, weight_kg').gte('submitted_at', wSince).order('submitted_at', { ascending: true })),
+    admin.from('checkin_drafts').select('draft').eq('client_key', COACH_SETTINGS_KEY).eq('checkin_ts', COACH_SETTINGS_TS).maybeSingle(),
   ]);
+  // weigh-ins per client (the weigh-in log and the weight typed into a check-in), oldest first so the last of a day wins
+  const weights: Record<string, { day: string; kg: number }[]> = {};
+  const wRows = [...((wl as any).data ?? []).map((r: any) => ({ k: r.client_key, t: r.logged_at, kg: r.weight_kg })), ...((wci as any).data ?? []).map((r: any) => ({ k: r.client_key, t: r.submitted_at, kg: r.weight_kg }))]
+    .filter((r) => r.k && r.t && r.kg != null).sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
+  for (const r of wRows) (weights[String(r.k).toLowerCase()] ??= []).push({ day: sydneyDate(Date.parse(r.t)), kg: Number(r.kg) });
+  let stallKg14 = SC_STALL_KG14; try { const sv = Number(JSON.parse((rules as any).data?.draft || '{}')?.stallKg14); if (sv > 0) stallKg14 = sv; } catch (_) { /* default */ }
   const hidden = new Set<string>((cl.data ?? []).filter((c: any) => c.is_internal === true && c.storage_key).map((c: any) => String(c.storage_key).toLowerCase()));
   const checkins: Record<string, string[]> = {}, days: Record<string, Record<string, HbDay>> = {}, opts: Record<string, any> = {};
   for (const r of ci.data ?? []) (checkins[String(r.client_key).toLowerCase()] ??= []).push(sydneyDate(Date.parse(r.submitted_at)));
   for (const [k, v] of Object.entries(raw)) { days[k.toLowerCase()] = v.days; opts[k.toLowerCase()] = v; }
-  const out = scBuild(weeks, rosters.slice(1), rosters[0], { days, checkins, opts }, hidden);
+  const out = scBuild(weeks, rosters.slice(1), rosters[0], { days, checkins, opts, weights, stallKg14 }, hidden);
   // money from Newie: never allowed to break the rest of the scorecard
   let newieSince: string | null = null;
   try {

@@ -15591,7 +15591,8 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       var one = function (x) { return x.name + ' ' + x.now + (x.before ? ' (was ' + x.before + ')' : ''); };
       if (ups.length) add('Training', 'good', ups.length + ' lift' + (ups.length === 1 ? '' : 's') + ' moved up', ups.slice(0, 3).map(one).join(' · ') + (ups.length > 3 ? ' · and ' + (ups.length - 3) + ' more' : ''));
       if (downs.length) add('Training', 'watch', downs.length + ' lift' + (downs.length === 1 ? '' : 's') + ' went backwards', downs.slice(0, 3).map(one).join(' · ') + (downs.length > 3 ? ' · and ' + (downs.length - 3) + ' more' : '') + '. Ask why: sleep, food, or form?');
-      if (swaps.length) add('Training', 'info', swaps.length + ' exercise' + (swaps.length === 1 ? '' : 's') + ' swapped', swaps.slice(0, 3).map(function (x) { return x.name + (x.was ? ' for ' + x.was : ''); }).join(' · '));
+      var swapSeen = {}, swapU = swaps.map(function (x) { return x.name + (x.was ? ' for ' + x.was : ''); }).filter(function (t) { if (swapSeen[t]) return false; swapSeen[t] = 1; return true; });   // the same swap on two days is one point
+      if (swapU.length) add('Training', 'info', swapU.length + ' exercise' + (swapU.length === 1 ? '' : 's') + ' swapped', swapU.slice(0, 3).join(' · ') + (swapU.length > 3 ? ' · and ' + (swapU.length - 3) + ' more' : ''));
       if (w && w.done > 0 && !rows.length) add('Training', 'watch', 'Sessions marked done with no sets logged', 'There is no way to see progress. Ask them to log weight and reps.');
     }
     // ── food ──
@@ -18556,6 +18557,8 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
 .sc-goal.unset { font-weight: 500; color: var(--v2-muted); }
 .sc-goal-in { width: 64px; padding: 3px 6px; border: 1px solid var(--v2-ink); border-radius: 8px; font: inherit; text-align: center; background: var(--v2-card); color: var(--v2-ink); }
 .sc-det { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.sc-t tr.sc-sec th { text-align: left; padding: 10px 10px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--v2-muted); background: var(--v2-ws); border-top: 1px solid var(--v2-line); position: sticky; left: 0; }
+.sc-t td.none small { display: block; font-size: 10.5px; color: var(--v2-muted); font-weight: 400; }
 .sc-det > div { background: var(--v2-card); border: 1px solid var(--v2-line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
 .sc-det h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--v2-muted); }
 .sc-det ul { margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.6; }
@@ -18581,18 +18584,24 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
   var SC = { data: null, at: 0, loading: false, failed: false, sel: null, edit: null }, TTL = 5 * 60e3;
   // dir 1 = at least the goal, -1 = at most. grow = adds up through the week, so "this week so far" is not judged.
   var ROWS = [
-    { id: 'active', label: 'Clients on the books', goal: 'goalActive', dir: 1, val: function (w) { return w.active; } },
-    { id: 'added', label: 'New', goal: 'goalNewWeek', dir: 1, grow: true, val: function (w) { return len(w.added); } },
-    { id: 'lost', label: 'Lost', val: function (w) { return len(w.lost); }, tone: function (v) { return v > 0 ? 'miss' : ''; } },
-    { id: 'churn', label: 'Churn', hint: 'lost over 4 weeks', goal: 'goalChurn4Pct', dir: -1, unit: '%', val: function (w) { return w.churn4Pct; } },
-    { id: 'checkin', label: 'Check-ins in', goal: 'goalCheckinPct', dir: 1, grow: true, unit: '%', val: function (w) { return w.checkinPct; }, sub: function (w) { return w.checkins + ' of ' + w.due; } },
-    { id: 'ontrack', label: 'On track', hint: 'score 70 or more', goal: 'goalOnTrackPct', dir: 1, unit: '%', val: function (w) { return w.onTrackPct; }, sub: function (w) { return w.onTrack + ' of ' + w.due; } },
-    { id: 'score', label: 'Average score', hint: 'out of 100', val: function (w) { return w.avgScore; } },
-    { id: 'quiet', label: 'Logged nothing', hint: 'all week', val: function (w) { return len(w.quiet); } },
+    { sec: 'Growth', id: 'active', label: 'Clients on the books', goal: 'goalActive', dir: 1, val: function (w) { return w.active; } },
+    { sec: 'Growth', id: 'added', label: 'New', goal: 'goalNewWeek', dir: 1, grow: true, val: function (w) { return len(w.added); } },
+    { sec: 'Growth', id: 'lost', label: 'Lost', val: function (w) { return len(w.lost); }, tone: function (v) { return v > 0 ? 'miss' : ''; } },
+    { sec: 'Growth', id: 'churn', label: 'Churn', hint: 'lost over 4 weeks', goal: 'goalChurn4Pct', dir: -1, unit: '%', val: function (w) { return w.churn4Pct; } },
+    // results (2026-12-04): who is moving toward their goal weight, from their own 4-week weight trend. Not effort.
+    { sec: 'Results', id: 'results', label: 'On track for their goal', hint: '4-week weight trend', goal: 'goalOnTrackPct', dir: 1, unit: '%',
+      val: function (w) { return w.results ? w.results.pct : null; },
+      sub: function (w) { var r = w.results; return r ? r.on + ' of ' + r.assessed + ' assessed' : ''; },
+      sub2: function (w) { var r = w.results, nd = r ? r.noData.length + r.noGoal.length : 0; return nd ? nd + ' not enough data' : ''; },
+      none: function (w) { var r = w.results; return r && !r.assessed ? (r.noData.length + r.noGoal.length) + ' not enough data' : ''; } },
+    { sec: 'Delivery', id: 'checkin', label: 'Check-ins in', goal: 'goalCheckinPct', dir: 1, grow: true, unit: '%', val: function (w) { return w.checkinPct; }, sub: function (w) { return w.checkins + ' of ' + w.due; } },
+    { sec: 'Delivery', id: 'ontrack', label: 'Logging well', hint: 'score 70 or more', unit: '%', val: function (w) { return w.onTrackPct; }, sub: function (w) { return w.onTrack + ' of ' + w.due; } },
+    { sec: 'Delivery', id: 'score', label: 'Average score', hint: 'out of 100', val: function (w) { return w.avgScore; } },
+    { sec: 'Delivery', id: 'quiet', label: 'Logged nothing', hint: 'all week', val: function (w) { return len(w.quiet); } },
     // money, from Newie (2026-12-04). Its own history: nothing before the day Newie was connected.
-    { id: 'cash', label: 'Cash collected', hint: 'from Newie', money: true, val: function (w) { return w.money ? money(w.money.cash) : null; }, sub: function (w) { return w.money && w.money.since ? 'from ' + dm(w.money.since) : ''; } },
-    { id: 'payers', label: 'Clients who paid', money: true, val: function (w) { return w.money ? w.money.payers : null; } },
-    { id: 'payfail', label: 'Payments failed', hint: 'or overdue', money: true, val: function (w) { return w.money ? w.money.failed.length : null; }, tone: function (v) { return v > 0 ? 'miss' : ''; } },
+    { sec: 'Money', id: 'cash', label: 'Cash collected', hint: 'from Newie', money: true, val: function (w) { return w.money ? money(w.money.cash) : null; }, sub: function (w) { return w.money && w.money.since ? 'from ' + dm(w.money.since) : ''; } },
+    { sec: 'Money', id: 'payers', label: 'Clients who paid', money: true, val: function (w) { return w.money ? w.money.payers : null; } },
+    { sec: 'Money', id: 'payfail', label: 'Payments failed', hint: 'or overdue', money: true, val: function (w) { return w.money ? w.money.failed.length : null; }, tone: function (v) { return v > 0 ? 'miss' : ''; } },
   ];
   function money(n) { n = Number(n) || 0; return '$' + (Math.round(n) === n ? n : n.toFixed(2)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function rule(id) { return (typeof COACH_RULES !== 'undefined' ? COACH_RULES : []).filter(function (r) { return r.id === id; })[0] || null; }
@@ -18609,11 +18618,12 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
   }
   function cell(row, w, i) {
     var v = (w.known || row.money) ? row.val(w) : null, cls = i === SC.sel ? ' sel' : '';
+    if (v == null && row.none && w.known && row.none(w)) return '<td class="none' + cls + '"><b>–</b><small>' + esc(row.none(w)) + '</small></td>';
     if (v == null) return '<td class="none' + cls + '"' + (row.money ? ' title="Nothing from Newie for this week (payments are counted from the day Newie was connected)"' : w.known ? '' : ' title="No saved client list this far back"') + '><b>–</b></td>';
     var g = goalOf(row), t = '';
     if (row.tone) t = row.tone(v);
     else if (g > 0 && !(row.grow && w.partial)) t = (row.dir > 0 ? v >= g : v <= g) ? 'ok' : 'miss';
-    return '<td class="' + t + cls + '"><b>' + esc(v) + (row.unit || '') + '</b>' + (row.sub && row.sub(w) ? '<small>' + esc(row.sub(w)) + '</small>' : '') + '</td>';
+    return '<td class="' + t + cls + '"><b>' + esc(v) + (row.unit || '') + '</b>' + (row.sub && row.sub(w) ? '<small>' + esc(row.sub(w)) + '</small>' : '') + (row.sub2 && row.sub2(w) ? '<small>' + esc(row.sub2(w)) + '</small>' : '') + '</td>';
   }
   function goalCell(row) {
     if (!row.goal) return '<td class="sc-g"></td>';
@@ -18640,6 +18650,10 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       list('New', w.added, function (x) { return '<li>' + esc(x.name) + (x.back ? ' <small>back again</small>' : '') + '</li>'; }, 'Nobody new.') +
       list('Lost', w.lost, function (x) { return '<li>' + esc(x.name) + (x.reason ? ' <small>' + esc(String(x.reason).replace(/_/g, ' ')) + '</small>' : '') + '</li>'; }, 'Nobody lost.') +
       list('Logged nothing', w.quiet, function (x) { return '<li>' + esc(x) + '</li>'; }, 'Everyone logged something.') +
+      (w.results ? list('Off track', w.results.off, function (x) { return '<li>' + esc(x.name) + ' <small>' + (x.perWeek > 0 ? '+' : x.perWeek < 0 ? '−' : '') + Math.abs(x.perWeek).toFixed(2) + ' kg a week, wants to ' + (x.goal === 'lose' ? 'lose' : 'gain') + '</small></li>'; }, w.results.assessed ? 'Everyone assessed is on track.' : 'Nobody could be assessed.') +
+        list('On track', w.results.onList, function (x) { return '<li>' + esc(x.name) + ' <small>' + (x.atGoal ? 'at goal weight' : (x.perWeek > 0 ? '+' : '−') + Math.abs(x.perWeek).toFixed(2) + ' kg a week') + '</small></li>'; }, 'Nobody yet.') +
+        list('Not enough weigh-ins', w.results.noData, function (x) { return '<li>' + esc(x) + '</li>'; }, 'Everyone with a goal has enough weigh-ins.') +
+        (w.results.noGoal.length ? list('No goal weight set', w.results.noGoal, function (x) { return '<li>' + esc(x) + '</li>'; }, '') : '') : '') +
       (w.money && w.money.failed.length ? list('Payment failed or overdue', w.money.failed, function (x) { return '<li>' + esc(x) + '</li>'; }, '') : '') + '</div>';
   }
   function render() {
@@ -18649,13 +18663,16 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     var head = '<tr><th class="sc-m"></th><th>Goal</th>' + ws.map(function (w, i) {
       return '<th><button type="button" class="sc-wk' + (i === SC.sel ? ' sel' : '') + '" data-sc-week="' + i + '" aria-pressed="' + (i === SC.sel) + '"><b>' + (w.partial ? 'This week' : dm(w.start)) + '</b><small>' + (w.partial ? 'so far' : 'to ' + dm(w.end)) + '</small></button></th>';
     }).join('') + '</tr>';
+    var lastSec = null;
     var body = ROWS.map(function (row) {
-      return '<tr data-sc-row="' + row.id + '"><th class="sc-m" scope="row">' + esc(row.label) + (row.hint ? '<small>' + esc(row.hint) + '</small>' : '') + '</th>' + goalCell(row) + ws.map(function (w, i) { return cell(row, w, i); }).join('') + '</tr>';
+      var secRow = row.sec !== lastSec ? '<tr class="sc-sec"><th colspan="' + (ws.length + 2) + '" scope="colgroup">' + esc(row.sec) + '</th></tr>' : ''; lastSec = row.sec;
+      return secRow + '<tr data-sc-row="' + row.id + '"><th class="sc-m" scope="row">' + esc(row.label) + (row.hint ? '<small>' + esc(row.hint) + '</small>' : '') + '</th>' + goalCell(row) + ws.map(function (w, i) { return cell(row, w, i); }).join('') + '</tr>';
     }).join('');
     box.innerHTML = summary(ws) + '<div class="sc-wrap"><table class="sc-t"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
       '<div class="sc-dh">' + (sel && sel.partial ? 'This week so far' : sel ? 'Week of ' + dm(sel.start) + ' to ' + dm(sel.end) : '') + '</div>' + detail(sel) +
       '<p class="sc-foot">Weeks run Monday to Sunday. Check-ins, on track and score count clients who were coached for the whole week (not paused, started by the Monday). ' +
       'Churn is everyone lost over 4 weeks against the clients you had when those 4 weeks began. Tap a week to see the names, tap a goal to change it. ' +
+      'On track for their goal uses each client\'s weigh-ins over the 4 weeks to that date: they count as on track when the trend moves toward their goal weight faster than your "stalled" rule' + (sel && sel.results ? ' (' + sel.results.stallPerWeek.toFixed(2) + ' kg a week)' : '') + ', or they are already there. It needs 4 weigh-in days across 2 weeks or more; fewer is "not enough data". ' +
       'Money comes from Newie and is counted from ' + (SC.data.newieSince ? 'the day it was connected (' + dm(SC.data.newieSince) + ')' : 'the first payment after it was connected') + '; cash clients are not in it.</p>';
     var wrap = box.querySelector('.sc-wrap'); if (wrap) wrap.scrollLeft = keep == null ? wrap.scrollWidth : keep;   // a narrow screen opens on the newest weeks
     var inp = box.querySelector('.sc-goal-in'); if (inp) { inp.focus(); inp.select(); }

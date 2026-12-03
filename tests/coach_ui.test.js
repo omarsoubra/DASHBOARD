@@ -231,6 +231,11 @@ const INIT = String.raw`
           return { start: st, end: last ? scToday : scAdd(st, 6), partial: last, known: true, active: a, added: i === 1 ? null : scNew[i], lost: i === 1 ? null : scLost[i], churn4Pct: i < 4 ? null : (i === 7 ? 2.4 : 0),
             due: due, checkins: Math.round(due * scChk[i] / 100), checkinPct: scChk[i], onTrack: Math.round(due * scOn[i] / 100), onTrackPct: scOn[i], avgScore: scOn[i] - 4, quiet: last ? ['Marcus B', 'Nina R'] : [] };
         });
+        // results: on track for their goal from the 4-week weight trend (none assessable in the oldest known week)
+        scWk.forEach(function (w, i) { if (!w.known) { w.results = null; return; }
+          w.results = i === 1 ? { on: 0, assessed: 0, pct: null, onList: [], off: [], noData: ['Amy A', 'Ben B', 'Cy C'], noGoal: ['Dee D'], stallPerWeek: 0.15 }
+            : { on: i === 7 ? 3 : 5, assessed: 7, pct: i === 7 ? 42.9 : 71.4, onList: [{ name: 'Leila H', goal: 'lose', perWeek: -0.42, atGoal: false }, { name: 'Jo P', goal: 'lose', perWeek: 0.05, atGoal: true }, { name: 'Ray D', goal: 'gain', perWeek: 0.2, atGoal: false }],
+                off: [{ name: 'Tess <i>W</i>', goal: 'lose', perWeek: 0.18, atGoal: false }, { name: 'Sam T', goal: 'gain', perWeek: -0.05, atGoal: false }], noData: ['Marcus B', 'Nina R'], noGoal: ['Omar K'], stallPerWeek: 0.15 }; });
         // money from Newie: connected in the second-last week (mid-week), nothing before
         scWk.forEach(function (w, i) { w.money = i < 6 ? null : i === 6 ? { cash: 1250.5, payers: 9, failed: [], since: scAdd(w.start, 2) } : { cash: 840, payers: 6, failed: ['Ravi <i>P</i>'], since: null }; });
         return { ok: true, today: scToday, onTrackAt: 70, newieSince: scAdd(scWk[6].start, 2), weeks: scWk };
@@ -1544,7 +1549,16 @@ const knownBug = (name, holds, detail) => {
         t('money rows from Newie: cash, clients who paid, payments failed; a dash before Newie was connected', /Cash collected/.test(cashRow) && /\$1,250\.50\s*from \d+ \w+/.test(cashRow) && /\$840/.test(cashRow) && (cashRow.match(/–/g) || []).length === 6
           && /9\s*6\s*$/.test((await txt('#v2-scorecard tr[data-sc-row="payers"]')).trim()) && /0\s*1\s*$/.test(failRow.trim()) && (await count('#v2-scorecard tr[data-sc-row="payfail"] td.miss')) === 1, [cashRow, failRow]);
         t('this week\'s names include who has a failed or overdue payment (escaped), and the note says where money comes from', /Payment failed or overdue · 1\s*Ravi <i>P<\/i>/i.test(await txt('#v2-scorecard .sc-det')) && /Money comes from Newie/.test(await txt('#v2-scorecard .sc-foot')) && (await count('#v2-scorecard .sc-det i')) === 0);
-        t('11 rows in plain words', (await count('#v2-scorecard tr[data-sc-row]')) === 11 && /Clients on the books/.test(await txt('#v2-scorecard tr[data-sc-row="active"] th')) && /Logged nothing/.test(await txt('#v2-scorecard tr[data-sc-row="quiet"] th')));
+        const resRow = ((await txt('#v2-scorecard tr[data-sc-row="results"]')) || '').replace(/\s+/g, ' ');
+        t('results row: "On track for their goal" from the 4-week weight trend, a goal of 70%, with how many were assessed', /On track for their goal 4-week weight trend 70%/.test(resRow) && /71\.4% 5 of 7 assessed 3 not enough data/.test(resRow) && /42\.9% 3 of 7 assessed 3 not enough data/.test(resRow), resRow);
+        t('results row: under the goal is red, over is green, and a week nobody could be assessed says so instead of 0%', (await count('#v2-scorecard tr[data-sc-row="results"] td.miss')) === 1 && (await count('#v2-scorecard tr[data-sc-row="results"] td.ok')) === 5 && /– 4 not enough data/.test(resRow), resRow);
+        t('the old "on track" row is now "Logging well" (effort), with no goal of its own', /Logging well score 70 or more/.test(((await txt('#v2-scorecard tr[data-sc-row="ontrack"]')) || '').replace(/\s+/g, ' ')) && (await count('#v2-scorecard tr[data-sc-row="ontrack"] .sc-goal')) === 0);
+        t('rows are grouped: Growth, Results, Delivery, Money', J(await ev(`[].map.call(document.querySelectorAll('#v2-scorecard tr.sc-sec'), function (r) { return r.innerText.trim().toUpperCase(); })`)) === J(['GROWTH', 'RESULTS', 'DELIVERY', 'MONEY']));
+        { const dt = ((await txt('#v2-scorecard .sc-det')) || '').replace(/\s+/g, ' ');
+          t('this week\'s names: who is off track with their trend and goal, who is on track, who has too few weigh-ins, who has no goal weight (escaped)', /Off track · 2 Tess <i>W<\/i> \+0\.18 kg a week, wants to lose Sam T −0\.05 kg a week, wants to gain/i.test(dt) && /On track · 3 Leila H −0\.42 kg a week Jo P at goal weight/i.test(dt) && /Not enough weigh-ins · 2 Marcus B Nina R/i.test(dt) && /No goal weight set · 1 Omar K/i.test(dt) && (await count('#v2-scorecard .sc-det i')) === 0, dt);
+          t('the note explains the rule in plain words, with the line in kg a week', /On track for their goal uses each client's weigh-ins over the 4 weeks/.test(await txt('#v2-scorecard .sc-foot')) && /\(0\.15 kg a week\)/.test(await txt('#v2-scorecard .sc-foot'))); }
+        t('the scorecard still fits a desktop screen without sideways scrolling', await ev(`(function(){ var w = document.querySelector('#v2-scorecard .sc-wrap'); return window.innerWidth < 1000 || w.scrollWidth <= w.clientWidth + 1; })()`), await ev(`(function(){ var w = document.querySelector('#v2-scorecard .sc-wrap'); return [w.scrollWidth, w.clientWidth]; })()`));
+        t('12 rows in plain words', (await count('#v2-scorecard tr[data-sc-row]')) === 12 && /Clients on the books/.test(await txt('#v2-scorecard tr[data-sc-row="active"] th')) && /Logged nothing/.test(await txt('#v2-scorecard tr[data-sc-row="quiet"] th')));
         t('summary sentence: clients now + the last 4 weeks', /45 clients on the books\. Over the last 4 weeks: 4 new, 1 lost \(2\.4% churn\)/.test(await txt('#v2-scorecard .sc-sum')), await txt('#v2-scorecard .sc-sum'));
         const cells = (row) => ev(`Array.prototype.map.call(document.querySelectorAll('#v2-scorecard tr[data-sc-row="${row}"] td:not(.sc-g)'), function (td) { return [td.className.trim(), td.innerText.replace(/\\s+/g, ' ').trim()]; })`);
         const act = await cells('active'), chk = await cells('checkin'), on = await cells('ontrack'), lost = await cells('lost'), churn = await cells('churn'), nu = await cells('added');
@@ -1553,7 +1567,8 @@ const knownBug = (name, holds, detail) => {
         t('new / lost are unknown (dash) when the week before has no saved list', nu[1][1] === '–' && lost[1][1] === '–' && nu[3][1] === '2', [nu, lost]);
         t('check-ins: % with "n of due", green at or over the 80% goal, red under', /^81% \d+ of 36$/.test(chk[2][1]) && /ok/.test(chk[2][0]) && /miss/.test(chk[1][0]), chk);
         t('this week so far is not judged on check-ins (still coming in)', !/ok|miss/.test(chk[7][0]) && /^40%/.test(chk[7][1]), chk[7]);
-        t('on track: judged against the 70% goal, this week included', /miss/.test(on[1][0]) && /ok/.test(on[4][0]) && /ok/.test(on[7][0]) && /miss/.test(on[5][0]), on);
+        t('logging well: shown as a share with "n of due", no longer coloured against a goal (the goal belongs to results now)', /^55% 20 of 36$/.test(on[1][1]) && on.every((c) => !/ok|miss/.test(c[0])), on);
+        { const rs = await cells('results'); t('results: judged against the 70% goal, this week included', /ok/.test(rs[2][0]) && /miss/.test(rs[7][0]) && /none/.test(rs[1][0]), rs); }
         t('lost: red only when someone was lost', /miss/.test(lost[7][0]) && lost[7][1] === '1' && !/miss/.test(lost[5][0]), lost);
         t('churn: needs 4 weeks of history; under the 5% goal is green', churn[2][1] === '–' && churn[7][1] === '2.4%' && /ok/.test(churn[7][0]), churn);
         const det = await txt('#v2-scorecard .sc-det');
@@ -1561,7 +1576,7 @@ const knownBug = (name, holds, detail) => {
         t('names are escaped (no markup from a client name)', (await count('#v2-scorecard .sc-det b')) === 0);
         await click('#v2-scorecard .sc-wk[data-sc-week="3"]'); await idle(150);
         const det3 = await txt('#v2-scorecard .sc-det');
-        t('tap another week: its names, "back again" for a returning client, and the column is marked', /Omar K/.test(det3) && /Sam T\s*back again/.test(det3) && /Nobody lost/.test(det3) && /Everyone logged something/.test(det3) && (await count('#v2-scorecard td.sel')) === 11, det3);
+        t('tap another week: its names, "back again" for a returning client, and the column is marked', /Omar K/.test(det3) && /Sam T\s*back again/.test(det3) && /Nobody lost/.test(det3) && /Everyone logged something/.test(det3) && (await count('#v2-scorecard td.sel')) === 12, det3);
         // goals
         t('goals: defaults shown, clients + new not set', /under 5%/.test(await txt('#v2-scorecard tr[data-sc-row="churn"] .sc-goal')) && (await txt('#v2-scorecard tr[data-sc-row="active"] .sc-goal')) === 'Set' && (await txt('#v2-scorecard tr[data-sc-row="checkin"] .sc-goal')) === '80%');
         await click('#v2-scorecard tr[data-sc-row="active"] .sc-goal'); await idle(120);
@@ -1580,7 +1595,7 @@ const knownBug = (name, holds, detail) => {
         t('coming back within 5 minutes does not read again', await ev(`__ui.calls.filter(function (c) { return c.type === 'coachScorecard'; }).length`) === 1);
         await ev(`window.__scFail = true; 1`);
         await click('#v2-page-scorecard [data-sc-act="refresh"]'); await idle(300);
-        t('a failed refresh keeps the last numbers on screen', (await count('#v2-scorecard tr[data-sc-row]')) === 11);
+        t('a failed refresh keeps the last numbers on screen', (await count('#v2-scorecard tr[data-sc-row]')) === 12);
         await ev(`window.__scFail = false; 1`);
       }, { shot: 'scorecard', writes: ['coachSettingsPut'] });
       await step('Sidebar navigation', async () => {
