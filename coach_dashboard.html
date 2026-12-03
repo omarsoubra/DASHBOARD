@@ -15223,7 +15223,7 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     }
     rows.push(tickRow('Workout', days.map(function (d) { return !!d.workout; })));
     rows.push(tickRow('Meals logged', days.map(function (d) { return !!d.meal; })));
-    (r.grid || []).forEach(function (g, i) { rows.push(tickRow(g.label, g.done || [], i === 0)); });
+    (r.grid || []).filter(function (g) { return (g.done || []).some(function (v) { return v != null; }); }).forEach(function (g, i) { rows.push(tickRow(g.label, g.done || [], i === 0)); });
     var open = true; try { open = localStorage.getItem(GKEY) !== '0'; } catch (e) {}
     return '<details class="cw-grid"' + (open ? ' open' : '') + '><summary><span>Day by day</span><i class="hide">Hide</i><i class="show">Show</i></summary><div class="cw-gx"><table class="cw-gt">' +
       dayHead(days) + '<tbody>' + rows.join('') + '</tbody></table></div></details>';
@@ -15242,7 +15242,7 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
   }
   function pScore(r) {
     var p = r.parts || {}, wts = r.weights || { workouts: 25, meals: 25, habits: 25, steps: 25 }, tr = r.trend || [];
-    var rows = [['workouts', 'Workouts', p.workouts ? p.workouts.done + ' of ' + p.workouts.planned + ' planned' : null, p.workouts],
+    var rows = [['workouts', 'Workouts', p.workouts ? (p.workouts.done > p.workouts.planned ? p.workouts.done + ' done, ' + p.workouts.planned + ' planned' : p.workouts.done + ' of ' + p.workouts.planned + ' planned') : null, p.workouts],
                 ['meals', 'Meals logged', p.meals ? p.meals.days + ' of 7 days' : null, p.meals],
                 ['habits', 'Habits', p.habits ? p.habits.done + ' of ' + p.habits.total + ' ticks' : null, p.habits],
                 ['steps', 'Steps', p.steps ? k1(p.steps.avg) + ' a day against ' + k1(p.steps.target) : null, p.steps]];
@@ -15310,11 +15310,11 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     var planWk = plan.filter(function (x) { return x.day >= addDays(r.end, -6); }), planAvg = planWk.length ? Math.round(10 * planWk.reduce(function (a, x) { return a + x.kg; }, 0) / planWk.length) / 10 : null;
     var all = s.concat(plan);
     var from = days.length ? days[0].day : null, wk = s.filter(function (x) { return from && x.day >= from; }), lo = Math.min.apply(null, all.map(function (x) { return x.kg; })), hi = Math.max.apply(null, all.map(function (x) { return x.kg; }));
-    var pad = Math.max(0.3, (hi - lo) * 0.15), y0 = lo - pad, y1 = hi + pad, W = 640, H = 170, L = 38, R = 8, T = 10, B = 22;
+    var pad = Math.max(0.3, (hi - lo) * 0.15), y0 = lo - pad, y1 = hi + pad, W = 640, H = 170, L = 38, R = 14, T = 10, B = 22;
     var d0 = addDays(r.end, -34), X = function (day) { return L + (W - L - R) * diffDays(day, d0) / 34; }, Y = function (kg) { return T + (H - T - B) * (1 - (kg - y0) / (y1 - y0)); };
     var line = s.map(function (x) { return X(x.day).toFixed(1) + ',' + Y(x.kg).toFixed(1); }).join(' ');
     var ticks = [y0 + (y1 - y0) * 0.1, (y0 + y1) / 2, y1 - (y1 - y0) * 0.1].map(function (v) { return '<text x="' + (L - 6) + '" y="' + (Y(v) + 3.5).toFixed(1) + '" text-anchor="end">' + v.toFixed(1) + '</text><line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '" class="g"/>'; }).join('');
-    var xl = [0, 7, 14, 21, 28, 34].map(function (n) { var d = addDays(d0, n); return '<text x="' + X(d).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + esc(new Date(d + 'T12:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' })) + '</text>'; }).join('');
+    var xl = [0, 7, 14, 21, 28, 34].map(function (n) { var d = addDays(d0, n); return '<text x="' + X(d).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (n === 34 ? 'end' : n === 0 ? 'start' : 'middle') + '">' + esc(new Date(d + 'T12:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' })) + '</text>'; }).join('');
     var avgLine = function (v, a, b, cls) { return v == null ? '' : '<line x1="' + X(a).toFixed(1) + '" x2="' + X(b).toFixed(1) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '" class="' + cls + '"/>'; };
     var svg = '<svg class="cw-wchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Weigh-ins over the last 5 weeks">' +
       '<rect x="' + X(addDays(r.end, -6)).toFixed(1) + '" y="' + T + '" width="' + (X(r.end) - X(addDays(r.end, -6))).toFixed(1) + '" height="' + (H - T - B) + '" class="wk"/>' + ticks + xl +
@@ -15366,7 +15366,7 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     var bare = days.filter(function (d) { return d.workout && !seen[d.day]; });
     if (!ss.length && !bare.length) return '<p class="cw-pnone">No workout logged in these 7 days. ' + w.planned + ' were planned.</p>';
     var moved = (c.up || 0) + (c.attn || 0) + (c.same || 0);
-    var h = '<p class="cw-psum"><b>' + w.done + ' of ' + w.planned + ' done</b>' + (moved ? ' · <b>' + (c.up || 0) + ' of ' + moved + '</b> lift' + (moved === 1 ? '' : 's') + ' moved up on the time before' + (c.attn ? ' · <b class="red">' + c.attn + '</b> went backwards' : '') : '') +
+    var h = '<p class="cw-psum"><b>' + (w.done > w.planned ? w.done + ' done</b> (' + w.planned + ' planned)' : w.done + ' of ' + w.planned + ' done</b>') + (moved ? ' · <b>' + (c.up || 0) + ' of ' + moved + '</b> lift' + (moved === 1 ? '' : 's') + ' moved up on the time before' + (c.attn ? ' · <b class="red">' + c.attn + '</b> went backwards' : '') : '') +
       (c.swap ? ' · ' + c.swap + ' swapped' : '') + '</p>';
     h += ss.map(function (s, i) {
       var ups = s.rows.filter(function (x) { return x.k === 'up'; }).length, bad = s.rows.filter(function (x) { return x.k === 'attn'; }).length;
