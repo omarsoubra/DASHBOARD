@@ -76,25 +76,25 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
   await open(KEY, {}, async (page, wait, shot) => {
     t('habitsGet called once with the client login', (await n(page, 'habitsGet')) === 1 &&
       await page.eval(`(function () { var b = __h.bodies.filter(function (x) { return x.type === 'habitsGet'; })[0]; return b.storageKey === ${JSON.stringify(KEY)} && b.token === 'apptest-dummy-token'; })()`));
-    t('the card sits on Home inside the page', await page.eval(`!!document.querySelector('#cv2-cv2home-page #lih-home #lih-today') && !!document.querySelector('#cv2-cv2home-page #lih-home #lih-score')`));
-    const today = await txt(page, '#lih-today');
+    t('the card sits on Home inside the page', await page.eval(`!!document.querySelector('#cv2-cv2home-page #lhb-home #lhb-today') && !!document.querySelector('#cv2-cv2home-page #lhb-home #lhb-score')`));
+    const today = await txt(page, '#lhb-today');
     t('"Today" with "After waking" and "Later today"', /Today/.test(today || '') && /AFTER WAKING|After waking/i.test(today) && /LATER TODAY|Later today/i.test(today), today);
     t('morning habits under After waking, the rest under Later today', await page.eval(`(function () {
-      var kids = [].slice.call(document.querySelectorAll('#lih-today > *')), order = kids.map(function (k) { return k.getAttribute('data-habit') || (k.classList.contains('lih-group') ? '|' + k.textContent : ''); }).filter(Boolean).join(',');
-      return order === '|After waking,water,weigh,|Later today,steps,protein,sleep'; })()`), await page.eval(`[].slice.call(document.querySelectorAll('#lih-today > *')).map(function (k) { return k.getAttribute('data-habit') || k.className; }).join(',')`));
+      var kids = [].slice.call(document.querySelectorAll('#lhb-today > *')), order = kids.map(function (k) { return k.getAttribute('data-habit') || (k.classList.contains('lhb-group') ? '|' + k.textContent : ''); }).filter(Boolean).join(',');
+      return order === '|After waking,water,weigh,|Later today,steps,protein,sleep'; })()`), await page.eval(`[].slice.call(document.querySelectorAll('#lhb-today > *')).map(function (k) { return k.getAttribute('data-habit') || k.className; }).join(',')`));
     t('flame streak "12 day streak"', /🔥 12 day streak/.test(today || ''), today);
     t('"0 of 5 done"', /0 of 5 done/.test(today || ''));
-    const score = await txt(page, '#lih-score');
+    const score = await txt(page, '#lhb-score');
     t('score ring 63 of 100 + "▲ 6 vs last week"', /63/.test(score || '') && /of 100/.test(score) && /▲ 6 vs last week/.test(score), score);
     t('4 parts: workouts 3 of 4, meals 5 of 7 days, habits 70%, steps 8.9k / 9.5k', /3 of 4/.test(score) && /5 of 7 days/.test(score) && /70% done/.test(score) && /8\.9k \/ 9\.5k/.test(score), score);
-    t('ring arc drawn at 63%', await page.eval(`(function () { var c = document.querySelectorAll('#lih-score svg circle')[1]; var d = c.getAttribute('stroke-dasharray').split(' ').map(Number); return Math.abs(d[0] / d[1] - 0.63) < 0.01; })()`));
-    await page.eval(`document.getElementById('lih-home').scrollIntoView({ block: 'start' }); 1`); await wait(200);
+    t('ring arc drawn at 63%', await page.eval(`(function () { var c = document.querySelectorAll('#lhb-score svg circle')[1]; var d = c.getAttribute('stroke-dasharray').split(' ').map(Number); return Math.abs(d[0] / d[1] - 0.63) < 0.01; })()`));
+    await page.eval(`document.getElementById('lhb-home').scrollIntoView({ block: 'start' }); 1`); await wait(200);
     // This week grid
     const wk = await page.eval(`(function () {
-      var box = document.querySelector('#lih-today #lih-week'); if (!box) return null;
-      var rows = {}; [].forEach.call(box.querySelectorAll('.lih-wk-r'), function (r) { rows[r.getAttribute('data-week-habit')] = [].map.call(r.querySelectorAll('i'), function (i) { return i.className || '-'; }); });
-      return { head: box.querySelector('.lih-wk-h').innerText.split(/[^A-Za-z]+/).join(' ').trim(), now: [].map.call(box.querySelectorAll('.lih-wk-h i'), function (i) { return i.className; }).indexOf('now'), rows: rows, idx: __h.idx,
-        aria: box.querySelector('.lih-wk-r i').getAttribute('aria-label'), wide: document.documentElement.scrollWidth <= window.innerWidth + 1 };
+      var box = document.querySelector('#lhb-today #lhb-week'); if (!box) return null;
+      var rows = {}; [].forEach.call(box.querySelectorAll('.lhb-wk-r'), function (r) { rows[r.getAttribute('data-week-habit')] = [].map.call(r.querySelectorAll('i'), function (i) { return i.className || '-'; }); });
+      return { head: box.querySelector('.lhb-wk-h').innerText.split(/[^A-Za-z]+/).join(' ').trim(), now: [].map.call(box.querySelectorAll('.lhb-wk-h i'), function (i) { return i.className; }).indexOf('now'), rows: rows, idx: __h.idx,
+        aria: box.querySelector('.lhb-wk-r i').getAttribute('aria-label'), wide: document.documentElement.scrollWidth <= window.innerWidth + 1 };
     })()`);
     t('"This week" grid inside the Today card: M T W T F S S, one row per habit', !!wk && /THIS WEEK M T W T F S S/i.test(wk.head) && Object.keys(wk.rows).length === 5, wk);
     t('today\'s column is marked', wk.now === wk.idx, [wk.now, wk.idx]);
@@ -104,77 +104,77 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('the grid does not widen the page', wk.wide === true);
     await shot('1_home_today_and_score.png');
 
-    await page.eval(`document.querySelector('#lih-today [data-habit="water"]').click(); 1`); await wait(80);
-    t('tap: ticked at once (before the server answers)', await page.eval(`document.querySelector('#lih-today [data-habit="water"]').getAttribute('aria-pressed') === 'true'`));
-    t('...and today\'s dot in the This week grid fills at once', await page.eval(`document.querySelectorAll('#lih-week [data-week-habit="water"] i')[__h.idx].className === 'on'`));
-    t('first tick of the day: streak 12 -> 13', /13 day streak/.test(await txt(page, '#lih-today')));
+    await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').click(); 1`); await wait(80);
+    t('tap: ticked at once (before the server answers)', await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').getAttribute('aria-pressed') === 'true'`));
+    t('...and today\'s dot in the This week grid fills at once', await page.eval(`document.querySelectorAll('#lhb-week [data-week-habit="water"] i')[__h.idx].className === 'on'`));
+    t('first tick of the day: streak 12 -> 13', /13 day streak/.test(await txt(page, '#lhb-today')));
     await wait(400);
     const tick = await page.eval(`__h.bodies.filter(function (x) { return x.type === 'habitTick'; })`);
     t('habitTick sent once: own key + login, today\'s Sydney date, water, done', tick.length === 1 && tick[0].storageKey === KEY && tick[0].token === 'apptest-dummy-token' &&
       tick[0].date === await page.eval('__h.today') && tick[0].habitId === 'water' && tick[0].done === true && !('client' in tick[0]), tick);
-    t('"1 of 5 done"', /1 of 5 done/.test(await txt(page, '#lih-today')));
+    t('"1 of 5 done"', /1 of 5 done/.test(await txt(page, '#lhb-today')));
     await wait(1800);
     t('score + streak reloaded after the tick settled', (await n(page, 'habitsGet')) === 2);
-    t('...and the tick is still on after the reload', await page.eval(`document.querySelector('#lih-today [data-habit="water"]').getAttribute('aria-pressed') === 'true'`));
-    await page.eval(`document.querySelector('#lih-today [data-habit="water"]').click(); 1`); await wait(400);
+    t('...and the tick is still on after the reload', await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').getAttribute('aria-pressed') === 'true'`));
+    await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').click(); 1`); await wait(400);
     const un = await page.eval(`__h.bodies.filter(function (x) { return x.type === 'habitTick'; }).pop()`);
     t('tap again: untick sends done:false', un && un.habitId === 'water' && un.done === false, un);
-    t('...and the grid dot empties again', await page.eval(`document.querySelectorAll('#lih-week [data-week-habit="water"] i')[__h.idx].className === ''`));
-    t('...and shows unticked', await page.eval(`document.querySelector('#lih-today [data-habit="water"]').getAttribute('aria-pressed') === 'false'`));
+    t('...and the grid dot empties again', await page.eval(`document.querySelectorAll('#lhb-week [data-week-habit="water"] i')[__h.idx].className === ''`));
+    t('...and shows unticked', await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').getAttribute('aria-pressed') === 'false'`));
 
     // offline: tick is kept, shown, and sent when the signal is back
-    await page.eval(`__h.offline = true; document.querySelector('#lih-today [data-habit="protein"]').click(); 1`); await wait(400);
-    t('offline tick still shows as done', await page.eval(`document.querySelector('#lih-today [data-habit="protein"]').getAttribute('aria-pressed') === 'true'`));
-    t('offline: "Saving when you\'re back online" + kept in the queue', /Saving when you’re back online/.test(await txt(page, '#lih-today')) &&
-      await page.eval(`JSON.parse(localStorage.getItem('lih_q_${KEY}') || '[]').length === 1`));
+    await page.eval(`__h.offline = true; document.querySelector('#lhb-today [data-habit="protein"]').click(); 1`); await wait(400);
+    t('offline tick still shows as done', await page.eval(`document.querySelector('#lhb-today [data-habit="protein"]').getAttribute('aria-pressed') === 'true'`));
+    t('offline: "Saving when you\'re back online" + kept in the queue', /Saving when you’re back online/.test(await txt(page, '#lhb-today')) &&
+      await page.eval(`JSON.parse(localStorage.getItem('lhb_q_${KEY}') || '[]').length === 1`));
     await shot('2_offline_tick.png');
     const before = await n(page, 'habitTick');
     await page.eval(`__h.offline = false; window.dispatchEvent(new Event('online')); 1`); await wait(600);
     const last = await page.eval(`__h.bodies.filter(function (x) { return x.type === 'habitTick'; }).pop()`);
     t('back online: the queued tick is sent and the queue empties', (await n(page, 'habitTick')) === before + 1 && last.habitId === 'protein' && last.done === true &&
-      await page.eval(`JSON.parse(localStorage.getItem('lih_q_${KEY}') || '[]').length === 0`), last);
-    t('the "Saving" note is gone', !/Saving when/.test(await txt(page, '#lih-today')));
+      await page.eval(`JSON.parse(localStorage.getItem('lhb_q_${KEY}') || '[]').length === 0`), last);
+    t('the "Saving" note is gone', !/Saving when/.test(await txt(page, '#lhb-today')));
 
     // re-render survives the page redrawing Home
-    await page.eval(`(function () { var h = document.getElementById('lih-home'); h.remove(); return 1; })()`); await wait(200);
-    t('if Home is redrawn the card comes back', await page.eval(`!!document.querySelector('#cv2-cv2home-page #lih-home')`));
+    await page.eval(`(function () { var h = document.getElementById('lhb-home'); h.remove(); return 1; })()`); await wait(200);
+    t('if Home is redrawn the card comes back', await page.eval(`!!document.querySelector('#cv2-cv2home-page #lhb-home')`));
     const errs = page.errors.filter((x) => !/Failed to load resource|favicon|service ?worker|disabled in test|net::ERR|Failed to fetch/i.test(x));
     t('no script errors', errs.length === 0, errs);
   });
 
   console.log('\nweigh-in already logged today');
   await open(KEY, { weighed: true }, async (page, wait, shot) => {
-    const w = await page.eval(`(function () { var b = document.querySelector('#lih-today [data-habit="weigh"]'); return { on: b.getAttribute('aria-pressed'), dis: b.disabled, txt: b.innerText }; })()`);
+    const w = await page.eval(`(function () { var b = document.querySelector('#lhb-today [data-habit="weigh"]'); return { on: b.getAttribute('aria-pressed'), dis: b.disabled, txt: b.innerText }; })()`);
     t('"Weigh in" ticked by itself, says Logged, cannot be unticked', w.on === 'true' && w.dis === true && /Logged/.test(w.txt), w);
-    await page.eval(`document.querySelector('#lih-today [data-habit="weigh"]').click(); 1`); await wait(300);
+    await page.eval(`document.querySelector('#lhb-today [data-habit="weigh"]').click(); 1`); await wait(300);
     t('tapping it sends nothing', (await n(page, 'habitTick')) === 0);
-    t('it counts in "1 of 5 done" and starts today\'s streak link (13)', /1 of 5 done/.test(await txt(page, '#lih-today')) && /13 day streak/.test(await txt(page, '#lih-today')));
+    t('it counts in "1 of 5 done" and starts today\'s streak link (13)', /1 of 5 done/.test(await txt(page, '#lhb-today')) && /13 day streak/.test(await txt(page, '#lhb-today')));
   });
 
   console.log('\nno signal at all: drawn from the last good copy');
   await open(KEY, {}, async (page, wait) => {
-    t('online first visit caches the reply', await page.eval(`!!JSON.parse(localStorage.getItem('lih_c_${KEY}') || 'null')`));
+    t('online first visit caches the reply', await page.eval(`!!JSON.parse(localStorage.getItem('lhb_c_${KEY}') || 'null')`));
     await page.eval(`localStorage.setItem('__keep', '1'); 1`);
     await page.eval(`window.__h.offline = true; 1`);
     // a fresh boot of the add-on with the network down
-    await page.eval(`(function () { document.getElementById('lih-home').remove(); delete window.LockedInHabits; var s = document.createElement('script'); s.src = '../../habits-client.js'; s.onload = function () {
+    await page.eval(`(function () { document.getElementById('lhb-home').remove(); delete window.LockedInHabits; var s = document.createElement('script'); s.src = '../../habits-client.js'; s.onload = function () {
       window.LockedInHabits.boot({ storageKey: ${JSON.stringify(KEY)}, getToken: function () { return 'apptest-dummy-token'; }, apiUrl: 'https://abcdefghijklmnop.supabase.co/functions/v1/api' }); }; document.head.appendChild(s); return 1; })()`);
     await wait(800);
-    const today = await txt(page, '#lih-today');
-    t('offline boot: Today card + score from the cache', /12 day streak/.test(today || '') && /63/.test(await txt(page, '#lih-score') || ''), today);
+    const today = await txt(page, '#lhb-today');
+    t('offline boot: Today card + score from the cache', /12 day streak/.test(today || '') && /63/.test(await txt(page, '#lhb-score') || ''), today);
   });
 
   console.log('\ncoach "View plan" (read-only)');
   await open(KEY, { coachView: true }, async (page, wait) => {
-    t('card shows', await page.eval(`!!document.getElementById('lih-today')`));
-    t('rows are disabled', await page.eval(`[].slice.call(document.querySelectorAll('#lih-today .lih-row')).every(function (b) { return b.disabled; })`));
-    await page.eval(`document.querySelector('#lih-today [data-habit="water"]').click(); 1`); await wait(300);
+    t('card shows', await page.eval(`!!document.getElementById('lhb-today')`));
+    t('rows are disabled', await page.eval(`[].slice.call(document.querySelectorAll('#lhb-today .lhb-row')).every(function (b) { return b.disabled; })`));
+    await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').click(); 1`); await wait(300);
     t('a click writes nothing', (await n(page, 'habitTick')) === 0);
   });
 
   console.log('\nclassic page (' + CLASSIC + ')');
   await open(CLASSIC, {}, async (page) => {
-    t('no card and no habits call on a classic page', !(await page.eval(`!!document.getElementById('lih-home')`)) && (await n(page, 'habitsGet')) === 0);
+    t('no card and no habits call on a classic page', !(await page.eval(`!!document.getElementById('lhb-home')`)) && (await n(page, 'habitsGet')) === 0);
   });
 
   srv.close();
