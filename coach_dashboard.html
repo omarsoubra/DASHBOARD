@@ -7118,6 +7118,14 @@ function resolveDisplayedAttention(storageKey, capturedReasons, opts) {
 // ── Attention engine — transparent rules, missing-data-safe ────────────
 function _daysSinceIso(iso) {
   if (!iso) return null;
+  // A plain date (task due date, start date: "2026-12-03") is a calendar day, not a moment. new Date() reads it as
+  // midnight UTC, which is 10-11am in Sydney, so a task due today stayed off Today until late morning and "overdue"
+  // turned on late the next morning. Count whole Sydney calendar days instead (same day rule as _hDay).
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) {
+    const d0 = Date.parse(iso + 'T00:00:00Z');
+    if (!d0) return null;
+    return Math.round((Date.parse(_hDay(Date.now()) + 'T00:00:00Z') - d0) / 86400000);
+  }
   const t = new Date(iso).getTime();
   if (!t) return null;
   return Math.floor((Date.now() - t) / 86400000);

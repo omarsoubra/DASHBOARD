@@ -30,7 +30,20 @@ const ONLY = opt('--only');
 const STRICT = argv.includes('--strict');
 
 const TOKEN = 'coach-ui-harness-FAKE-token-0000';
-const FX = build(Date.now());
+// LI_NOW=<ISO time> runs the whole suite as if it were that moment (fixture + the page's clock), LI_TZ=<IANA zone> sets the
+// browser's timezone. For checking the suite does not depend on the time of day, the weekday or where the Mac is, e.g.
+//   LI_NOW=2026-12-03T14:30:00Z LI_TZ=Australia/Sydney node tests/coach_ui.test.js     (1:30am Sydney)
+// Pick a time after the dashboard's CC.ROLLOUT_DATE_ISO (2026-08-29): before it the page ignores every check-in, by design.
+const NOW = process.env.LI_NOW ? Date.parse(process.env.LI_NOW) : Date.now();
+if (isNaN(NOW)) { console.error('LI_NOW is not a time: ' + process.env.LI_NOW); process.exit(2); }
+const CLOCK_SHIFT = process.env.LI_NOW ? NOW - Date.now() : 0;
+const TZ = process.env.LI_TZ || null;
+// page-side clock: Date shifted by CLOCK_SHIFT (timers and performance.now() untouched)
+const CLOCK_INIT = `(function () { var S = ${CLOCK_SHIFT}; if (!S) return; var RD = Date;
+  function D() { if (!(this instanceof D)) return new RD(RD.now() + S).toString();
+    return arguments.length ? new (Function.prototype.bind.apply(RD, [null].concat([].slice.call(arguments))))() : new RD(RD.now() + S); }
+  D.prototype = RD.prototype; D.now = function () { return RD.now() + S; }; D.parse = RD.parse; D.UTC = RD.UTC; window.Date = D; })();`;
+const FX = build(NOW);
 if ((process.env.LI_REAL_PHOTOS || '').split(',').filter(Boolean).length === 2) FX.photos.priya_n.forEach((p) => { if (/front-base/.test(p.url)) p.url = '/__real/0'; if (/front-w6/.test(p.url)) p.url = '/__real/1'; });
 
 // Reads the page may make while merely viewing. Anything else is treated as a write.
@@ -346,6 +359,8 @@ const knownBug = (name, holds, detail) => {
   });
   await c.send('Network.enable');
   await c.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
+  if (TZ) await c.send('Emulation.setTimezoneOverride', { timezoneId: TZ });
+  if (CLOCK_SHIFT) { await page.addInit(CLOCK_INIT); console.log('clock: ' + new Date(NOW).toISOString() + (TZ ? ' · ' + TZ : '')); }
   await page.addInit(INIT);
 
   const ev = (js) => page.eval(js);
