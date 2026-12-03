@@ -6,6 +6,8 @@
 #   test    - is the token good? (nothing is registered)
 #   create  - register the payment / subscription hooks (prints the hook ids)
 #   destroy - remove one hook by id (from a create run's log)
+#   setkey  - copy the repo secret NEWIE_HOOK_KEY into the api function's secrets (once, before create; needs no
+#             Newie token). The receiver only accepts hooks that carry this key.
 # The token and NEWIE_HOOK_KEY are never printed (scripts/newie_hooks.py masks them).
 
 name: Connect Newie payments
@@ -14,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'test, create or destroy'
+        description: 'test, create, destroy or setkey'
         required: true
         default: 'test'
       hook_id:
@@ -37,7 +39,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Supabase CLI (setkey only)
+        if: ${{ github.event.inputs.action == 'setkey' }}
+        uses: supabase/setup-cli@v1
+        with:
+          version: '2.117.0'
+
+      - name: Copy NEWIE_HOOK_KEY into the api function's secrets (setkey only)
+        if: ${{ github.event.inputs.action == 'setkey' }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          NEWIE_HOOK_KEY: ${{ secrets.NEWIE_HOOK_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${SUPABASE_ACCESS_TOKEN}" ] || { echo "::error::SUPABASE_ACCESS_TOKEN is not set"; exit 1; }
+          [ -n "${SUPABASE_PROJECT_REF}" ] || { echo "::error::SUPABASE_PROJECT_REF is not set"; exit 1; }
+          [ "${#NEWIE_HOOK_KEY}" -ge 16 ] || { echo "::error::NEWIE_HOOK_KEY secret is missing or shorter than 16 characters"; exit 1; }
+          echo "::add-mask::${NEWIE_HOOK_KEY}"
+          f="${RUNNER_TEMP}/newie.env"; umask 077; printf 'NEWIE_HOOK_KEY=%s\n' "${NEWIE_HOOK_KEY}" > "$f"
+          supabase secrets set --env-file "$f" --project-ref "${SUPABASE_PROJECT_REF}" > /dev/null
+          rm -f "$f"
+          echo "NEWIE_HOOK_KEY is set on the api function."
+
       - name: Run newie_hooks.py
+        if: ${{ github.event.inputs.action != 'setkey' }}
         env:
           NEWIE_API_TOKEN: ${{ secrets.NEWIE_API_TOKEN }}
           NEWIE_HOOK_KEY: ${{ secrets.NEWIE_HOOK_KEY }}
