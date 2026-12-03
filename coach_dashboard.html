@@ -17917,7 +17917,7 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
     };
     return '<div class="sc-det">' +
       list('New', w.added, function (x) { return '<li>' + esc(x.name) + (x.back ? ' <small>back again</small>' : '') + '</li>'; }, 'Nobody new.') +
-      list('Lost', w.lost, function (x) { return '<li>' + esc(x.name) + (x.reason ? ' <small>' + esc(x.reason) + '</small>' : '') + '</li>'; }, 'Nobody lost.') +
+      list('Lost', w.lost, function (x) { return '<li>' + esc(x.name) + (x.reason ? ' <small>' + esc(String(x.reason).replace(/_/g, ' ')) + '</small>' : '') + '</li>'; }, 'Nobody lost.') +
       list('Logged nothing', w.quiet, function (x) { return '<li>' + esc(x) + '</li>'; }, 'Everyone logged something.') + '</div>';
   }
   function render() {

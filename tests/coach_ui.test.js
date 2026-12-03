@@ -207,7 +207,7 @@ const INIT = String.raw`
         var scToday = new Date().toISOString().slice(0, 10), scMon = scAdd(scToday, -((new Date(scToday + 'T12:00:00Z').getUTCDay() + 6) % 7));
         var scAct = [null, 39, 39, 41, 42, 42, 44, 45], scChk = [null, 72, 81, 85, 79, 88, 90, 40], scOn = [null, 55, 61, 66, 71, 64, 73, 70];
         var scNew = [null, [{ name: 'Leila H', back: false }], [], [{ name: 'Omar K', back: false }, { name: 'Sam T', back: true }], [{ name: 'Jo P', back: false }], [], [{ name: 'Ray D', back: false }, { name: 'Ali M', back: false }], [{ name: 'Tess W', back: false }]];
-        var scLost = [null, [], [], [], [], [], [], [{ name: 'Dan <b>V</b>', reason: 'finished, no renewal' }]];
+        var scLost = [null, [], [], [], [], [], [], [{ name: 'Dan <b>V</b>', reason: 'not_renewing' }]];
         var scWk = scAct.map(function (a, i) {
           var st = scAdd(scMon, -7 * (7 - i)), last = i === 7, due = a == null ? null : a - 3;
           if (a == null) return { start: st, end: scAdd(st, 6), partial: false, known: false, active: null, added: null, lost: null, churn4Pct: null, due: null, checkins: null, checkinPct: null, onTrack: null, onTrackPct: null, avgScore: null, quiet: null };
@@ -1443,7 +1443,7 @@ const knownBug = (name, holds, detail) => {
         t('lost: red only when someone was lost', /miss/.test(lost[7][0]) && lost[7][1] === '1' && !/miss/.test(lost[5][0]), lost);
         t('churn: needs 4 weeks of history; under the 5% goal is green', churn[2][1] === '–' && churn[7][1] === '2.4%' && /ok/.test(churn[7][0]), churn);
         const det = await txt('#v2-scorecard .sc-det');
-        t('this week: names of new, lost (with the reason) and who logged nothing', /Tess W/.test(det) && /Dan <b>V<\/b>\s*finished, no renewal/.test(det) && /Marcus B/.test(det) && /Nina R/.test(det), det);
+        t('this week: names of new, lost (with the reason in plain words) and who logged nothing', /Tess W/.test(det) && /Dan <b>V<\/b>\s*not renewing/.test(det) && !/not_renewing/.test(det) && /Marcus B/.test(det) && /Nina R/.test(det), det);
         t('names are escaped (no markup from a client name)', (await count('#v2-scorecard .sc-det b')) === 0);
         await click('#v2-scorecard .sc-wk[data-sc-week="3"]'); await idle(150);
         const det3 = await txt('#v2-scorecard .sc-det');
