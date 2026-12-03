@@ -17187,7 +17187,7 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
     sec.innerHTML = '<h3>Video or voice reply <span class="v2-ph-sub">lands in ' + esc(first) + '\'s app</span></h3>' +
       '<div class="cm-acts">' +
         '<button type="button" class="v2-btn sm" data-cm="video">● Record video</button>' +
-        (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia ? '<button type="button" class="v2-btn sm" data-cm="screen">Record screen</button>' : '') +
+        (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia ? '<button type="button" class="v2-btn sm" data-cm="screen">Record screen + face</button>' : '') +
         '<button type="button" class="v2-btn sm" data-cm="audio">Record voice note</button>' +
         '<button type="button" class="v2-btn sm" data-cm="file">Upload video</button>' +
         '<button type="button" class="v2-btn sm" data-cm="loom">Paste Loom link</button>' +
@@ -17196,7 +17196,8 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
     var work = sec.querySelector('.cm-work'), listEl = sec.querySelector('.cm-list'), fileIn = sec.querySelector('[data-cm-file]');
     var S = { stream: null, rec: null, chunks: [], timer: null, t0: 0, blob: null, mime: null, kind: null, dur: 0, url: null, busy: false };
 
-    function stopStream() { if (S.stream) S.stream.getTracks().forEach(function (tr) { try { tr.stop(); } catch (e) {} }); S.stream = null; }
+    function kill(stream) { if (!stream) return; stream.getTracks().forEach(function (tr) { try { tr.stop(); } catch (e) {} }); if (stream.__cmStop) { try { stream.__cmStop(); } catch (e) {} } }
+    function stopStream() { kill(S.stream); S.stream = null; }
     function reset() {
       if (S.rec && S.rec.state !== 'inactive') { S.rec.onstop = null; try { S.rec.stop(); } catch (e) {} }
       clearInterval(S.timer); stopStream();
@@ -17222,11 +17223,65 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
         var vt = screen.getVideoTracks()[0];
         var fit = vt && vt.applyConstraints ? vt.applyConstraints(SCREEN).catch(function () {}) : Promise.resolve();
         return fit.then(function () {
-          return md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (mic) {
-            return new MediaStream(screen.getVideoTracks().concat(mic.getAudioTracks()));
-          }, function () { return screen; });                     // no mic: screen only
+          // the face bubble (Omar 2026-12-03 "record screen and show my face in a small box"): camera + mic in one ask;
+          // no camera -> mic only; no mic either -> the screen alone
+          return md.getUserMedia({ video: { width: { ideal: 480 }, height: { ideal: 480 }, facingMode: 'user' }, audio: { echoCancellation: true, noiseSuppression: true } })
+            .catch(function () { return md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); })
+            .then(function (me) {
+              var cam = me.getVideoTracks()[0];
+              if (!cam) { var plain = new MediaStream(screen.getVideoTracks().concat(me.getAudioTracks())); plain.__cmFace = false; return plain; }
+              return composite(screen, me);
+            }, function () { screen.__cmFace = false; return screen; });
         });
       });
+    }
+    // Screen + face: both are drawn onto one 1280x720 canvas (screen fitted, the camera as a round mirror bubble bottom
+    // left) and the canvas is what gets recorded. Frames are read straight off the tracks where the browser allows it
+    // (MediaStreamTrackProcessor) and the redraw is clocked from a worker, so it keeps going while the dashboard tab is
+    // in the background (page timers and <video> painting slow right down there).
+    function frameSource(track) {
+      if (window.MediaStreamTrackProcessor) {
+        try {
+          var reader = new MediaStreamTrackProcessor({ track: track }).readable.getReader(), cur = null, dead = false;
+          (function pump() { reader.read().then(function (x) { if (x.done || dead) { if (x.value) x.value.close(); return; } if (cur) cur.close(); cur = x.value; pump(); }, function () {}); })();
+          return { get: function () { return cur; }, size: function () { return cur ? [cur.displayWidth, cur.displayHeight] : null; },
+                   stop: function () { dead = true; try { reader.cancel(); } catch (e) {} if (cur) { try { cur.close(); } catch (e) {} cur = null; } } };
+        } catch (e) {}
+      }
+      var v = document.createElement('video'); v.muted = true; v.setAttribute('playsinline', ''); v.srcObject = new MediaStream([track]);
+      try { var pl = v.play(); if (pl && pl.catch) pl.catch(function () {}); } catch (e) {}
+      return { get: function () { return v.readyState >= 2 ? v : null; }, size: function () { return v.videoWidth ? [v.videoWidth, v.videoHeight] : null; }, stop: function () { v.srcObject = null; } };
+    }
+    function composite(screen, me) {
+      var W = 1280, H = 720, D = 200, PAD = 24, FPS = 15;
+      var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      var g = cv.getContext('2d'), scr = frameSource(screen.getVideoTracks()[0]), cam = frameSource(me.getVideoTracks()[0]);
+      function draw() {
+        g.fillStyle = '#0c0d13'; g.fillRect(0, 0, W, H);
+        var f = scr.get(), sz = scr.size();
+        if (f && sz) { var k = Math.min(W / sz[0], H / sz[1]), w = sz[0] * k, h = sz[1] * k; try { g.drawImage(f, (W - w) / 2, (H - h) / 2, w, h); } catch (e) {} }
+        var c = cam.get(), cs = cam.size();
+        if (c && cs) {
+          var side = Math.min(cs[0], cs[1]), sx = (cs[0] - side) / 2, sy = (cs[1] - side) / 2, cx = PAD + D / 2, cy = H - PAD - D / 2;
+          g.save(); g.beginPath(); g.arc(cx, cy, D / 2, 0, Math.PI * 2); g.closePath(); g.clip();
+          g.translate(cx + D / 2, cy - D / 2); g.scale(-1, 1);                                   // mirror, like a selfie
+          try { g.drawImage(c, sx, sy, side, side, 0, 0, D, D); } catch (e) {}
+          g.restore();
+          g.beginPath(); g.arc(cx, cy, D / 2, 0, Math.PI * 2); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke();
+        }
+      }
+      var worker = null, iv = null;
+      try { worker = new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},' + Math.round(1000 / FPS) + ')'], { type: 'text/javascript' }))); worker.onmessage = draw; }
+      catch (e) { iv = setInterval(draw, Math.round(1000 / FPS)); }
+      draw();
+      var out = new MediaStream(cv.captureStream(FPS).getVideoTracks().concat(me.getAudioTracks()));
+      out.__cmFace = true;
+      out.__cmEnded = function (fn) { screen.getVideoTracks().forEach(function (tr) { tr.addEventListener('ended', fn); }); };   // "Stop sharing"
+      out.__cmStop = function () {
+        if (worker) { try { worker.terminate(); } catch (e) {} } clearInterval(iv); scr.stop(); cam.stop();
+        screen.getTracks().concat(me.getTracks()).forEach(function (tr) { try { tr.stop(); } catch (e) {} });
+      };
+      return out;
     }
     function startRecording(mode) {
       reset();
@@ -17241,8 +17296,9 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
       var failed = function (msg) { clearInterval(S.timer); if (S.rec) { S.rec.onstop = null; S.rec.onerror = null; try { if (S.rec.state !== 'inactive') S.rec.stop(); } catch (e) {} } S.rec = null; stopStream(); work.innerHTML = '<p class="cm-note is-err">' + esc(msg) + '</p>'; };
       getStream(mode).then(function (stream) {
         clearTimeout(slow);
-        if (!sec.isConnected || run !== S.run) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        if (!sec.isConnected || run !== S.run) { kill(stream); return; }
         S.stream = stream; S.kind = kind;
+        if (stream.__cmEnded) stream.__cmEnded(function () { if (S.rec && S.rec.state === 'recording') S.rec.stop(); });
         var live = work.querySelector('.cm-live'); if (live) { live.srcObject = stream; try { var pl = live.play(); if (pl && pl.catch) pl.catch(function () {}); } catch (e) {} }
         stream.getVideoTracks().forEach(function (tr) { tr.addEventListener('ended', function () { if (S.rec && S.rec.state === 'recording') S.rec.stop(); }); });   // "Stop sharing"
         var fallback = kind === 'video' ? ['video/webm;codecs=vp8,opus', 'video/webm'] : ['audio/webm;codecs=opus', 'audio/webm'];
@@ -17266,7 +17322,7 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
           S.t0 = Date.now();
           setTimeout(function () { if (rec === S.rec && run === S.run && (rec.state !== 'recording' || !S.bytes)) retry(); }, 3500);
           var w = webmWarning(S.mime), n = work.querySelector('.cm-note.is-live');
-          if (w) note(w, 'is-warn'); else if (mode === 'screen') note('Recording your screen and your voice. Come back to this tab and press Stop when you are done.'); else if (n) n.remove();
+          if (w) note(w, 'is-warn'); else if (mode === 'screen') note('Recording your screen' + (stream.__cmFace ? ', with your face in the corner,' : '') + ' and your voice. Come back to this tab and press Stop when you are done.' + (stream.__cmFace === false ? ' (No camera found, so there is no face bubble.)' : '')); else if (n) n.remove();
         };
         begin(type, true);
         var tm = work.querySelector('.cm-time'), st = work.querySelector('[data-cm-stop]');

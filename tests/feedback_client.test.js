@@ -27,7 +27,6 @@ function mediaList(scenario) {
   ];
 }
 const INIT = (scenario) => String.raw`
-window.__LI_TEST_CV_CLIENT = true;   // client side is off in production until Omar's second GO
 (function () {
   window.__f = { calls: [] };
   var MEDIA = ${JSON.stringify(mediaList(scenario))};

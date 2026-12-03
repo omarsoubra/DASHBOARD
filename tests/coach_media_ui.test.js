@@ -27,13 +27,13 @@ body{font-family:Inter,system-ui,sans-serif;width:380px;padding:12px}.v2-btn{bor
   function fakeStream(c) {
     var tracks = [];
     if (c && c.video) { var cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; var g = cv.getContext('2d'), n = 0;
-      var iv = setInterval(function () { g.fillStyle = 'hsl(' + (n++ * 9) + ',60%,45%)'; g.fillRect(0, 0, 640, 360); }, 40);
+      var iv = setInterval(function () { n++; g.fillStyle = c.color || __cm.camColor || 'hsl(' + (n * 9) + ',60%,45%)'; g.fillRect(0, 0, 640, 360); g.fillStyle = 'rgba(255,255,255,' + (n % 2 ? .02 : .04) + ')'; g.fillRect(0, 0, 4, 4); }, 40);
       var vt = cv.captureStream(25).getVideoTracks()[0]; vt.addEventListener('ended', function () { clearInterval(iv); }); tracks.push(vt); }
     if (c && c.audio) { var ac = new AudioContext(), osc = ac.createOscillator(), dst = ac.createMediaStreamDestination(); osc.connect(dst); osc.start(); tracks.push(dst.stream.getAudioTracks()[0]); }
     var s = new MediaStream(tracks); __cm.streams.push(s); return new Promise(function (res) { setTimeout(function () { res(s); }, __cm.delay || 0); });
   }
   navigator.mediaDevices.getUserMedia = fakeStream;
-  navigator.mediaDevices.getDisplayMedia = function (c) { __cm.display = c; return fakeStream({ video: true }); };
+  navigator.mediaDevices.getDisplayMedia = function (c) { __cm.display = c; return fakeStream({ video: true, color: '#0000ff' }); };
   // a recorder that never writes anything (what Chrome's MP4 encoder does on a very large screen): __cm.dead = how many
   (function () { var Real = window.MediaRecorder; function Fake(stream, opts) { var r = new Real(stream, opts); if (__cm.dead > 0 && !/webm/.test((opts && opts.mimeType) || '')) { __cm.dead--; __cm.deadMade = (__cm.deadMade || 0) + 1; r.start = function () {}; } return r; }
     Fake.isTypeSupported = function (t) { return Real.isTypeSupported(t); }; Fake.prototype = Real.prototype; window.MediaRecorder = Fake; })();
@@ -85,7 +85,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     await page.goto(base + '/harness'); await ev(`mount(); 1`); await wait(300);
     console.log('coach media recorder');
     const sec = await txt('.sec-media');
-    t('section: "Video or voice reply · lands in Priya\'s app" with the five ways to send', /Video or voice reply/.test(sec) && /lands in Priya's app/.test(sec) && ['Record video', 'Record screen', 'Record voice note', 'Upload video', 'Paste Loom link'].every((x) => sec.includes(x)), sec);
+    t('section: "Video or voice reply · lands in Priya\'s app" with the five ways to send', /Video or voice reply/.test(sec) && /lands in Priya's app/.test(sec) && ['Record video', 'Record screen + face', 'Record voice note', 'Upload video', 'Paste Loom link'].every((x) => sec.includes(x)), sec);
     t('loads what Priya already has (coachMediaList for her)', (await calls('coachMediaList')).length === 1 && (await calls('coachMediaList'))[0].client === 'priya_n');
     t('list: "Sent to Priya" with the old video, week 5, 1:35, Played', /Sent to Priya[\s\S]*Video[\s\S]*week 5 · 1:35[\s\S]*Played/i.test(await txt('.cm-list')), await txt('.cm-list'));
     const picked = await ev(`({ v: CoachMedia.pickType('video'), a: CoachMedia.pickType('audio') })`);
@@ -166,7 +166,20 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     await click('[data-cm="screen"]'); await wait(1500);
     const disp = await ev(`JSON.stringify(__cm.display)`);
     t('screen: asked for 720p at 15 fps at most, small panel, says it is recording the screen', /"width":\{"max":1280\}/.test(disp) && /"height":\{"max":720\}/.test(disp) && /"frameRate":\{"max":15\}/.test(disp) && (await ev(`!document.querySelector('.cm-panel').classList.contains('is-big')`)) && /Recording your screen/.test(await txt('.cm-work')), disp);
+    // screen + face bubble: what is recorded is one 1280x720 picture, blue "screen" with the red "camera" as a round bubble bottom left
+    const px = `(function(){ var v = document.querySelector('.cm-live'); if (!v || !v.videoWidth) return null; var c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; var g = c.getContext('2d'); g.drawImage(v, 0, 0); var at = function (x, y) { var d = g.getImageData(x, y, 1, 1).data; return [d[0], d[1], d[2]]; }; return { w: v.videoWidth, h: v.videoHeight, bubble: at(124, 596), screen: at(900, 300), corner: at(30, 510), face: __cm.streams.length }; })()`;
+    await click('[data-cm-cancel]'); await ev(`__cm.camColor = '#ff0000'; __cm.n0 = __cm.streams.length; 1`);
+    await click('[data-cm="screen"]'); await wait(2500);
+    const shot1 = await ev(px), red = (p) => p && p[0] > 180 && p[2] < 80, blue = (p) => p && p[2] > 180 && p[0] < 80;
+    t('screen + face: one 1280x720 picture, the screen with the camera as a bubble bottom left', shot1 && shot1.w === 1280 && shot1.h === 720 && red(shot1.bubble) && blue(shot1.screen) && blue(shot1.corner), shot1);
+    t('...asked for the screen, then camera + mic together; it says the face is in the corner', (await ev(`__cm.streams.length - __cm.n0`)) === 2 && /with your face in the corner/.test(await txt('.cm-work')), await txt('.cm-work'));
+    await click('[data-cm-stop]'); await wait(800);
+    t('...Stop gives a preview and turns the screen share, camera and mic off', (await ev(`!!document.querySelector('.cm-prev')`)) && (await ev(`__cm.streams.slice(__cm.n0).every(function (s) { return s.getTracks().every(function (t) { return t.readyState === 'ended'; }); })`)));
     await click('[data-cm-cancel]');
+    await ev(`__cm.realGUM = navigator.mediaDevices.getUserMedia; navigator.mediaDevices.getUserMedia = function (c) { return c && c.video ? Promise.reject(new DOMException('no camera', 'NotFoundError')) : __cm.realGUM(c); }; 1`);
+    await click('[data-cm="screen"]'); await wait(2000);
+    t('no camera: the screen is still recorded with the mic, and it says there is no face bubble', /0:0[1-2] \/ 5:00/.test(await txt('.cm-time')) && /no face bubble/.test(await txt('.cm-work')) && (await ev(`document.querySelector('.cm-live').srcObject.getAudioTracks().length`)) === 1, await txt('.cm-work'));
+    await click('[data-cm-cancel]'); await ev(`navigator.mediaDevices.getUserMedia = __cm.realGUM; __cm.camColor = null; 1`);
     await ev(`__cm.dead = 1; __cm.deadMade = 0; 1`); await click('[data-cm="video"]'); await wait(5600);
     t('a recorder that writes nothing is restarted once in WebM, and the timer restarts with it', (await ev(`__cm.deadMade`)) === 1 && /0:0[1-2] \/ 5:00/.test(await txt('.cm-time')) && /WebM/.test(await txt('.cm-work')), await txt('.cm-work'));
     await click('[data-cm-stop]'); await wait(800);

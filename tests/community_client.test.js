@@ -10,7 +10,6 @@ const ROOT = path.resolve(__dirname, '..');
 const KEY = process.argv.slice(2).find((a) => !a.startsWith('--') && !/\//.test(a)) || 'zain_hussein';
 const shots = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const INIT = String.raw`
-window.__LI_TEST_CV_CLIENT = true;   // client side is off in production until Omar's second GO
 (function () {
   window.__c = { calls: [], bodies: [] };
   var hAgo = function (h) { return new Date(Date.now() - h * 3600e3).toISOString(); };
