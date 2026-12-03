@@ -32,9 +32,13 @@ function build(now = Date.now()) {
     const t = now - d * DAY;
     if (hourOfDay == null) return iso(t);
     const x = new Date(t); x.setUTCHours(hourOfDay, 0, 0, 0);
-    return iso(Math.min(x.getTime(), t));                                  // never later than d days ago
+    const at = Math.min(x.getTime(), t);                                   // never later than d days ago
+    // ...and never on an earlier Sydney day than sydDay(d): between midnight and ~11am Sydney the UTC date is still
+    // yesterday, which used to put e.g. a "12 days ago" check-in on day 13 and shift its Apple Health week by a day.
+    return iso(sydOf(at) === sydOf(t) ? at : t);
   };
-  const sydDay = (d) => new Date(now - d * DAY).toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+  const sydOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+  const sydDay = (d) => sydOf(now - d * DAY);
   const startForWeek = (w) => sydDay(7 * (w - 1) + 3);   // the page's weekOf(): floor(days/7)+1 == w
 
   // ── roster (coach_clients_v1 / rosterGet) ──
