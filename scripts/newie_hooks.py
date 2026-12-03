@@ -42,6 +42,13 @@ import urllib.request
 BASE = os.environ.get('NEWIE_API_BASE', 'https://us-central1-newie-production.cloudfunctions.net').rstrip('/')
 STATE = os.path.expanduser('~/.lockedin/newie_hooks.json')
 
+# The names in the community OpenAPI spec for Newie (jentic-public-apis, newie.co): restHooks_create takes `url` and
+# `event` as QUERY parameters, with dotted event names. payout.created is left out (it is the coach's own payout).
+DOTTED_EVENTS = [
+    'payment.paid', 'payment.overdue', 'payment.uncollectible', 'payment.voided', 'payment.skipped', 'payment.created',
+    'subscription.created', 'subscription.started', 'subscription.renewed', 'subscription.paused', 'subscription.ended',
+    'purchase.created',
+]
 ZAPIER_EVENTS = [
     'paid_payment', 'overdue_payment', 'uncollectible_payment', 'voided_payment', 'skipped_payment', 'changed_payment',
     'created_subscription', 'started_subscription', 'renewed_subscription', 'paused_subscription', 'ended_subscription',
@@ -72,8 +79,10 @@ def scrub(text):
     return s
 
 
-def call(method, path, body=None):
-    data = json.dumps(body).encode() if body is not None else None
+def call(method, path, body=None, query=None):
+    data = json.dumps(body).encode() if body is not None else (b'' if method == 'POST' else None)
+    if query:
+        path += '?' + urllib.parse.urlencode(query)
     req = urllib.request.Request(BASE + path, data=data, method=method,
                                  headers={'X-API-TOKEN': token(), 'Content-Type': 'application/json', 'Accept': 'application/json'})
     try:
@@ -131,7 +140,12 @@ def cmd_test(_a):
 def try_create(url, ev, shapes):
     hook_url = url + '&e=' + urllib.parse.quote(ev)
     last = None
-    for i in shapes:
+    if 'q' in shapes:                       # the spec's way: query parameters, no body
+        code, j = call('POST', '/restHooks_create', query={'url': hook_url, 'event': ev})
+        if code in (200, 201) and j.get('success') and j.get('restHookID'):
+            return 'q', j
+        last = (code, j)
+    for i in [x for x in shapes if x != 'q']:
         code, j = call('POST', '/restHooks_create', BODY_SHAPES[i](hook_url, ev))
         if code in (200, 201) and j.get('success') and j.get('restHookID'):
             return i, j
@@ -141,7 +155,7 @@ def try_create(url, ev, shapes):
 
 def cmd_create(a):
     url = receiver()
-    events = ZAPIER_EVENTS
+    events = DOTTED_EVENTS
     if a.dry_run:
         print('Dry run, nothing sent. Would POST %s/restHooks_create for:' % BASE)
         for ev in events:
@@ -152,7 +166,7 @@ def cmd_create(a):
         return 1
     st = load_state()
     have = {h['event'] for h in st['hooks']}
-    shapes = list(range(len(BODY_SHAPES)))
+    shapes = ['q'] + list(range(len(BODY_SHAPES)))
     made, refused = [], []
     for ev in events:
         if ev in have:
@@ -169,9 +183,9 @@ def cmd_create(a):
         print('  %-24s OK  restHookID=%s' % (ev, res['restHookID']))
         save_state(st)
     if not made and len(refused) == len(events) and not have:
-        print('Newie refused every Zapier-style name. Trying the plain names: %s' % ', '.join(PLAIN_EVENTS))
-        shapes = list(range(len(BODY_SHAPES)))
-        for ev in PLAIN_EVENTS:
+        print('Newie refused every dotted name. Trying the older names: %s' % ', '.join(ZAPIER_EVENTS + PLAIN_EVENTS))
+        shapes = ['q'] + list(range(len(BODY_SHAPES)))
+        for ev in ZAPIER_EVENTS + PLAIN_EVENTS:
             shape, res = try_create(url, ev, shapes)
             if shape is None:
                 print('  %-24s refused (HTTP %s): %s' % (ev, res[0], scrub(json.dumps(res[1]))[:200]))
@@ -181,7 +195,7 @@ def cmd_create(a):
             made.append(ev)
             print('  %-24s OK  restHookID=%s' % (ev, res['restHookID']))
             save_state(st)
-    print('\n%d hook(s) created%s. Record: %s' % (len(made), (' with body shape %s' % list(BODY_SHAPES[shapes[0]]('u', 'e').keys())) if made else '', STATE))
+    print('\n%d hook(s) created%s. Record: %s' % (len(made), (' (%s)' % ('query parameters' if shapes[0] == 'q' else 'body %s' % list(BODY_SHAPES[shapes[0]]('u', 'e').keys()))) if made else '', STATE))
     return 0 if made or have else 1
 
 
@@ -206,7 +220,11 @@ def cmd_destroy(a):
         if h['id'] not in ids:
             left.append(h)
     for hid in ids:
-        code, j = call('DELETE', '/restHooks_destroy', {'restHookID': hid})
+        # the spec wants the hook's own URL too; the key in it is only known inside a create run, so send what we have
+        hurl = os.environ.get('NEWIE_RECEIVER_URL', '').strip() or next((h.get('url', '') for h in st['hooks'] if h['id'] == hid), '')
+        code, j = call('DELETE', '/restHooks_destroy', query={'restHookID': hid, 'url': hurl})
+        if code not in (200, 204):
+            code, j = call('DELETE', '/restHooks_destroy', {'restHookID': hid})
         good = code in (200, 204) and (j.get('success', True) is not False)
         print('  %s %s (HTTP %s)%s' % ('removed' if good else 'NOT removed', hid, code, '' if good else ': ' + scrub(json.dumps(j))[:200]))
         if not good:
