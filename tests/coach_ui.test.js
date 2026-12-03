@@ -145,7 +145,10 @@ const INIT = String.raw`
     var days = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29'];
     var rows = h.habits.map(function (x, i) { return { id: x.id, done: [true, i === 0, true, true, null, null, null] }; });
     var done = rows.reduce(function (a, r) { return a + r.done.filter(function (y) { return y === true; }).length; }, 0);
-    return Object.assign({ ok: true, storageKey: k, defaults: HB_DEF, week: { days: days, rows: rows, done: done, total: h.habits.length * 4, pct: h.habits.length ? Math.round(100 * done / (h.habits.length * 4)) : null } }, h);
+    var lib = [{ id: 'energy', label: "How's your energy?", when: 'later', type: 'choice', options: [{ v: 'low', label: 'Low' }, { v: 'meh', label: 'Meh' }, { v: 'solid', label: 'Solid' }] },
+      { id: 'nutrition', label: 'Did you follow your nutrition plan?', when: 'later', type: 'yesno', yes: 'On plan', no: 'Off plan' }, { id: 'steps', label: "Today's steps", when: 'later', type: 'number', unit: 'steps' },
+      { id: 'water', label: 'Did you hit your water target?', when: 'later', type: 'yesno', yes: 'Hit target', no: 'Not today' }];
+    return Object.assign({ ok: true, storageKey: k, defaults: HB_DEF, library: lib, max: 12, week: { days: days, rows: rows, done: done, total: h.habits.length * 4, pct: h.habits.length ? Math.round(100 * done / (h.habits.length * 4)) : null } }, h);
   }
   function per(map, b, fallback) { var k = String(b.storageKey || b.client || '').toLowerCase(); return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : fallback; }
   function answer(fn, b) {
@@ -205,10 +208,14 @@ const INIT = String.raw`
         var cwAdd = function (d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
         var cwOn = b.client === 'priya_n', cwSteps = [11000, 6700, 530, 891, 90, null, 11300], cwDays = [];
         for (var cwi = 6; cwi >= 0; cwi--) cwDays.push({ day: cwAdd(b.end, -cwi), workout: cwOn && [1, 3, 5].indexOf(cwi) >= 0, meal: cwOn && cwi !== 2 && cwi !== 4, weigh: false,
-          steps: cwOn ? cwSteps[6 - cwi] : null, hDone: cwOn ? (cwi % 2 ? 5 : 2) : 0, hTotal: cwOn ? 5 : 0,
+          steps: cwOn ? cwSteps[6 - cwi] : null, hDone: cwOn ? (cwi % 2 ? 5 : 2) : 0, hTotal: cwOn ? 5 : 0, hAns: cwOn ? (cwi % 2 ? 5 : 4) : 0, hLate: cwOn && cwi === 4 ? 2 : 0,
           kg: cwOn && cwi !== 3 ? 62.4 - (6 - cwi) * 0.1 : null, sleepMin: cwOn && cwi < 5 ? [445, 350, 400, 430, 395][cwi] : null });
         var cwGrid = cwOn ? [['water', 'Drink 500 ml of water'], ['weigh', 'Weigh in'], ['steps', 'Hit your step target'], ['protein', 'Hit your <protein> target'], ['sleep', '7+ hours sleep last night']].map(function (h, hi) {
-          return { id: h[0], label: h[1], done: [0, 1, 2, 3, 4, 5, 6].map(function (di) { return hi === 4 && di < 2 ? null : (di + hi) % 3 !== 0; }) }; }) : [];
+          var dn = [0, 1, 2, 3, 4, 5, 6].map(function (di) { return hi === 4 && di < 2 ? null : (di + hi) % 3 !== 0; });
+          // typed answers (2026-12-04): water is a yes / no, steps a number, protein a yes / no, sleep a choice; "weigh" stays a tick
+          var words = { water: ['Hit target', 'Not today'], steps: ['11,348', '4,200'], protein: ['On <plan>', 'Off plan'], sleep: ['7–8h', '6–7h'] }[h[0]];
+          return { id: h[0], label: h[1], type: h[0] === 'weigh' ? 'tick' : h[0] === 'steps' ? 'number' : h[0] === 'sleep' ? 'choice' : 'yesno', done: dn,
+            ans: dn.map(function (v, di) { return v == null ? null : !words ? (v ? '✓' : '') : v ? words[0] : (di === 3 ? '' : words[1]); }), late: dn.map(function (v, di) { return di === 2 && hi < 2; }) }; }) : [];
         var cwT = [75, 0, 70, 56, 62].map(function (sc, i) { return { end: cwAdd(b.end, -7 * (4 - i)), score: cwOn ? sc : 0, active: cwOn && i !== 1 ? 7 : 0 }; });
         return { ok: true, storageKey: b.client, end: b.end, available: true, days: cwDays, score: cwOn ? 62 : 0, trend: cwT, stepTarget: cwOn ? 10000 : null, grid: cwGrid,
           parts: { workouts: { done: cwOn ? 3 : 0, planned: 4, pct: 75 }, meals: { days: cwOn ? 5 : 0, of: 7, pct: 71 }, habits: cwOn ? { done: 23, total: 35, pct: 66 } : null,
@@ -243,7 +250,7 @@ const INIT = String.raw`
       case 'habitsCoachSet': {
         var hk = String(b.client || ''); window.__hbSet = b;
         if (b.habits === null) { HB[hk] = Object.assign({}, HB[hk] || hbGet(hk), { habits: HB_DEF, isDefault: true }); return { ok: true, habits: HB_DEF, isDefault: true }; }
-        var hl = (b.habits || []).map(function (x, i) { return { id: x.id || ('h' + i), label: x.label, when: x.when }; });
+        var hl = (b.habits || []).map(function (x, i) { return Object.assign({}, x, { id: x.id || ('h' + i) }); });
         HB[hk] = Object.assign({}, HB[hk] || hbGet(hk), { habits: hl, isDefault: false }); return { ok: true, habits: hl, isDefault: false };
       }
       default: return { ok: true };
@@ -1174,18 +1181,26 @@ const knownBug = (name, holds, detail) => {
       await step('Client page: edit habits (write allowed: habitsCoachSet)', async () => {
         await go('#/clients/kwame_a', 500); await idle(300);
         await ev(`document.querySelector('[data-hb-edit="kwame_a"]').click(); 1`); await idle(100);
-        t('editor lists the 5 default habits with After waking / Later today', (await count('[data-habits-key="kwame_a"] .hb-ed-row')) === 5 && await ev(`document.querySelectorAll('[data-habits-key="kwame_a"] .hb-ed-row select')[0].value === 'morning'`));
+        t('editor lists the 5 questions with After waking / Later today and says what kind each is', (await count('[data-habits-key="kwame_a"] .hb-ed-row')) === 5 && await ev(`document.querySelectorAll('[data-habits-key="kwame_a"] .hb-ed-row select')[0].value === 'morning'`) && /TICK BOX/i.test(await txt('[data-habits-key="kwame_a"] .hb-ed-row .hb-ed-type')));
+        const addQ = async (v) => { await ev(`(function(){ var s = document.querySelector('[data-habits-key="kwame_a"] select[data-hb-add]'); s.value = ${J(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`); await idle(80); };
+        t('"Add a question" offers the ready-made ones not on the list yet (not water: already there) and two of your own', J(await ev(`[].map.call(document.querySelectorAll('[data-habits-key="kwame_a"] select[data-hb-add] option'), function (o) { return o.value; })`)) === J(['', 'lib:energy', 'lib:nutrition', 'own:tick', 'own:yesno']));
         await ev(`document.querySelectorAll('[data-habits-key="kwame_a"] [data-hb-del]')[3].click(); 1`);
-        await ev(`document.querySelector('[data-habits-key="kwame_a"] [data-hb-add]').click(); 1`);
-        await ev(`(function(){ var r = document.querySelectorAll('[data-habits-key="kwame_a"] .hb-ed-row'), last = r[r.length - 1]; last.querySelector('input').value = 'Walk after dinner'; last.querySelector('select').value = 'later';
-          r[0].querySelector('input').value = 'Drink 1 L water'; return 1; })()`);
+        await addQ('own:tick');
+        await ev(`(function(){ var r = document.querySelectorAll('[data-habits-key="kwame_a"] .hb-ed-row'), last = r[r.length - 1]; last.querySelector('.hb-ed-label').value = 'Walk after dinner'; last.querySelector('select').value = 'later';
+          r[0].querySelector('.hb-ed-label').value = 'Drink 1 L water'; return 1; })()`);
+        await addQ('lib:energy');
+        t('a ready-made question comes with its answers, and leaves the menu', /CHOICES/i.test(await txt('[data-habits-key="kwame_a"] .hb-ed-row:last-child .hb-ed-type')) && /Choices: Low, Meh, Solid/.test(await txt('[data-habits-key="kwame_a"] .hb-ed-row:last-child')) && !(await exists('[data-habits-key="kwame_a"] select[data-hb-add] option[value="lib:energy"]')));
+        await addQ('own:yesno');
+        await ev(`(function(){ var r = document.querySelectorAll('[data-habits-key="kwame_a"] .hb-ed-row'), last = r[r.length - 1]; last.querySelector('.hb-ed-label').value = 'Did you <b>stretch</b>?'; last.querySelector('.hb-ed-yes').value = 'Stretched'; last.querySelector('.hb-ed-no').value = 'Skipped it'; return 1; })()`);
         await shot('client_habits_editor');
         await ev(`document.querySelector('[data-hb-save="kwame_a"]').click(); 1`); await idle(400);
         const sent = await ev(`window.__hbSet`);
-        t('Save sends habitsCoachSet for kwame: renamed, removed, added, ids kept', sent && sent.client === 'kwame_a' && sent.habits.length === 5 && sent.habits[0].label === 'Drink 1 L water' && sent.habits[0].id === 'water' &&
+        t('Save sends habitsCoachSet for kwame: renamed, removed, added, ids kept', sent && sent.client === 'kwame_a' && sent.habits.length === 7 && sent.habits[0].label === 'Drink 1 L water' && sent.habits[0].id === 'water' &&
           !sent.habits.some(function (h) { return h.id === 'protein'; }) && sent.habits[4].label === 'Walk after dinner' && sent.habits[4].when === 'later' && !sent.habits[4].id, sent);
+        t('...the ready-made question keeps its type and answers; my own yes / no question carries my wording', sent.habits[5].id === 'energy' && sent.habits[5].type === 'choice' && sent.habits[5].options.length === 3 &&
+          sent.habits[6].type === 'yesno' && sent.habits[6].label === 'Did you <b>stretch</b>?' && sent.habits[6].yes === 'Stretched' && sent.habits[6].no === 'Skipped it' && !sent.habits[6].id, sent.habits.slice(5));
         const kc = await txt('[data-habits-key="kwame_a"]');
-        t('card redraws with the new list (custom)', /Walk after dinner/.test(kc) && /Drink 1 L water/.test(kc) && !/protein/.test(kc) && /custom list/.test(kc), kc);
+        t('card redraws with the new list (custom), question text shown as text', /Walk after dinner/.test(kc) && /Drink 1 L water/.test(kc) && !/protein/.test(kc) && /custom list/.test(kc) && /Did you <b>stretch<\/b>\?/.test(kc) && (await count('[data-habits-key="kwame_a"] .hb-grid b')) === 0, kc);
         await ev(`document.querySelector('[data-hb-edit="kwame_a"]').click(); 1`); await idle(100);
         await ev(`document.querySelector('[data-hb-reset="kwame_a"]').click(); 1`); await idle(400);
         t('"Use default list" sends habits:null and the default comes back', (await ev(`window.__hbSet.habits === null`)) && /default list/.test(await txt('[data-habits-key="kwame_a"]')));
@@ -1281,8 +1296,10 @@ const knownBug = (name, holds, detail) => {
           const fo2 = ((await txt(panel)) || '').replace(/\s+/g, ' ');
           t('nutrition: pick another day and its food shows (1,700 / 1,800, on plan, nothing extra)', /1,700 \/ 1,800 kcal · on plan/.test(fo2) && !/Tim Tam/.test(fo2) && (await count(panel + ' .cw-fday.is-sel.green')) === 1 && (await count(panel + ' .cw-flist li')) === 3, fo2);
           const hb = await openTile('habits');
-          t('habits: full days, partly done days, the share ticked, and the habit missed most', /3 of 7 days complete/.test(hb) && /4 partly done/.test(hb) && /66% of habits ticked \(23 of 35\)/.test(hb) && /Missed most:/.test(hb), hb);
-          t('habits: one row per habit across the 7 days plus "done that day"', (await count(panel + ' .cw-gt tbody tr')) === 6 && /Done that day/.test(hb) && (await count(panel + ' .cw-gt protein')) === 0, hb);
+          t('habits: full days, partly done days, the share ticked, and the habit missed most', /3 of 7 days complete/.test(hb) && /4 partly done/.test(hb) && /66% done \(23 of 35\)/.test(hb) && /Missed most:/.test(hb), hb);
+          t('habits: one row per question across the 7 days plus "answered that day"', (await count(panel + ' .cw-gt tbody tr')) === 6 && /Answered that day/.test(hb) && (await count(panel + ' .cw-gt protein')) === 0, hb);
+          t('habits: the answers are shown in their own words: green when they count, amber when they do not, a dot when not answered', /Hit target/.test(hb) && /Not today/.test(hb) && /11,348/.test(hb) && /6–7h/.test(hb) && (await count(panel + ' td.cw-ans.hit')) > 5 && (await count(panel + ' td.cw-ans.off')) > 3 && (await count(panel + ' .cw-gt tbody td.n')) > 0 && (await count(panel + ' td.cw-ans plan')) === 0, hb);
+          t('habits: how many were answered, and how many were filled in on a later day (marked ↺)', /\d+ of 35 answered, 2 filled in on a later day/.test(hb) && (await count(panel + ' .cw-late')) >= 2, hb);
           await shot('checkin_panel_habits');
           const sp = await openTile('steps');
           t('steps: the average against the target, days on target, high and low', /5,085 steps a day on average against a target of 10,000/.test(sp) && /target hit on 2 of 6 days/.test(sp) && /high 11,300 on (Mon|Tue|Wed|Thu|Fri|Sat|Sun), low 90 on (Mon|Tue|Wed|Thu|Fri|Sat|Sun) /.test(sp), sp);
@@ -1314,7 +1331,7 @@ const knownBug = (name, holds, detail) => {
           t('points: weight against last week and against the plan, judged against her goal (to lose)', /62\.1 kg average this week, down 0\.9 kg on last week \(63\.0\)/.test(tp) && /0\.\d kg below where the plan has them \(62\.\d kg\)/.test(tp) && (await count(T + ' .ct-p.good')) >= 2, tp);
           t('points: training with the lifts by name, what they did and what they did last time', /3 of 4 sessions done/.test(tp) && /3 lifts moved up/.test(tp) && /Hip Thrust 3 x 8 at 105 kg \(was 9\/9\/8 at 100 kg\)/.test(tp) && /Bench Press 3 x 10 at 40 kg \(was 3 x 10 at 37\.5 kg\)/.test(tp) && /1 lift went backwards Romanian Deadlift 8\/7\/6 at 70 kg \(was 3 x 8 at 70 kg\)/.test(tp) && /Bulgarian Split Squat for Walking Lunge/.test(tp), tp);
           t('points: food against the plan, the day she went over, what she added on top', /Logged 3 of 7 days, averaging 1,900 kcal against a plan of 1,800/.test(tp) && /Over the plan on 1 day \w{3} 2,300 \(500 over\)/.test(tp) && /2 foods added on top of the plan \(600 kcal\) Tim Tam · Big Mac/.test(tp), tp);
-          t('points: steps, sleep and habits with their numbers', /5\.1k steps a day against 10k, target hit 2 of 6 days/.test(tp) && /Sleeping 6h \d\d a night on average/.test(tp) && /66% of habits ticked \(23 of 35\)/.test(tp), tp);
+          t('points: steps, sleep and habits with their numbers', /5\.1k steps a day against 10k, target hit 2 of 6 days/.test(tp) && /Sleeping 6h \d\d a night on average/.test(tp) && /66% of the daily check-in done \(23 of 35\)/.test(tp) && /“Not today” on \d days Drink 500 ml of water/.test(tp), tp);
           t('points: last week is followed up, and the review notes are listed', /FOLLOW UP FROM LAST WEEK Last week they wrote: “Good week overall\.”/i.test(tp) && /Close the loop: did it happen\?/.test(tp) && /REVIEW NOTES[\s\S]*Hip thrust PR this morning \(105 kg\)\./i.test(tp), tp);
           t('points: nothing generic (no template opener), and client text is escaped', !/need a real chat|sick week bro|^yo /i.test(tp) && (await count(T + ' .ct-list protein')) === 0);
           const nPts = await count(T + ' .ct-p');

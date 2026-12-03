@@ -33,6 +33,26 @@ const INIT = (opts) => String.raw`
     window.__h.week = H.week.days; window.__h.idx = H.week.days.indexOf(today);
   })();
   H.ticks[today] = []; H.auto[today] = ${opts.weighed ? "['weigh']" : '[]'};
+  // the api also sends the two days before today (what was ticked then), matching the week rows above
+  (function () { var add = function (d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
+    [1, 2].forEach(function (n) { var d = add(today, -n), i = H.week.days.indexOf(d); H.auto[d] = []; H.ticks[d] = i < 0 ? [] : H.week.rows.filter(function (r) { return r.done[i] === true; }).map(function (r) { return r.id; }); }); })();
+  ${opts.typed ? `
+  // DAILY CHECK-IN (2026-12-04): the typed question list, with answers by day, what the app already knows, 6 days of backfill
+  H.habits = [{ id: 'weigh', label: 'Weigh in', when: 'morning', type: 'tick' },
+    { id: 'sleep_h', label: 'How long did you sleep?', when: 'morning', type: 'choice', options: [{ v: 'u5', label: 'Under 5h', good: false }, { v: '5_6', label: '5–6h', good: false }, { v: '6_7', label: '6–7h', good: false }, { v: '7_8', label: '7–8h' }, { v: '8p', label: '8h+' }] },
+    { id: 'water', label: 'Did you hit your water target?', when: 'later', type: 'yesno', yes: 'Hit target', no: 'Not today' },
+    { id: 'steps', label: "Today's steps", when: 'later', type: 'number', unit: 'steps' },
+    { id: 'nutrition', label: 'Did you follow your <nutrition> plan?', when: 'later', type: 'yesno', yes: 'On plan', no: 'Off plan' },
+    { id: 'training', label: "Did you do today's training?", when: 'later', type: 'choice', options: [{ v: 'done', label: 'Completed' }, { v: 'rest', label: 'Rest day' }, { v: 'skip', label: 'Skipped', good: false }] },
+    { id: 'energy', label: "How's your energy?", when: 'later', type: 'choice', options: [{ v: 'low', label: 'Low' }, { v: 'meh', label: 'Meh' }, { v: 'solid', label: 'Solid' }, { v: 'great', label: 'Great' }] }];
+  H.backDays = 6; H.answers = {}; H.known = {}; H.ticks = {}; H.auto = {};
+  (function () { var add = function (d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
+    for (var n = 0; n <= 6; n++) { var d = add(today, -n); H.answers[d] = {}; H.known[d] = {}; H.ticks[d] = []; H.auto[d] = []; }
+    H.known[today].training = 'Completed'; H.auto[today] = ['training'];
+    var y = add(today, -1); H.answers[y] = { water: 'yes', nutrition: 'no' }; H.ticks[y] = ['water'];
+    H.week.rows = H.habits.map(function (h) { return { id: h.id, done: H.week.days.map(function (d) { return d > today ? null : (H.ticks[d] || []).indexOf(h.id) >= 0 || (H.auto[d] || []).indexOf(h.id) >= 0; }) }; }); })();
+  window.__h.good = function (id, v) { var h = H.habits.filter(function (x) { return x.id === id; })[0]; if (h.type === 'yesno') return v !== 'no'; if (h.type === 'choice') { var o = h.options.filter(function (x) { return x.v === v; })[0]; return !o || o.good !== false; } if (h.type === 'number') return Number(v) >= 9500; return true; };
+  ` : ''}
   var real = window.fetch.bind(window);
   window.fetch = function (u, o) {
     u = String((u && u.url) || u);
@@ -43,7 +63,9 @@ const INIT = (opts) => String.raw`
     var r = b.type === 'habitsGet' ? H : b.type === 'habitTick' ? { ok: true, date: b.date, habitId: b.habitId, done: b.done !== false }
           : b.type === 'clientWeekGet' ? { ok: true, week: { from: '2026-11-16', to: '2026-11-22' }, sessions: 0, prs: [], feedback: [] }
           : b.type === 'healthSelfStatus' ? { ok: true, connected: false, days: [] } : { ok: true };
-    if (b.type === 'habitTick') { var l = H.ticks[b.date] = (H.ticks[b.date] || []).filter(function (x) { return x !== b.habitId; }); if (b.done !== false) l.push(b.habitId); H.activeToday = true; }
+    if (b.type === 'habitTick') { var l = H.ticks[b.date] = (H.ticks[b.date] || []).filter(function (x) { return x !== b.habitId; });
+      if (H.answers) { H.answers[b.date] = H.answers[b.date] || {}; if (b.done !== false) H.answers[b.date][b.habitId] = b.value == null ? 'yes' : String(b.value); else delete H.answers[b.date][b.habitId]; }
+      if (b.done !== false && (!__h.good || !H.answers || __h.good(b.habitId, b.value == null ? 'yes' : String(b.value)))) l.push(b.habitId); H.activeToday = true; }
     return new Promise(function (res) { setTimeout(function () { res(new Response(JSON.stringify(r), { status: 200, headers: { 'Content-Type': 'application/json' } })); }, 30); });
   };
   try { if (navigator.serviceWorker) navigator.serviceWorker.register = function () { return Promise.reject(new Error('disabled in test')); }; } catch (e) {}
@@ -83,7 +105,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
       var kids = [].slice.call(document.querySelectorAll('#lhb-today > *')), order = kids.map(function (k) { return k.getAttribute('data-habit') || (k.classList.contains('lhb-group') ? '|' + k.textContent : ''); }).filter(Boolean).join(',');
       return order === '|After waking,water,weigh,|Later today,steps,protein,sleep'; })()`), await page.eval(`[].slice.call(document.querySelectorAll('#lhb-today > *')).map(function (k) { return k.getAttribute('data-habit') || k.className; }).join(',')`));
     t('flame streak "12 day streak"', /🔥 12 day streak/.test(today || ''), today);
-    t('"0 of 5 done"', /0 of 5 done/.test(today || ''));
+    t('"0 of 5 answered"', /0 of 5 answered/.test(today || ''));
     const score = await txt(page, '#lhb-score');
     t('score ring 63 of 100 + "▲ 6 vs last week"', /63/.test(score || '') && /of 100/.test(score) && /▲ 6 vs last week/.test(score), score);
     t('4 parts: workouts 3 of 4, meals 5 of 7 days, habits 70%, steps 8.9k / 9.5k', /3 of 4/.test(score) && /5 of 7 days/.test(score) && /70% done/.test(score) && /8\.9k \/ 9\.5k/.test(score), score);
@@ -112,7 +134,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     const tick = await page.eval(`__h.bodies.filter(function (x) { return x.type === 'habitTick'; })`);
     t('habitTick sent once: own key + login, today\'s Sydney date, water, done', tick.length === 1 && tick[0].storageKey === KEY && tick[0].token === 'apptest-dummy-token' &&
       tick[0].date === await page.eval('__h.today') && tick[0].habitId === 'water' && tick[0].done === true && !('client' in tick[0]), tick);
-    t('"1 of 5 done"', /1 of 5 done/.test(await txt(page, '#lhb-today')));
+    t('"1 of 5 answered"', /1 of 5 answered/.test(await txt(page, '#lhb-today')));
     await wait(1800);
     t('score + streak reloaded after the tick settled', (await n(page, 'habitsGet')) === 2);
     t('...and the tick is still on after the reload', await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').getAttribute('aria-pressed') === 'true'`));
@@ -148,7 +170,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('"Weigh in" ticked by itself, says Logged, cannot be unticked', w.on === 'true' && w.dis === true && /Logged/.test(w.txt), w);
     await page.eval(`document.querySelector('#lhb-today [data-habit="weigh"]').click(); 1`); await wait(300);
     t('tapping it sends nothing', (await n(page, 'habitTick')) === 0);
-    t('it counts in "1 of 5 done" and starts today\'s streak link (13)', /1 of 5 done/.test(await txt(page, '#lhb-today')) && /13 day streak/.test(await txt(page, '#lhb-today')));
+    t('it counts in "1 of 5 answered" and starts today\'s streak link (13)', /1 of 5 answered/.test(await txt(page, '#lhb-today')) && /13 day streak/.test(await txt(page, '#lhb-today')));
   });
 
   console.log('\nno signal at all: drawn from the last good copy');
@@ -162,6 +184,63 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     await wait(800);
     const today = await txt(page, '#lhb-today');
     t('offline boot: Today card + score from the cache', /12 day streak/.test(today || '') && /63/.test(await txt(page, '#lhb-score') || ''), today);
+  });
+
+  console.log('\ndaily check-in: typed questions');
+  await open(KEY, { typed: true }, async (page, wait, shot) => {
+    const T = '#lhb-today', last = (type) => page.eval(`(function () { var b = __h.bodies.filter(function (x) { return x.type === ${JSON.stringify(type)}; }); return b[b.length - 1] || null; })()`);
+    const cls = (sel) => page.eval(`(function () { var e = document.querySelector(${JSON.stringify(sel)}); return e ? e.className : null; })()`);
+    const dot = (id, off) => page.eval(`(function () { var i = __h.idx + (${off || 0}); var r = document.querySelector('#lhb-week [data-week-habit="${id}"]'); return r && i >= 0 ? r.querySelectorAll('i')[i].className : 'n/a'; })()`);
+    t('7 questions, each with its own kind of answer: a tick, choices, yes / no, a number', await page.eval(`(function () { var k = [].slice.call(document.querySelectorAll('${T} [data-habit]')).map(function (e) { return e.getAttribute('data-habit') + ':' + (e.getAttribute('data-type') || 'tick'); }).join(','); return k === 'weigh:tick,sleep_h:choice,water:yesno,steps:number,nutrition:yesno,training:choice,energy:choice'; })()`),
+      await page.eval(`[].slice.call(document.querySelectorAll('${T} [data-habit]')).map(function (e) { return e.getAttribute('data-habit') + ':' + (e.getAttribute('data-type') || 'tick'); }).join(',')`));
+    t('sleep has its 5 answers, water its two worded answers, steps a number box with its unit', (await page.eval(`document.querySelectorAll('${T} [data-habit="sleep_h"] .lhb-opt').length`)) === 5 && /Hit target\s*Not today/.test(await txt(page, T + ' [data-habit="water"] .lhb-opts')) && (await page.eval(`!!document.querySelector('${T} [data-habit="steps"] input[data-num="steps"]')`)) && /steps/.test(await txt(page, T + ' [data-habit="steps"] .lhb-unit')));
+    t('what the app already knows is not asked: a logged workout shows "Completed" with no buttons', /Completed/.test(await txt(page, T + ' [data-habit="training"] .lhb-auto')) && (await page.eval(`document.querySelectorAll('${T} [data-habit="training"] .lhb-opt').length`)) === 0);
+    t('"1 of 7 answered" to begin with (the workout)', /1 of 7 answered/.test(await txt(page, T)), await txt(page, T + ' .lhb-foot'));
+    t('question text is drawn as text, never as markup', (await page.eval(`document.querySelectorAll('${T} nutrition').length`)) === 0 && /<nutrition>/.test(await txt(page, T + ' [data-habit="nutrition"]')));
+    await page.eval(`document.getElementById('lhb-today').scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); 1`); await wait(150);
+    await shot('3_daily_checkin.png');
+    await page.eval(`document.querySelector('${T} [data-habit="water"] [data-opt="yes"]').click(); 1`); await wait(400);
+    let b = await last('habitTick');
+    t('tap "Hit target": sent with its answer for today, for this client only', b && b.habitId === 'water' && b.value === 'yes' && b.done === true && b.date === (await page.eval('__h.today')) && b.storageKey === KEY, b);
+    t('...the answer is highlighted, the count goes up, and today\'s dot fills', /sel/.test(await cls(T + ' [data-habit="water"] [data-opt="yes"]')) && !/bad/.test(await cls(T + ' [data-habit="water"] [data-opt="yes"]')) && /2 of 7 answered/.test(await txt(page, T)) && (await dot('water')) === 'on');
+    await page.eval(`document.querySelector('${T} [data-habit="nutrition"] [data-opt="no"]').click(); 1`); await wait(400);
+    b = await last('habitTick');
+    t('tap "Off plan": still an answer (3 of 7), shown as not done: amber button, ringed dot', b.habitId === 'nutrition' && b.value === 'no' && /sel bad/.test(await cls(T + ' [data-habit="nutrition"] [data-opt="no"]')) && /3 of 7 answered/.test(await txt(page, T)) && (await dot('nutrition')) === 'bad', [b, await dot('nutrition')]);
+    await page.eval(`document.querySelector('${T} [data-habit="sleep_h"] [data-opt="6_7"]').click(); 1`); await wait(300);
+    await page.eval(`document.querySelector('${T} [data-habit="sleep_h"] [data-opt="7_8"]').click(); 1`); await wait(400);
+    b = await last('habitTick');
+    t('changing an answer sends the new one; only one is highlighted', b.habitId === 'sleep_h' && b.value === '7_8' && (await page.eval(`document.querySelectorAll('${T} [data-habit="sleep_h"] .lhb-opt.sel').length`)) === 1 && (await dot('sleep_h')) === 'on');
+    await page.eval(`document.querySelector('${T} [data-habit="sleep_h"] [data-opt="7_8"]').click(); 1`); await wait(400);
+    b = await last('habitTick');
+    t('tapping the chosen answer again clears it', b.habitId === 'sleep_h' && b.done === false && (await page.eval(`document.querySelectorAll('${T} [data-habit="sleep_h"] .lhb-opt.sel').length`)) === 0 && /3 of 7 answered/.test(await txt(page, T)));
+    const typeNum = (val) => page.eval(`(function () { var i = document.querySelector('${T} input[data-num="steps"]'); i.focus(); i.value = ${JSON.stringify(val)}; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await typeNum('8,500'); await wait(400);
+    b = await last('habitTick');
+    t('steps: type 8,500 and it is saved as a number; under the 9,500 target it says so and the dot is ringed', b.habitId === 'steps' && b.value === '8500' && /Under target/.test(await txt(page, T + ' [data-habit="steps"]')) && (await dot('steps')) === 'bad', [b, await txt(page, T + ' [data-habit="steps"]')]);
+    await typeNum('12000'); await wait(400);
+    t('steps: 12000 reaches the target: "Saved", dot filled', (await last('habitTick')).value === '12000' && /Saved/.test(await txt(page, T + ' [data-habit="steps"]')) && (await dot('steps')) === 'on');
+    const nBefore = await n(page, 'habitTick');
+    await typeNum('lots'); await wait(300);
+    t('steps: something that is not a number is not sent', (await n(page, 'habitTick')) === nBefore && /err/.test(await cls(T + ' input[data-num="steps"]')));
+    await shot('4_daily_checkin_answered.png');
+    // filling in a day that was missed
+    t('yesterday\'s answers show on the week: water done, nutrition answered but off plan', (await dot('water', -1)) === 'on' && (await dot('nutrition', -1)) === 'bad' || (await page.eval('__h.idx')) === 0);
+    await page.eval(`document.querySelector('${T} [data-day-step="-1"]').click(); 1`); await wait(250);
+    const yTxt = await txt(page, T);
+    t('‹ goes to yesterday: it says so, shows what was answered then, and warns that it is being filled in later', /Yesterday/.test(yTxt) && /Filling in yesterday/.test(yTxt) && /sel/.test(await cls(T + ' [data-habit="water"] [data-opt="yes"]')) && /sel bad/.test(await cls(T + ' [data-habit="nutrition"] [data-opt="no"]')) && /2 of 7 answered/.test(yTxt), yTxt);
+    await page.eval(`document.querySelector('${T} [data-habit="energy"] [data-opt="solid"]').click(); 1`); await wait(400);
+    b = await last('habitTick');
+    t('an answer given there is sent for yesterday\'s date', b.habitId === 'energy' && b.value === 'solid' && b.date === (await page.eval(`(function () { var d = new Date(Date.parse(__h.today + 'T12:00:00Z') - 864e5); return d.toISOString().slice(0, 10); })()`)), b);
+    for (let i = 0; i < 5; i++) { await page.eval(`(function () { var b = document.querySelector('${T} [data-day-step="-1"]'); if (!b.disabled) b.click(); })()`); await wait(120); }
+    t('you can go back 6 days and no further', (await page.eval(`document.querySelector('${T} [data-day-step="-1"]').disabled`)) === true && (await page.eval(`document.querySelector('${T}').getAttribute('data-day')`)) === (await page.eval(`(function () { var d = new Date(Date.parse(__h.today + 'T12:00:00Z') - 6 * 864e5); return d.toISOString().slice(0, 10); })()`)));
+    for (let i = 0; i < 6; i++) { await page.eval(`(function () { var b = document.querySelector('${T} [data-day-step="1"]'); if (!b.disabled) b.click(); })()`); await wait(120); }
+    t('› comes back to today and stops there', /Today/.test(await txt(page, T + ' .lhb-day')) && (await page.eval(`document.querySelector('${T} [data-day-step="1"]').disabled`)) === true);
+    t('the card fits the phone (no sideways scroll)', await page.eval('document.documentElement.scrollWidth <= window.innerWidth + 1'));
+  });
+  await open(KEY, { typed: true, coachView: true }, async (page, wait) => {
+    t('coach view: the typed questions show, but every answer button and the number box are off', (await page.eval(`document.querySelectorAll('#lhb-today .lhb-opt').length`)) > 5 && await page.eval(`[].slice.call(document.querySelectorAll('#lhb-today .lhb-opt, #lhb-today input[data-num]')).every(function (b) { return b.disabled; })`));
+    await page.eval(`document.querySelector('#lhb-today [data-habit="water"] [data-opt="yes"]').click(); 1`); await wait(300);
+    t('...and a click writes nothing', (await n(page, 'habitTick')) === 0);
   });
 
   console.log('\ncoach "View plan" (read-only)');

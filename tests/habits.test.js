@@ -108,7 +108,7 @@ const logEfError = () => {};
 const COACH = 'coach-token-for-tests';
 const verifyCoachToken = (t) => t === COACH;
 const M = new Function('admin', 'json', 'ok', 'err', 'logEfError', 'verifyCoachToken', 'crypto',
-  js + '\nreturn { hbStats, hbClean, hbAddDays, hbMonday, hbReport, habitsGet, habitTick, habitsCoachGet, habitsCoachSet, habitScoresGet, HB_DEFAULT, sydneyDate };')(
+  js + '\nreturn { hbStats, hbClean, hbAddDays, hbMonday, hbReport, habitsGet, habitTick, habitsCoachGet, habitsCoachSet, habitScoresGet, HB_DEFAULT, HB_LIBRARY, hbValue, hbGood, hbShow, hbAnswered, hbAutoShow, sydneyDate };')(
   admin, json, ok, err, logEfError, verifyCoachToken, nodeCrypto.webcrypto);
 const B = (r) => r && r.__body;
 
@@ -118,7 +118,9 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
 
 (async () => {
   const { hbStats, hbClean, hbAddDays, hbMonday, HB_DEFAULT } = M;
-  const H = HB_DEFAULT, T = '2026-11-26';           // a Thursday
+  // the five plain ticks the feature launched with: the maths below is about ticks, whatever the default list is today
+  const H = [{ id: 'water', label: 'Drink 500 ml of water', when: 'morning' }, { id: 'weigh', label: 'Weigh in', when: 'morning' }, { id: 'steps', label: 'Hit your step target', when: 'later' },
+    { id: 'protein', label: 'Hit your protein target', when: 'later' }, { id: 'sleep', label: '7+ hours sleep last night', when: 'later' }], T = '2026-11-26';           // a Thursday
   const ago = (n) => hbAddDays(T, -n);
   const opt = (o) => Object.assign({ habits: H, planned: 4, stepTarget: null }, o || {});
 
@@ -206,7 +208,7 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     t('hbClean: tags stripped, spaces tidied, ids made from labels and kept unique', r.habits && r.habits[0].label === 'Drink b 3 L /b water' && r.habits[2].label === '10 min walk' && r.habits[2].id === 'walk' && new Set(r.habits.map((h) => h.id)).size === 3, r);
     t('hbClean: bad "when" refused', hbClean([{ label: 'x', when: 'night' }]).error === 'bad_when');
     t('hbClean: empty or 61+ char label refused', hbClean([{ label: ' ', when: 'later' }]).error === 'bad_label' && hbClean([{ label: 'x'.repeat(61), when: 'later' }]).error === 'bad_label');
-    t('hbClean: more than 10 refused', hbClean(new Array(11).fill({ label: 'a', when: 'later' })).error === 'too_many_habits');
+    t('hbClean: more than 12 refused', hbClean(new Array(13).fill({ label: 'a', when: 'later' })).error === 'too_many_habits' && !hbClean(new Array(12).fill({ label: 'a', when: 'later' })).error);
     t('hbClean: not a list refused; an empty list is allowed (no checklist)', hbClean('x').error === 'bad_habits' && hbClean([]).habits.length === 0);
   }
 
@@ -235,8 +237,8 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     t('meal days: Wed counts, Tue was undone (1 day)', a.parts.meals.days === 1, a.parts.meals);
     t('workouts: completion + logged sets count, a revoked completion does not (2 of planned 3)', a.parts.workouts.done === 2 && a.parts.workouts.planned === 3, a.parts.workouts);
     t('steps vs their own target (median 6,000 + 1,500 = 7,500)', a.parts.steps && a.parts.steps.target === 7500 && a.parts.steps.avg === 6000, a.parts.steps);
-    t('default habits when the coach set none', a.isDefault === true && a.habits.length === 5);
-    t('today\'s ticks come back for the app', a.ticks['2026-11-26'].join() === 'water' && Object.keys(a.ticks).length === 3);
+    t('default list when the coach set none: the 8 daily check-in questions', a.isDefault === true && a.habits.map((h) => h.id).join() === 'weigh,sleep_h,sleep_q,water,steps,nutrition,training,energy', a.habits.map((h) => h.id));
+    t('today\'s ticks come back for the app', a.ticks['2026-11-26'].join() === 'water' && Object.keys(a.ticks).length === 7 && a.backDays === 6);
     t('streak: Thu tick+weigh, Wed meal, Tue nothing -> 2', a.streak === 2, a.streak);
     const all = await M.hbReport(null, '2026-11-26', 60);
     t('fleet report: every real client, internal accounts left out', Object.keys(all).sort().join() === 'amy,bob', Object.keys(all));
@@ -256,12 +258,12 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
       { storage_key: 'newbie', salt: 's3', token_hash: sha('tok-new' + 's3'), access_status: 'active' },
       { storage_key: 'gone', salt: 's4', token_hash: sha('tok-gone' + 's4'), access_status: 'revoked' } ];
     const today = M.sydneyDate(Date.now());
-    const tick = (o) => M.habitTick(Object.assign({ type: 'habitTick', date: today, habitId: 'water', done: true }, o)).then(B);
+    const tick = (o) => M.habitTick(Object.assign({ type: 'habitTick', date: today, habitId: 'water', done: true, value: 'yes' }, o)).then(B);
     let r = await tick({ token: 'tok-amy', storageKey: 'amy' });
     t('A ticks her own habit', r.ok === true && (DB.habit_ticks || []).length === 1 && DB.habit_ticks[0].client_id === 'ca' && DB.habit_ticks[0].client_key === 'amy', r);
     r = await tick({ token: 'tok-amy', storageKey: 'bob' });
     t('A\'s token cannot tick for B (bad_token, nothing written)', r.ok === false && r.error === 'bad_token' && DB.habit_ticks.every((x) => x.client_id === 'ca'), r);
-    r = await tick({ token: 'tok-amy', storageKey: 'amy', client: 'bob', clientId: 'cb', client_id: 'cb', habitId: 'sleep' });
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', client: 'bob', clientId: 'cb', client_id: 'cb', habitId: 'energy', value: 'solid' });
     t('extra client fields in the body are ignored: the tick is A\'s', r.ok === true && DB.habit_ticks.filter((x) => x.client_id === 'cb').length === 0, DB.habit_ticks);
     r = await tick({ token: 'tok-amy', storageKey: 'bob', done: false });
     t('A\'s token cannot untick for B', r.ok === false);
@@ -272,10 +274,10 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     t('ticking twice (a retry) keeps one row', DB.habit_ticks.filter((x) => x.client_id === 'ca' && x.habit_id === 'water').length === 1);
     r = await tick({ token: 'tok-amy', storageKey: 'amy', date: hbAddDays(today, 1) });
     t('a future date is refused', r.error === 'bad_date', r);
-    r = await tick({ token: 'tok-amy', storageKey: 'amy', date: hbAddDays(today, -3) });
-    t('more than 2 days back is refused', r.error === 'bad_date', r);
-    r = await tick({ token: 'tok-amy', storageKey: 'amy', date: hbAddDays(today, -2) });
-    t('2 days back (offline retry) is accepted', r.ok === true, r);
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', date: hbAddDays(today, -7) });
+    t('more than 6 days back is refused', r.error === 'bad_date', r);
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', date: hbAddDays(today, -6) });
+    t('6 days back (filling in a missed day) is accepted', r.ok === true, r);
     r = await tick({ token: 'tok-amy', storageKey: 'amy', date: '2026-13-45x' });
     t('a malformed date is refused', r.error === 'bad_date');
     r = await tick({ token: 'tok-amy', storageKey: 'amy', habitId: 'not_on_list' });
@@ -290,7 +292,7 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     t('no token, no tick', r.ok === false && r.error === 'missing_credentials');
 
     let g = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' }));
-    t('habitsGet: A reads her own ticks only', g.ok && g.ticks[today].join() === 'water,sleep' && g.today === today, g.ticks);
+    t('habitsGet: A reads her own ticks only', g.ok && g.ticks[today].join() === 'water,energy' && g.today === today, g.ticks);
     g = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'bob' }));
     t('habitsGet: A\'s token cannot read B', g.ok === false && g.error === 'bad_token');
     g = B(await M.habitsGet({ token: 'tok-bob', storageKey: 'bob', client: 'amy' }));
@@ -304,7 +306,7 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     t('habitsCoachSet: a client token is not enough', r.ok === false && r.error === 'unauthorized');
     r = B(await M.habitsCoachSet({ coachToken: COACH, client: 'amy', habits: [{ label: 'Stretch 5 min', when: 'morning' }, { id: 'water', label: 'Drink 3 L water', when: 'later' }] }));
     t('habitsCoachSet: coach sets Amy\'s list', r.ok && r.isDefault === false && r.habits[0].id === 'stretch_5_min' && DB.client_habits.length === 1, r);
-    r = await tick({ token: 'tok-amy', storageKey: 'amy', habitId: 'protein' });
+    r = await tick({ token: 'tok-amy', storageKey: 'amy', habitId: 'nutrition' });
     t('a default habit the coach removed can no longer be ticked', r.error === 'unknown_habit');
     r = await tick({ token: 'tok-amy', storageKey: 'amy', habitId: 'stretch_5_min' });
     t('the coach\'s new habit can be ticked', r.ok === true);
@@ -315,13 +317,61 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     r = B(await M.habitsCoachSet({ coachToken: COACH, client: 'Amy; drop', habits: [] }));
     t('habitsCoachSet: bad client key refused', r.error === 'bad_storageKey');
     let cg = B(await M.habitsCoachGet({ coachToken: COACH, client: 'amy' }));
-    t('habitsCoachGet: list, week grid, score, streak, defaults', cg.ok && cg.habits.length === 2 && cg.week.rows.length === 2 && typeof cg.score === 'number' && cg.streak >= 1 && cg.defaults.length === 5, cg);
+    t('habitsCoachGet: list, week grid, score, streak, defaults', cg.ok && cg.habits.length === 2 && cg.week.rows.length === 2 && typeof cg.score === 'number' && cg.streak >= 1 && cg.defaults.length === 8 && cg.library.length >= 10 && cg.max === 12, cg);
     t('habitsCoachGet: needs the coach token', B(await M.habitsCoachGet({ coachToken: 'x', client: 'amy' })).error === 'unauthorized');
     r = B(await M.habitsCoachSet({ coachToken: COACH, client: 'amy', habits: null }));
     t('habitsCoachSet null: back to the fleet default', r.ok && r.isDefault && (DB.client_habits || []).length === 0);
     const sc = B(await M.habitScoresGet({ coachToken: COACH }));
     t('habitScoresGet: one score per client', sc.ok && ['amy', 'bob', 'newbie', 'gone'].every((k) => typeof sc.scores[k].score === 'number'), sc);
     t('habitScoresGet: needs the coach token', B(await M.habitScoresGet({ coachToken: '' })).error === 'unauthorized');
+  }
+
+  console.log('\n[E] daily check-in: typed answers');
+  {
+    const { hbClean, hbValue, hbGood, hbShow, hbStats, hbAddDays, HB_LIBRARY } = M;
+    const L = (id) => HB_LIBRARY.find((h) => h.id === id);
+    t('library: every question is valid as the coach would save it', !hbClean(HB_LIBRARY).error && hbClean(HB_LIBRARY).habits.length === HB_LIBRARY.length, hbClean(HB_LIBRARY));
+    t('value: a tick takes no answer; a yes/no takes yes or no; a choice takes one of its options; a number takes a number', hbValue({ id: 'x', label: 'x', when: 'later' }, undefined) === null && hbValue(L('water'), 'yes') === 'yes' && hbValue(L('water'), 'no') === 'no' && hbValue(L('water'), 'maybe') === undefined &&
+      hbValue(L('energy'), 'solid') === 'solid' && hbValue(L('energy'), 'amazing') === undefined && hbValue(L('steps'), '11,348') === '11348' && hbValue(L('steps'), 'lots') === undefined && hbValue(L('steps'), '-5') === undefined && hbValue(L('steps'), '') === undefined);
+    t('good: "Not today" / "Off plan" / "Skipped" / under 7 hours do not count as done; the other answers do', hbGood(L('water'), 'no', null) === false && hbGood(L('water'), 'yes', null) === true && hbGood(L('training'), 'skip', null) === false && hbGood(L('training'), 'rest', null) === true &&
+      hbGood(L('sleep_h'), '6_7', null) === false && hbGood(L('sleep_h'), '7_8', null) === true && hbGood(L('energy'), 'low', null) === true);
+    t('good: steps count against the client\'s own step target; with no target, answering is enough', hbGood(L('steps'), '9000', 10000) === false && hbGood(L('steps'), '10000', 10000) === true && hbGood(L('steps'), '300', null) === true);
+    t('good: a row from before typed answers (no value) was a tick, so it still counts', hbGood(L('water'), null, null) === true);
+    t('show: the answer in the words on the buttons', hbShow(L('water'), 'no') === 'Not today' && hbShow(L('sleep_h'), '6_7') === '6–7h' && hbShow(L('steps'), '11348') === '11,348' && hbShow({ id: 'x', label: 'x', when: 'later' }, null) === '✓');
+    const cl = hbClean([{ label: 'Did you stretch?', when: 'later', type: 'yesno' }, { label: 'Mood', when: 'later', type: 'choice', options: [{ label: 'Flat', good: false }, { label: 'Good' }] }, { label: 'Litres of water', when: 'later', type: 'number', unit: 'L', goal: 3 }]);
+    t('hbClean: a yes/no gets Yes / No when the coach gives no wording; choice options get ids; a number keeps its unit and goal', cl.habits[0].yes === 'Yes' && cl.habits[0].no === 'No' && cl.habits[1].options.map((o) => o.v).join() === 'flat,good' && cl.habits[1].options[0].good === false && cl.habits[2].unit === 'L' && cl.habits[2].goal === 3, cl);
+    t('hbClean: a choice needs 2 to 6 options and at least one that counts; unknown types are refused', hbClean([{ label: 'a', when: 'later', type: 'choice', options: [{ label: 'x' }] }]).error === 'bad_options' && hbClean([{ label: 'a', when: 'later', type: 'choice', options: [{ label: 'x', good: false }, { label: 'y', good: false }] }]).error === 'bad_options' && hbClean([{ label: 'a', when: 'later', type: 'slider' }]).error === 'bad_type');
+    t('goal on a number: 3 L needs 3', hbGood(cl.habits[2], '2.5', null) === false && hbGood(cl.habits[2], '3', null) === true);
+    // an answer that is not "done" still keeps the day active and starts the count
+    const D0 = '2026-11-26', st = hbStats({ [hbAddDays(D0, -1)]: { ans: { water: 'no' } }, [D0]: { ans: { water: 'yes', nutrition: 'no' }, ticks: ['water'] } }, D0, { habits: [L('water'), L('nutrition')], planned: 4, stepTarget: null });
+    t('stats: "Not today" is still an answer: the streak holds (2 days) and habits count from that day (1 done of 4)', st.streak === 2 && st.parts.habits.done === 1 && st.parts.habits.total === 4, st.parts.habits);
+
+    // through the api: answer, change the answer, clear it
+    Object.keys(DB).forEach((k) => delete DB[k]);
+    DB.client_entitlements = []; DB.clients = [{ id: 'ca', storage_key: 'amy', entitlement_legacy: true }];
+    DB.client_sessions = [{ storage_key: 'amy', salt: 's1', token_hash: sha('tok-amy' + 's1'), access_status: 'active' }];
+    const today = M.sydneyDate(Date.now()), ans = (o) => M.habitTick(Object.assign({ type: 'habitTick', token: 'tok-amy', storageKey: 'amy', date: today, done: true }, o)).then(B);
+    let r = await ans({ habitId: 'water', value: 'no' });
+    t('answer "Not today": stored with its value, reported as not good', r.ok && r.value === 'no' && r.good === false && DB.habit_ticks.length === 1 && DB.habit_ticks[0].value === 'no', r);
+    r = await ans({ habitId: 'water', value: 'yes' });
+    t('changing the answer replaces it (still one row)', r.ok && r.good === true && DB.habit_ticks.length === 1 && DB.habit_ticks[0].value === 'yes');
+    r = await ans({ habitId: 'energy', value: 'wired' });
+    t('an answer that is not one of the options is refused, nothing written', r.error === 'bad_value' && DB.habit_ticks.length === 1, r);
+    r = await ans({ habitId: 'energy' });
+    t('a typed question with no answer at all (an old copy of the app) gets bad_habit so that tap is dropped, not retried', r.error === 'bad_habit' && DB.habit_ticks.length === 1, r);
+    await ans({ habitId: 'sleep_h', value: '6_7' }); await ans({ habitId: 'steps', value: '4,200' }); await ans({ habitId: 'weigh' });
+    await ans({ habitId: 'nutrition', value: 'yes', date: hbAddDays(today, -1) });
+    let g = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' }));
+    t('habitsGet: answers come back by day and question; "ticks" lists only the ones that count as done', g.ok && JSON.stringify(g.answers[today]) === JSON.stringify({ weigh: 'yes', sleep_h: '6_7', water: 'yes', steps: '4200' }) && g.ticks[today].join() === 'weigh,water,steps' && g.answers[hbAddDays(today, -1)].nutrition === 'yes', [g.answers[today], g.ticks[today]]);
+    t('habitsGet: 7 days can be answered (today and 6 back)', Object.keys(g.answers).length === 7 && g.backDays === 6);
+    r = await ans({ habitId: 'sleep_h', done: false });
+    t('clearing an answer removes it', r.ok && r.done === false && !DB.habit_ticks.some((x) => x.habit_id === 'sleep_h'));
+    DB.workout_log_entries = [{ id: 1, client_key: 'amy', logged_at: new Date().toISOString() }];
+    g = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' }));
+    t('what the app already knows is sent as "known": a logged workout answers the training question', g.known[today].training === 'Completed' && g.auto[today].includes('training'), g.known[today]);
+    DB.habit_ticks.push({ id: 50, client_id: 'ca', client_key: 'amy', local_date: hbAddDays(today, -2), habit_id: 'water', value: 'yes', done_at: new Date().toISOString() });
+    const cgE = B(await M.habitsCoachGet({ coachToken: COACH, client: 'amy' }));
+    t('coach read carries the question library', cgE.ok && cgE.library.some((h) => h.id === 'supps') && cgE.habits.length === 8);
   }
 
   console.log('\n[D] structure');

@@ -5003,7 +5003,7 @@ const COMM_POINTS = {
   meal:    { each: 1, perDay: 5, label: 'Meal logged' },
   weighin: { each: 1, perDay: 1, label: 'Weigh-in' },
   checkin: { each: 5, perDay: 1, label: 'Weekly check-in' },
-  habit:   { each: 1, perDay: 5, label: 'Daily habit ticked' },   // Omar 2026-12-02: the Today habits count too
+  habit:   { each: 1, perDay: 5, label: 'Daily check-in answer' },   // Omar 2026-12-02: the Today habits count too (answers since 2026-12-04)
 } as const;
 type CommKind = keyof typeof COMM_POINTS;
 type CommDays = Partial<Record<CommKind, string[]>>;   // Sydney YYYY-MM-DD, one entry per logged thing
@@ -5355,25 +5355,43 @@ async function communityReviewMark(body: any) {
 // share its weight. The coach sets each client's habits (client_habits); none set = HB_DEFAULT.
 // Client calls: verified token -> its OWN key only (habitsGet / habitTick). Coach calls: coach token (habitsCoachGet /
 // habitsCoachSet / habitScoresGet). Ticks live in habit_ticks (migration 20261127120300_habits).
+// DAILY CHECK-IN (Omar 2026-12-04, build 3): a habit is now a question. type 'tick' (the old kind, a box to tick),
+// 'yesno' (two answers, worded by the coach), 'choice' (pick one of a few; each option says whether it counts as done),
+// 'number' (a typed number with a unit; done when answered, or when it reaches `goal` / the client's step target).
+// The answer is stored in habit_ticks.value (NULL for a tick). Everything that counted "ticks" now counts answers that
+// are good ("done"); an answer like "Not today" is still an answer (the day is active, the streak holds) but not done.
 const HB_ID_RE = /^[a-z0-9_]{1,24}$/;
 const HB_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HB_WHEN = ['morning', 'later'];
-const HB_MAX = 10;
-const HB_DEFAULT = [
-  { id: 'water', label: 'Drink 500 ml of water', when: 'morning' },
-  { id: 'weigh', label: 'Weigh in', when: 'morning' },
-  { id: 'steps', label: 'Hit your step target', when: 'later' },
-  { id: 'protein', label: 'Hit your protein target', when: 'later' },
-  { id: 'sleep', label: '7+ hours sleep last night', when: 'later' },
+const HB_TYPES = ['tick', 'yesno', 'choice', 'number'];
+const HB_MAX = 12;
+type HbOption = { v: string; label: string; good?: boolean };
+type HbHabit = { id: string; label: string; when: string; type?: string; yes?: string; no?: string; options?: HbOption[]; unit?: string; goal?: number };
+const HB_SLEEP_H: HbOption[] = [{ v: 'u5', label: 'Under 5h', good: false }, { v: '5_6', label: '5–6h', good: false }, { v: '6_7', label: '6–7h', good: false }, { v: '7_8', label: '7–8h' }, { v: '8p', label: '8h+' }];
+// every question the coach can switch on for a client (habitsCoachGet sends this list; the dashboard draws from it)
+const HB_LIBRARY: HbHabit[] = [
+  { id: 'weigh', label: 'Weigh in', when: 'morning', type: 'tick' },
+  { id: 'sleep_h', label: 'How long did you sleep?', when: 'morning', type: 'choice', options: HB_SLEEP_H },
+  { id: 'sleep_q', label: 'How was your sleep?', when: 'morning', type: 'choice', options: [{ v: 'poor', label: 'Poor' }, { v: 'okay', label: 'Okay' }, { v: 'good', label: 'Good' }] },
+  { id: 'water', label: 'Did you hit your water target?', when: 'later', type: 'yesno', yes: 'Hit target', no: 'Not today' },
+  { id: 'steps', label: 'Today\'s steps', when: 'later', type: 'number', unit: 'steps' },
+  { id: 'nutrition', label: 'Did you follow your nutrition plan?', when: 'later', type: 'yesno', yes: 'On plan', no: 'Off plan' },
+  { id: 'training', label: 'Did you do today\'s training?', when: 'later', type: 'choice', options: [{ v: 'done', label: 'Completed' }, { v: 'rest', label: 'Rest day' }, { v: 'skip', label: 'Skipped', good: false }] },
+  { id: 'energy', label: 'How\'s your energy?', when: 'later', type: 'choice', options: [{ v: 'low', label: 'Low' }, { v: 'meh', label: 'Meh' }, { v: 'solid', label: 'Solid' }, { v: 'great', label: 'Great' }] },
+  { id: 'supps', label: 'Did you take your supplements?', when: 'later', type: 'yesno', yes: 'Took them', no: 'Skipped' },
+  { id: 'protein', label: 'Did you hit your protein target?', when: 'later', type: 'yesno', yes: 'Hit it', no: 'Missed' },
+  { id: 'hunger', label: 'How hungry were you?', when: 'later', type: 'choice', options: [{ v: 'fine', label: 'Fine' }, { v: 'bit', label: 'A bit hungry' }, { v: 'very', label: 'Very hungry' }] },
+  { id: 'stress', label: 'How stressed were you?', when: 'later', type: 'choice', options: [{ v: 'low', label: 'Low' }, { v: 'mid', label: 'Medium' }, { v: 'high', label: 'High' }] },
 ];
+const HB_DEFAULT_IDS = ['weigh', 'sleep_h', 'sleep_q', 'water', 'steps', 'nutrition', 'training', 'energy'];
+const HB_DEFAULT: HbHabit[] = HB_DEFAULT_IDS.map((id) => HB_LIBRARY.find((h) => h.id === id)!);
 const HB_LOOKBACK_DAYS = 120;      // the client's own streak counts back this far
 const HB_FLEET_DAYS = 60;          // the coach's client list (one read for everyone)
-const HB_TICK_BACK_DAYS = 2;       // a tick made offline may still land up to 2 days late
+const HB_TICK_BACK_DAYS = 6;       // a day can still be answered (or an offline answer can land) up to 6 days late
 const HB_PLANNED_DEFAULT = 4;      // same default as the dashboard (trainingDaysPerWeek || 4)
 const HB_WEIGHT = { workouts: 25, meals: 25, habits: 25, steps: 25 };
 
-type HbHabit = { id: string; label: string; when: string };
-type HbDay = { weigh?: boolean; meal?: boolean; workout?: boolean; ticks?: string[]; steps?: number | null };
+type HbDay = { weigh?: boolean; meal?: boolean; workout?: boolean; ticks?: string[]; steps?: number | null; ans?: Record<string, string>; late?: Record<string, boolean> };
 
 function hbAddDays(date: string, n: number): string {
   return new Date(Date.parse(date + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -5382,25 +5400,85 @@ function hbMonday(date: string): string {
   const dow = (new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7;   // 0 = Monday
   return hbAddDays(date, -dow);
 }
-/** Coach input -> a clean habit list, or an error code. Ids are kept when valid, else made from the label. */
+/** Coach input -> a clean question list, or an error code. Ids are kept when valid, else made from the label. */
 function hbClean(list: unknown): { habits?: HbHabit[]; error?: string } {
   if (!Array.isArray(list)) return { error: 'bad_habits' };
   if (list.length > HB_MAX) return { error: 'too_many_habits' };
+  const text = (v: unknown, n: number) => String(v ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n + 1);
   const out: HbHabit[] = [], seen = new Set<string>();
   for (const h of list) {
     if (!h || typeof h !== 'object') return { error: 'bad_habit' };
-    const label = String((h as any).label ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim();
+    const label = text((h as any).label, 60);
     if (!label || label.length > 60) return { error: 'bad_label' };
     const when = String((h as any).when ?? '');
     if (!HB_WHEN.includes(when)) return { error: 'bad_when' };
+    const type = (h as any).type == null || (h as any).type === '' ? 'tick' : String((h as any).type);
+    if (!HB_TYPES.includes(type)) return { error: 'bad_type' };
     let id = String((h as any).id ?? '');
     if (!HB_ID_RE.test(id)) id = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) || 'habit';
     let base = id, n = 2;
     while (seen.has(id)) id = base.slice(0, 21) + '_' + n++;
     seen.add(id);
-    out.push({ id, label, when });
+    const row: HbHabit = { id, label, when };
+    if (type !== 'tick') row.type = type;
+    if (type === 'yesno') {
+      const yes = text((h as any).yes, 24) || 'Yes', no = text((h as any).no, 24) || 'No';
+      if (yes.length > 24 || no.length > 24) return { error: 'bad_answer_label' };
+      row.yes = yes; row.no = no;
+    } else if (type === 'choice') {
+      const opts = Array.isArray((h as any).options) ? (h as any).options : null;
+      if (!opts || opts.length < 2 || opts.length > 6) return { error: 'bad_options' };
+      const os: HbOption[] = [], vs = new Set<string>();
+      for (const o of opts) {
+        const ol = text(o?.label, 24);
+        if (!ol || ol.length > 24) return { error: 'bad_option_label' };
+        let v = String(o?.v ?? '');
+        if (!/^[a-z0-9_]{1,16}$/.test(v)) v = ol.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 14) || 'opt';
+        let vb = v, k = 2; while (vs.has(v)) v = vb.slice(0, 13) + '_' + k++;
+        vs.add(v);
+        os.push(o?.good === false ? { v, label: ol, good: false } : { v, label: ol });
+      }
+      if (!os.some((o) => o.good !== false)) return { error: 'bad_options' };     // at least one answer must be able to count
+      row.options = os;
+    } else if (type === 'number') {
+      const unit = text((h as any).unit, 10);
+      if (unit.length > 10) return { error: 'bad_unit' };
+      if (unit) row.unit = unit;
+      const g = (h as any).goal;
+      if (g != null && g !== '') { const gn = Number(g); if (!Number.isFinite(gn) || gn <= 0 || gn > 1e6) return { error: 'bad_goal' }; row.goal = gn; }
+    }
+    out.push(row);
   }
   return { habits: out };
+}
+/** Pure. Is this stored answer allowed for this question? Returns the value to store (null for a plain tick), or undefined. */
+function hbValue(h: HbHabit, raw: unknown): string | null | undefined {
+  const type = h.type ?? 'tick';
+  if (type === 'tick') return raw == null || raw === '' || raw === 'yes' ? null : undefined;
+  const v = String(raw ?? '').trim();
+  if (type === 'yesno') return v === 'yes' || v === 'no' ? v : undefined;
+  if (type === 'choice') return (h.options ?? []).some((o) => o.v === v) ? v : undefined;
+  if (type === 'number') { const n = Number(v.replace(/,/g, '')); return v !== '' && Number.isFinite(n) && n >= 0 && n <= 1e6 ? String(Math.round(n * 100) / 100) : undefined; }
+  return undefined;
+}
+/** Pure. Does this answer count as done? A row written before typed answers (value NULL) was a tick, so it counts. */
+function hbGood(h: HbHabit | undefined, value: string | null | undefined, stepTarget: number | null): boolean {
+  if (!h) return true;
+  const type = h.type ?? 'tick';
+  if (value == null || type === 'tick') return true;
+  if (type === 'yesno') return value !== 'no';
+  if (type === 'choice') { const o = (h.options ?? []).find((x) => x.v === value); return !o || o.good !== false; }
+  if (type === 'number') { const n = Number(value), goal = h.goal ?? (h.id === 'steps' ? stepTarget : null); return goal && goal > 0 ? n >= goal : true; }
+  return true;
+}
+/** Pure. The answer as the coach and client read it: "Hit target", "7–8h", "11,348 steps", "✓". */
+function hbShow(h: HbHabit | undefined, value: string | null | undefined): string {
+  const type = h?.type ?? 'tick';
+  if (value == null || type === 'tick') return '✓';
+  if (type === 'yesno') return value === 'no' ? (h!.no ?? 'No') : (h!.yes ?? 'Yes');
+  if (type === 'choice') return (h!.options ?? []).find((o) => o.v === value)?.label ?? value;
+  if (type === 'number') { const n = Number(value); return Number.isFinite(n) ? n.toLocaleString('en-AU') + (h!.unit && h!.unit !== 'steps' ? ' ' + h!.unit : '') : value; }
+  return value;
 }
 /** Done today for one habit: a tick, or the app saw it happen (weigh-in logged / step target reached). */
 function hbDone(day: HbDay | undefined, id: string, stepTarget: number | null): boolean {
@@ -5408,24 +5486,37 @@ function hbDone(day: HbDay | undefined, id: string, stepTarget: number | null): 
   if ((day.ticks ?? []).includes(id)) return true;
   if (id === 'weigh' && day.weigh) return true;
   if (id === 'steps' && stepTarget && (day.steps ?? 0) >= stepTarget) return true;
+  if (id === 'training' && day.workout) return true;
   return false;
 }
 function hbAuto(day: HbDay | undefined, id: string, stepTarget: number | null): boolean {
-  return !!day && ((id === 'weigh' && !!day.weigh) || (id === 'steps' && !!stepTarget && (day.steps ?? 0) >= stepTarget));
+  return !!day && ((id === 'weigh' && !!day.weigh) || (id === 'steps' && !!stepTarget && (day.steps ?? 0) >= stepTarget) || (id === 'training' && !!day.workout));
+}
+/** Pure. What the app already knows for a question that day, in words (so the client does not have to answer it). */
+function hbAutoShow(day: HbDay | undefined, id: string): string | null {
+  if (!day) return null;
+  if (id === 'weigh' && day.weigh) return 'Logged';
+  if (id === 'steps' && typeof day.steps === 'number') return Math.round(day.steps).toLocaleString('en-AU');
+  if (id === 'training' && day.workout) return 'Completed';
+  return null;
+}
+/** Pure. Answered that day: the client answered it, or the app already knows. */
+function hbAnswered(day: HbDay | undefined, id: string): boolean {
+  return !!day && (!!day.ans && id in day.ans || (day.ticks ?? []).includes(id) || hbAutoShow(day, id) !== null);
 }
 /** Pure maths (tests/habits.test.js): streak, 7-day score + its parts, the score 7 days earlier, this week's grid. */
 function hbStats(days: Record<string, HbDay>, today: string,
                  opt: { habits: HbHabit[]; planned: number | null; stepTarget: number | null; lookback?: number }) {
   const habits = opt.habits ?? [], ids = habits.map((h) => h.id), target = opt.stepTarget && opt.stepTarget > 0 ? opt.stepTarget : null;
   const planned = Math.min(7, Math.max(1, Math.round(Number(opt.planned) || HB_PLANNED_DEFAULT)));
-  const active = (d: string) => { const x = days[d]; return !!x && !!(x.weigh || x.meal || x.workout || (x.ticks ?? []).length); };
+  const active = (d: string) => { const x = days[d]; return !!x && !!(x.weigh || x.meal || x.workout || (x.ticks ?? []).length || (x.ans && Object.keys(x.ans).length)); };
   // streak: an empty today does not break it (the day is not over); it counts back from yesterday instead
   let streak = 0, d = active(today) ? today : hbAddDays(today, -1);
   const lookback = opt.lookback ?? HB_LOOKBACK_DAYS;
   while (streak < lookback && active(d)) { streak++; d = hbAddDays(d, -1); }
   // habits only count from the first day the client ticked one (so the weeks before the feature are not misses)
   let firstTick: string | null = null;
-  for (const [k, v] of Object.entries(days)) if ((v.ticks ?? []).some((t) => ids.includes(t)) && (!firstTick || k < firstTick)) firstTick = k;
+  for (const [k, v] of Object.entries(days)) if (((v.ticks ?? []).some((t) => ids.includes(t)) || Object.keys(v.ans ?? {}).some((t) => ids.includes(t))) && (!firstTick || k < firstTick)) firstTick = k;
   const pct = (f: number) => Math.round(f * 100);
   const score = (end: string) => {
     const win: string[] = []; for (let i = 6; i >= 0; i--) win.push(hbAddDays(end, -i));
@@ -5486,7 +5577,7 @@ async function hbReport(clients: { id: string; key: string }[] | null, today: st
   const byKey = <T>(q: any) => (clients ? q.in('client_key', keys) : q) as T;
   const [hb, tk, wl, ci, ml, wc, we, hd, planned, targets] = await Promise.all([
     byId<any>(admin.from('client_habits').select('client_id, habits')),
-    pagedRows(() => byId<any>(admin.from('habit_ticks').select('client_id, local_date, habit_id').gte('local_date', since).order('id', { ascending: true }))),
+    pagedRows(() => byId<any>(admin.from('habit_ticks').select('client_id, local_date, habit_id, value, done_at').gte('local_date', since).order('id', { ascending: true }))),
     pagedRows(() => byKey<any>(admin.from('weight_logs').select('client_key, logged_at').gte('logged_at', sinceIso).order('logged_at', { ascending: true }))),
     pagedRows(() => byKey<any>(admin.from('check_ins').select('client_key, submitted_at').gte('submitted_at', sinceIso).order('submitted_at', { ascending: true }))),
     pagedRows(() => byId<any>(admin.from('meal_logs').select('client_id, logged_at, meal_name, kcal').gte('logged_at', sinceIso).order('logged_at', { ascending: true }).order('id', { ascending: true }))),
@@ -5499,7 +5590,16 @@ async function hbReport(clients: { id: string; key: string }[] | null, today: st
   const days: Record<string, Record<string, HbDay>> = {};
   const at = (key: string | undefined, d: string) => key ? ((days[key] ??= {})[d] ??= {}) : ({} as HbDay);
   const syd = (iso: string) => sydneyDate(Date.parse(iso));
-  for (const r of tk.data ?? []) { const x = at(keyById[r.client_id], String(r.local_date).slice(0, 10)); (x.ticks ??= []).push(String(r.habit_id)); }
+  const habitsOf: Record<string, HbHabit[]> = {};
+  for (const r of (hb as any).data ?? []) if (Array.isArray(r.habits) && keyById[r.client_id]) habitsOf[keyById[r.client_id]] = r.habits;
+  for (const r of tk.data ?? []) {
+    const key = keyById[r.client_id], date = String(r.local_date).slice(0, 10), id = String(r.habit_id), x = at(key, date);
+    const def = key ? (habitsOf[key] ?? HB_DEFAULT).find((h) => h.id === id) : undefined;
+    const val = r.value == null ? null : String(r.value);
+    (x.ans ??= {})[id] = val ?? 'yes';
+    if (hbGood(def, val, key ? (targets[key]?.steps ?? null) : null)) (x.ticks ??= []).push(id);     // "ticks" = answers that count as done
+    if (r.done_at && syd(r.done_at) > date) (x.late ??= {})[id] = true;
+  }
   for (const r of wl.data ?? []) at(r.client_key, syd(r.logged_at)).weigh = true;
   for (const r of ci.data ?? []) at(r.client_key, syd(r.submitted_at)).weigh = true;
   const mealsBy: Record<string, any[]> = {};
@@ -5508,20 +5608,24 @@ async function hbReport(clients: { id: string; key: string }[] | null, today: st
   for (const r of wc.data ?? []) if (!r.revoked_at && r.status !== 'revoked') at(keyById[r.client_id], r.local_date ? String(r.local_date).slice(0, 10) : syd(r.completed_at)).workout = true;
   for (const r of we.data ?? []) at(r.client_key, syd(r.logged_at)).workout = true;
   for (const r of hd.data ?? []) if (r.steps != null) at(keyById[r.client_id], String(r.day).slice(0, 10)).steps = Number(r.steps);
-  const habitsOf: Record<string, HbHabit[]> = {};
-  for (const r of (hb as any).data ?? []) if (Array.isArray(r.habits) && keyById[r.client_id]) habitsOf[keyById[r.client_id]] = r.habits;
   const out: Record<string, any> = {};
   for (const c of list) {
     const habits = habitsOf[c.key] ?? HB_DEFAULT, target = targets[c.key]?.steps ?? null, dd = days[c.key] ?? {};
     const s = hbStats(dd, today, { habits, planned: planned[c.key] ?? null, stepTarget: target, lookback });
     if (raw) raw[c.key] = { days: dd, habits, planned: planned[c.key] ?? null, stepTarget: target };
-    const recent: Record<string, string[]> = {}, auto: Record<string, string[]> = {};
+    // the last few days, for the client's card: what they answered, what counts as done, what the app already knows
+    const recent: Record<string, string[]> = {}, auto: Record<string, string[]> = {}, answers: Record<string, Record<string, string>> = {}, known: Record<string, Record<string, string>> = {};
     for (let i = 0; i <= HB_TICK_BACK_DAYS; i++) {
       const d = hbAddDays(today, -i);
       recent[d] = habits.filter((h) => (dd[d]?.ticks ?? []).includes(h.id)).map((h) => h.id);
       auto[d] = habits.filter((h) => hbAuto(dd[d], h.id, target)).map((h) => h.id);
+      answers[d] = {}; known[d] = {};
+      for (const h of habits) {
+        const a = dd[d]?.ans?.[h.id]; if (a != null) answers[d][h.id] = a;
+        const k = hbAutoShow(dd[d], h.id); if (k !== null) known[d][h.id] = k;
+      }
     }
-    out[c.key] = { habits, isDefault: !habitsOf[c.key], ticks: recent, auto, stepTarget: target, ...s };
+    out[c.key] = { habits, isDefault: !habitsOf[c.key], ticks: recent, auto, answers, known, backDays: HB_TICK_BACK_DAYS, stepTarget: target, ...s };
   }
   return out;
 }
@@ -5548,16 +5652,21 @@ async function habitTick(body: any) {
   if (!HB_ID_RE.test(habitId)) return err('bad_habit');
   const { data: row } = await admin.from('client_habits').select('habits').eq('client_id', gate.clientId).maybeSingle();
   const habits: HbHabit[] = Array.isArray(row?.habits) ? row.habits : HB_DEFAULT;
-  if (!habits.some((h) => h.id === habitId)) return err('unknown_habit');
+  const def = habits.find((h) => h.id === habitId);
+  if (!def) return err('unknown_habit');
   if (done) {
+    // a typed question needs its answer. An app copy from before typed answers sends none: 'bad_habit' makes it drop
+    // that tap instead of retrying it for ever.
+    const value = hbValue(def, body?.value);
+    if (value === undefined) return err((def.type ?? 'tick') !== 'tick' && body?.value == null ? 'bad_habit' : 'bad_value');
     const { error } = await admin.from('habit_ticks').upsert({ client_id: gate.clientId, client_key: key, local_date: date, habit_id: habitId,
-      done_at: new Date().toISOString() }, { onConflict: 'client_id,local_date,habit_id', ignoreDuplicates: true });
+      value, done_at: new Date().toISOString() }, { onConflict: 'client_id,local_date,habit_id' });      // a changed answer replaces the old one
     if (error) { logEfError('habitTick', key, 'write_failed', error.message); return err('write_failed'); }
-  } else {
-    const { error } = await admin.from('habit_ticks').delete().eq('client_id', gate.clientId).eq('local_date', date).eq('habit_id', habitId);
-    if (error) { logEfError('habitTick', key, 'write_failed', error.message); return err('write_failed'); }
+    return ok({ date, habitId, done: true, value: value ?? 'yes', good: hbGood(def, value, null) });
   }
-  return ok({ date, habitId, done });
+  const { error } = await admin.from('habit_ticks').delete().eq('client_id', gate.clientId).eq('local_date', date).eq('habit_id', habitId);
+  if (error) { logEfError('habitTick', key, 'write_failed', error.message); return err('write_failed'); }
+  return ok({ date, habitId, done: false });
 }
 async function hbCoachClient(body: any): Promise<{ id: string; key: string } | Response> {
   if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
@@ -5570,7 +5679,7 @@ async function hbCoachClient(body: any): Promise<{ id: string; key: string } | R
 async function habitsCoachGet(body: any) {
   const c = await hbCoachClient(body); if (c instanceof Response) return c;
   const today = sydneyDate(Date.now());
-  return ok({ today, storageKey: c.key, defaults: HB_DEFAULT, ...(await hbReport([c], today, HB_LOOKBACK_DAYS))[c.key] });
+  return ok({ today, storageKey: c.key, defaults: HB_DEFAULT, library: HB_LIBRARY, max: HB_MAX, ...(await hbReport([c], today, HB_LOOKBACK_DAYS))[c.key] });
 }
 async function habitsCoachSet(body: any) {
   const c = await hbCoachClient(body); if (c instanceof Response) return c;
@@ -5601,15 +5710,17 @@ const CW_TREND_WEEKS = 4;
 /** Pure (tests/checkin_week.test.js). */
 function hbWeekAt(days: Record<string, HbDay>, end: string,
                   opt: { habits: HbHabit[]; planned: number | null; stepTarget: number | null }) {
-  const ids = (opt.habits ?? []).map((h) => h.id), target = opt.stepTarget && opt.stepTarget > 0 ? opt.stepTarget : null;
+  const habits = opt.habits ?? [], ids = habits.map((h) => h.id), target = opt.stepTarget && opt.stepTarget > 0 ? opt.stepTarget : null;
   let firstTick: string | null = null;
-  for (const [k, v] of Object.entries(days)) if ((v.ticks ?? []).some((t) => ids.includes(t)) && (!firstTick || k < firstTick)) firstTick = k;
-  const any = (x: HbDay | undefined) => !!x && !!(x.weigh || x.meal || x.workout || (x.ticks ?? []).length || typeof x.steps === 'number');
+  for (const [k, v] of Object.entries(days)) if (((v.ticks ?? []).some((t) => ids.includes(t)) || Object.keys(v.ans ?? {}).some((t) => ids.includes(t))) && (!firstTick || k < firstTick)) firstTick = k;
+  const any = (x: HbDay | undefined) => !!x && !!(x.weigh || x.meal || x.workout || (x.ticks ?? []).length || (x.ans && Object.keys(x.ans).length) || typeof x.steps === 'number');
   const win: any[] = [];
   for (let i = 6; i >= 0; i--) {
     const d = hbAddDays(end, -i), x = days[d], counted = !!firstTick && ids.length > 0 && d >= firstTick;
     win.push({ day: d, workout: !!x?.workout, meal: !!x?.meal, weigh: !!x?.weigh, steps: typeof x?.steps === 'number' ? x.steps : null,
-      hDone: counted ? ids.filter((id) => hbDone(x, id, target)).length : 0, hTotal: counted ? ids.length : 0 });
+      hDone: counted ? ids.filter((id) => hbDone(x, id, target)).length : 0, hTotal: counted ? ids.length : 0,
+      // answered at all (good or not, typed or known by the app), and how many of those were filled in on a later day
+      hAns: counted ? ids.filter((id) => hbAnswered(x, id)).length : 0, hLate: counted ? ids.filter((id) => x?.late?.[id]).length : 0 });
   }
   const trend: { end: string; score: number; active: number }[] = [];
   for (let k = CW_TREND_WEEKS; k >= 0; k--) {
@@ -5618,9 +5729,12 @@ function hbWeekAt(days: Record<string, HbDay>, end: string,
     trend.push({ end: e, score: hbStats(days, e, opt).score, active });
   }
   const cur = hbStats(days, end, opt);
-  // day by day, one row per habit: true / false, or null on days before they started ticking (not counted)
-  const grid = (opt.habits ?? []).map((h) => ({ id: h.id, label: h.label,
-    done: win.map((w) => w.hTotal ? hbDone(days[w.day], h.id, target) : null) }));
+  // day by day, one row per question: done true / false (null before they started), and the answer in words
+  // ('' = not answered) so the coach reads "Off plan", "6-7h", "11,348" and not just a tick
+  const grid = habits.map((h) => ({ id: h.id, label: h.label, type: h.type ?? 'tick',
+    done: win.map((w) => w.hTotal ? hbDone(days[w.day], h.id, target) : null),
+    ans: win.map((w) => { if (!w.hTotal) return null; const x = days[w.day], a = x?.ans?.[h.id]; return a != null ? hbShow(h, a === 'yes' && (h.type ?? 'tick') === 'tick' ? null : a) : (hbAutoShow(x, h.id) ?? ''); }),
+    late: win.map((w) => !!days[w.day]?.late?.[h.id]) }));
   return { days: win, score: cur.score, parts: cur.parts, trend, stepTarget: target, grid };
 }
 const CW_WEIGHT_DAYS = 35;         // weigh-ins sent with the week: this week, the week before, and three more for the chart

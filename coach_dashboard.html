@@ -15087,6 +15087,9 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
 .cw-ex li:first-child { border-top: 0; } .cw-exn { font-weight: 500; color: var(--v2-ink); overflow-wrap: anywhere; } .cw-exn small { color: var(--v2-muted); font-weight: 400; }
 .cw-exs { color: var(--v2-ink2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .cw-chip.grey { background: var(--v2-ws); color: var(--v2-muted); }
+.cw-gt td.cw-ans { font-size: 11.5px; font-weight: 600; white-space: nowrap; } .cw-gt td.cw-ans.off { color: var(--v2-amber, #b7790f); }
+.cw-gt-ans th, .cw-gt-ans td { padding-left: 6px; padding-right: 6px; }
+.cw-late { font-style: normal; font-weight: 400; color: var(--v2-muted); margin-left: 3px; font-size: 10.5px; }
 .cw-wchart { display: block; width: 100%; max-width: 760px; height: auto; }
 .cw-wchart .plan { fill: none; stroke: var(--v2-amber, #b7790f); stroke-width: 1.5; stroke-dasharray: 2 4; stroke-linecap: round; }
 .cw-wkey { display: flex; gap: 14px; flex-wrap: wrap; margin: 6px 0 0; font-size: 11.5px; color: var(--v2-muted); }
@@ -15262,14 +15265,33 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
   }
   function pHabits(r) {
     var days = r.days || [], g = r.grid || [], p = r.parts || {};
-    if (!g.length || !p.habits) return '<p class="cw-pnone">They have not ticked a habit yet, so there is nothing to show. Habits are set on the client\'s page.</p>';
+    if (!g.length || !p.habits) return '<p class="cw-pnone">They have not answered their daily check-in yet, so there is nothing to show. The questions are set on the client\'s page.</p>';
     var counted = days.filter(function (d) { return d.hTotal; }), full = counted.filter(function (d) { return d.hDone >= d.hTotal; }).length, part = counted.filter(function (d) { return d.hDone > 0 && d.hDone < d.hTotal; }).length;
+    var typed = g.some(function (x) { return Array.isArray(x.ans); });
+    var ansN = counted.reduce(function (a, d) { return a + (d.hAns || 0); }, 0), ansT = counted.reduce(function (a, d) { return a + d.hTotal; }, 0), lateN = counted.reduce(function (a, d) { return a + (d.hLate || 0); }, 0);
     var worst = g.map(function (x) { var c = (x.done || []).filter(function (v) { return v != null; }); return { label: x.label, yes: c.filter(Boolean).length, of: c.length }; }).filter(function (x) { return x.of; }).sort(function (a, b) { return a.yes / a.of - b.yes / b.of; })[0];
-    return '<p class="cw-psum"><b>' + full + ' of ' + counted.length + ' days complete</b> · ' + part + ' partly done · <b>' + p.habits.pct + '%</b> of habits ticked (' + p.habits.done + ' of ' + p.habits.total + ')' +
+    // one row per question. A typed answer is shown in its own words: green when it counts as done, amber when it was
+    // answered but does not ("Off plan"), a dot when it was not answered, a dash before they started.
+    var row = function (x) {
+      if (!typed) return tickRow(x.label, x.done || []);
+      var c = (x.done || []).filter(function (v) { return v != null; }), yes = c.filter(Boolean).length;
+      return '<tr><th class="cw-gl" scope="row" title="' + esc(x.label) + '">' + esc(x.label) + '</th>' + days.map(function (d, i) {
+        var dn = (x.done || [])[i], a = (x.ans || [])[i], late = (x.late || [])[i];
+        if (dn == null) return '<td class="na" title="Not counted yet">–</td>';
+        if (a == null || a === '') return dn ? '<td class="y" title="Done">✓</td>' : '<td class="n" title="Not answered">·</td>';
+        return '<td class="cw-ans ' + (dn ? 'hit' : 'off') + '" title="' + esc(longDay(d.day) + ': ' + a + (dn ? '' : ' (does not count as done)') + (late ? ' · answered on a later day' : '')) + '">' + esc(a) + (late ? '<i class="cw-late" aria-label="answered on a later day">↺</i>' : '') + '</td>';
+      }).join('') + '<td class="cw-gsum">' + (c.length ? yes + ' of ' + c.length : '') + '</td></tr>';
+    };
+    return '<p class="cw-psum"><b>' + full + ' of ' + counted.length + ' days complete</b> · ' + part + ' partly done · <b>' + p.habits.pct + '%</b> ' + (typed ? 'done' : 'of habits ticked') + ' (' + p.habits.done + ' of ' + p.habits.total + ')' +
+      (typed && ansT ? ' · <b>' + ansN + ' of ' + ansT + '</b> answered' + (lateN ? ', ' + lateN + ' filled in on a later day' : '') : '') +
       (worst && worst.yes < worst.of ? '. Missed most: <b>' + esc(worst.label) + '</b> (' + worst.yes + ' of ' + worst.of + ').' : '.') + '</p>' +
-      '<div class="cw-gx"><table class="cw-gt">' + dayHead(days) + '<tbody>' + g.map(function (x) { return tickRow(x.label, x.done || []); }).join('') +
-      '<tr class="cw-gsep"><th class="cw-gl" scope="row">Done that day</th>' + days.map(function (d) { return d.hTotal ? '<td class="' + (d.hDone >= d.hTotal ? 'hit' : d.hDone ? 'low' : 'n') + '">' + d.hDone + '/' + d.hTotal + '</td>' : '<td class="na">–</td>'; }).join('') + '<td class="cw-gsum"></td></tr>' +
-      '</tbody></table></div><p class="cw-pfoot">A dash means the day is before they first ticked a habit, so it is not counted. Weigh-in and step habits tick themselves from the weigh-in log and Apple Health.</p>';
+      '<div class="cw-gx"><table class="cw-gt' + (typed ? ' cw-gt-ans' : '') + '">' + dayHead(days) + '<tbody>' + g.map(row).join('') +
+      '<tr class="cw-gsep"><th class="cw-gl" scope="row">' + (typed ? 'Answered that day' : 'Done that day') + '</th>' + days.map(function (d) {
+        if (!d.hTotal) return '<td class="na">–</td>';
+        var n = typed ? (d.hAns || 0) : d.hDone;
+        return '<td class="' + (n >= d.hTotal ? 'hit' : n ? 'low' : 'n') + '"' + (d.hLate ? ' title="' + d.hLate + ' filled in on a later day"' : '') + '>' + n + '/' + d.hTotal + (d.hLate ? '<i class="cw-late" aria-label="some answered on a later day">↺</i>' : '') + '</td>'; }).join('') + '<td class="cw-gsum"></td></tr>' +
+      '</tbody></table></div><p class="cw-pfoot">' + (typed ? 'Green counts as done, amber was answered but does not count (for example "Off plan"), a dot was not answered, ↺ was filled in on a later day. ' : '') +
+      'A dash means the day is before they first answered, so it is not counted. What the app already knows (a weigh-in, Apple Health steps, a logged workout) is filled in for them.</p>';
   }
   // one column of a bar chart: the value on top of its bar, the label underneath. frac is 0..1 of the chart's height.
   function col(text, cls, frac, label, tip, now) {
@@ -15628,7 +15650,13 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     // ── habits ──
     if (p.habits && r.grid && r.grid.length) {
       var worst = r.grid.map(function (g) { var c = (g.done || []).filter(function (v) { return v != null; }); return { label: g.label, yes: c.filter(Boolean).length, of: c.length }; }).filter(function (x) { return x.of; }).sort(function (a, b) { return a.yes / a.of - b.yes / b.of; })[0];
-      add('Habits', p.habits.pct >= 70 ? 'good' : 'watch', p.habits.pct + '% of habits ticked (' + p.habits.done + ' of ' + p.habits.total + ')', worst && worst.yes < worst.of ? 'Missed most: ' + worst.label + ' (' + worst.yes + ' of ' + worst.of + ').' : '');
+      add('Daily check-in', p.habits.pct >= 70 ? 'good' : 'watch', p.habits.pct + '% of the daily check-in done (' + p.habits.done + ' of ' + p.habits.total + ')', worst && worst.yes < worst.of ? 'Missed most: ' + worst.label + ' (' + worst.yes + ' of ' + worst.of + ').' : '');
+      // what they answered that does not count: "Off plan on 4 days" is worth saying out loud
+      r.grid.forEach(function (g) {
+        if (!Array.isArray(g.ans) || g.type === 'tick' || g.type === 'number') return;
+        var by = {}; (g.ans || []).forEach(function (a, i) { if (a && (g.done || [])[i] === false) by[a] = (by[a] || 0) + 1; });
+        Object.keys(by).filter(function (a) { return by[a] >= 2; }).forEach(function (a) { add('Daily check-in', 'watch', '“' + a + '” on ' + by[a] + ' days', g.label); });
+      });
     }
     // ── what they rated in the check-in ──
     var c = d.ci;
@@ -18387,7 +18415,11 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       '.hb-c.y{background:var(--v2-accent-soft,rgba(0,229,160,.12));color:var(--v2-accent-ink,#00845b)}.hb-c.n{background:var(--v2-ws,#f4f5f7);color:#c2c5ce}',
       '.hb-grid td.pct{font-variant-numeric:tabular-nums;color:var(--v2-ink2,#4a4d5a);font-weight:600}',
       '.hb-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--v2-muted,#7a7e8c)}',
-      '.hb-ed-row{display:grid;grid-template-columns:minmax(0,1fr) 130px 32px;gap:6px;margin-bottom:6px}',
+      '.hb-ed-row{margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--v2-line2,#eef0f3)}',
+      '.hb-ed-main{display:grid;grid-template-columns:minmax(0,1fr) 130px 32px;gap:6px}',
+      '.hb-ed-kind{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;font-size:12px}.hb-ed-kind input{flex:0 1 130px}',
+      '.hb-ed-type{font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--v2-muted,#7a7e8c);background:var(--v2-ws,#f6f7f9);border-radius:999px;padding:2px 8px;white-space:nowrap}',
+      '.hb-ed-acts select.hb-ed-add{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--v2-line,#e3e5ea);border-radius:6px;background:#fff;color:var(--v2-ink,#15161c);max-width:220px}',
       '.hb-ed-row input,.hb-ed-row select{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--v2-line,#e3e5ea);border-radius:6px;background:#fff;color:var(--v2-ink,#15161c);min-width:0}',
       '.hb-ed-row button{border:1px solid var(--v2-line,#e3e5ea);background:#fff;border-radius:6px;cursor:pointer;color:var(--v2-muted,#7a7e8c);font-size:15px}',
       '.hb-ed-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.hb-ed-err{color:var(--v2-red,#d0423b);font-size:12px;margin-top:6px}',
@@ -18456,22 +18488,42 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     }
     h += '<div class="hb-foot"><span>' + (wk.total ? 'This week: ' + wk.done + ' of ' + wk.total + ' done (' + wk.pct + '%)' : '') +
       (r.isDefault ? ' · default list' : ' · custom list') + '</span>' +
-      '<button type="button" class="cd3-btn" data-hb-edit="' + esc(key) + '">Edit habits</button></div>';
+      '<button type="button" class="cd3-btn" data-hb-edit="' + esc(key) + '">Edit daily check-in</button></div>';
     return h;
   }
 
-  // ── editor ──
+  // ── editor: the client's daily check-in (2026-12-04: questions have a type; the api sends the library to pick from) ──
+  var TYPE_WORD = { tick: 'Tick box', yesno: 'Yes / no', choice: 'Choices', number: 'Number' };
+  function kindText(hb) {
+    var t = hb.type || 'tick';
+    if (t === 'choice') return 'Choices: ' + (hb.options || []).map(function (o) { return o.label; }).join(', ');
+    if (t === 'number') return 'A number' + (hb.unit ? ' (' + hb.unit + ')' : '') + (hb.goal ? ', target ' + hb.goal : hb.id === 'steps' ? ', against their step target' : '');
+    if (t === 'yesno') return 'Two answers';
+    return 'A box to tick';
+  }
   function edRow(hb) {
-    return '<div class="hb-ed-row" data-id="' + esc(hb.id || '') + '"><input type="text" maxlength="60" value="' + esc(hb.label || '') + '" placeholder="e.g. Drink 500 ml of water" aria-label="Habit"/>' +
+    var t = hb.type || 'tick';
+    return '<div class="hb-ed-row" data-id="' + esc(hb.id || '') + '" data-type="' + t + '" data-json="' + esc(JSON.stringify(hb)) + '">' +
+      '<div class="hb-ed-main"><input type="text" class="hb-ed-label" maxlength="60" value="' + esc(hb.label || '') + '" placeholder="' + (t === 'yesno' ? 'e.g. Did you stretch today?' : 'e.g. Drink 500 ml of water') + '" aria-label="Question"/>' +
       '<select aria-label="When"><option value="morning"' + (hb.when === 'morning' ? ' selected' : '') + '>After waking</option><option value="later"' + (hb.when !== 'morning' ? ' selected' : '') + '>Later today</option></select>' +
-      '<button type="button" data-hb-del="1" aria-label="Remove">×</button></div>';
+      '<button type="button" data-hb-del="1" aria-label="Remove">×</button></div>' +
+      '<div class="hb-ed-kind"><span class="hb-ed-type">' + TYPE_WORD[t] + '</span>' +
+      (t === 'yesno' ? '<input type="text" class="hb-ed-yes" maxlength="24" value="' + esc(hb.yes || 'Yes') + '" aria-label="Wording of the good answer"/><span class="v2-muted">or</span><input type="text" class="hb-ed-no" maxlength="24" value="' + esc(hb.no || 'No') + '" aria-label="Wording of the other answer"/>'
+                     : '<span class="v2-muted">' + esc(kindText(hb)) + '</span>') + '</div></div>';
+  }
+  function addMenu(r, have) {
+    var lib = (r.library || []).filter(function (q) { return have.indexOf(q.id) < 0; });
+    return '<select class="hb-ed-add" data-hb-add="1" aria-label="Add a question"><option value="">+ Add a question…</option>' +
+      (lib.length ? '<optgroup label="Ready-made">' + lib.map(function (q) { return '<option value="lib:' + esc(q.id) + '">' + esc(q.label) + ' (' + TYPE_WORD[q.type || 'tick'].toLowerCase() + ')</option>'; }).join('') + '</optgroup>' : '') +
+      '<optgroup label="Your own"><option value="own:tick">A box to tick</option><option value="own:yesno">A yes / no question</option></optgroup></select>';
   }
   function openEditor(key) {
     var el = document.querySelector('[data-habits-key="' + key + '"]'), r = (ONE[key] || {}).d; if (!el || !r) return;
     EDIT[key] = true;
-    el.innerHTML = '<p class="v2-muted" style="margin:0 0 10px;font-size:12.5px">What the client ticks each day on their app Home. Up to 10.</p>' +
-      '<div class="hb-ed-list">' + r.habits.map(edRow).join('') + '</div>' +
-      '<div class="hb-ed-acts"><button type="button" class="cd3-btn" data-hb-add="1">+ Add habit</button>' +
+    var max = r.max || 12;
+    el.innerHTML = '<p class="v2-muted" style="margin:0 0 10px;font-size:12.5px">What the client answers each day on their app Home. Up to ' + max + ' questions. Anything the app already knows (a weigh-in, Apple Health steps, a logged workout) is filled in for them.</p>' +
+      '<div class="hb-ed-list" data-max="' + max + '">' + r.habits.map(edRow).join('') + '</div>' +
+      '<div class="hb-ed-acts">' + addMenu(r, r.habits.map(function (h) { return h.id; })) +
       '<button type="button" class="cd3-btn primary" data-hb-save="' + esc(key) + '">Save</button>' +
       (r.isDefault ? '' : '<button type="button" class="cd3-btn" data-hb-reset="' + esc(key) + '">Use default list</button>') +
       '<button type="button" class="cd3-btn" data-hb-cancel="' + esc(key) + '">Cancel</button></div><div class="hb-ed-err"></div>';
@@ -18484,21 +18536,32 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       EDIT[key] = false; FLEET.at = 0; fill(key, true);
     }, function () { if (errEl) errEl.textContent = 'Could not save. Check the connection and try again.'; });
   }
+  document.addEventListener('change', function (e) {
+    var sel = e.target.closest && e.target.closest('select[data-hb-add]'); if (!sel || !sel.value) return;
+    var box = sel.closest('[data-habits-key]'), key = box && box.getAttribute('data-habits-key'), r = key && (ONE[key] || {}).d; if (!r) return;
+    var list = box.querySelector('.hb-ed-list'), errEl = box.querySelector('.hb-ed-err'), v = sel.value; sel.value = '';
+    if (list.children.length >= (+list.getAttribute('data-max') || 12)) { if (errEl) errEl.textContent = 'That is the most questions a client can have. Remove one first.'; return; }
+    var q = v.indexOf('lib:') === 0 ? (r.library || []).filter(function (x) { return x.id === v.slice(4); })[0] : v === 'own:yesno' ? { label: '', when: 'later', type: 'yesno', yes: 'Yes', no: 'No' } : { label: '', when: 'later' };
+    if (!q) return;
+    list.insertAdjacentHTML('beforeend', edRow(q));
+    var opt = sel.querySelector('option[value="' + v + '"]'); if (opt && v.indexOf('lib:') === 0) opt.remove();
+    var ins = list.lastElementChild.querySelector('.hb-ed-label'); if (ins && !q.label) ins.focus();
+  });
   document.addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('[data-hb-edit],[data-hb-add],[data-hb-del],[data-hb-save],[data-hb-reset],[data-hb-cancel]'); if (!b) return;
+    var b = e.target.closest && e.target.closest('[data-hb-edit],[data-hb-del],[data-hb-save],[data-hb-reset],[data-hb-cancel]'); if (!b) return;
     var box = b.closest('[data-habits-key]'), key = box && box.getAttribute('data-habits-key'); if (!key) return;
     if (b.hasAttribute('data-hb-edit')) return openEditor(key);
     if (b.hasAttribute('data-hb-cancel')) { EDIT[key] = false; return fill(key); }
     if (b.hasAttribute('data-hb-del')) return b.closest('.hb-ed-row').remove();
-    if (b.hasAttribute('data-hb-add')) {
-      var list = box.querySelector('.hb-ed-list'); if (list.children.length >= 10) return;
-      list.insertAdjacentHTML('beforeend', edRow({ when: 'later' })); var ins = list.lastElementChild.querySelector('input'); if (ins) ins.focus(); return;
-    }
     if (b.hasAttribute('data-hb-reset')) return save(key, null);
     if (b.hasAttribute('data-hb-save')) {
       var habits = [].slice.call(box.querySelectorAll('.hb-ed-row')).map(function (row) {
-        var o = { label: row.querySelector('input').value.trim(), when: row.querySelector('select').value }, id = row.getAttribute('data-id');
-        if (id) o.id = id; return o;
+        var o = {}; try { o = JSON.parse(row.getAttribute('data-json') || '{}') || {}; } catch (x) { o = {}; }
+        o.label = row.querySelector('.hb-ed-label').value.trim(); o.when = row.querySelector('select').value;
+        var id = row.getAttribute('data-id'); if (id) o.id = id; else delete o.id;
+        var y = row.querySelector('.hb-ed-yes'), n = row.querySelector('.hb-ed-no');
+        if (y && n) { o.type = 'yesno'; o.yes = y.value.trim() || 'Yes'; o.no = n.value.trim() || 'No'; }
+        return o;
       }).filter(function (x) { return x.label; });
       return save(key, habits);
     }

@@ -65,6 +65,28 @@ t('the date is validated and never in the future', /HB_DATE_RE\.test\(end\)/.tes
 t('an old check-in says so instead of showing zeros', /available: false/.test(body));
 t('weight + sleep are read for this client only', /\.eq\('client_key', c\.key\)/.test(body) && /\.eq\('client_id', c\.id\)/.test(body));
 t('read only: no insert / update / upsert / delete', !/\.(insert|update|upsert|delete)\(/.test(body));
+// daily check-in answers in the week view (2026-12-04, build 3)
+{
+  const E = '2026-11-29', day = (n) => M.hbAddDays(E, -n);
+  const Q = [{ id: 'weigh', label: 'Weigh in', when: 'morning', type: 'tick' }, { id: 'water', label: 'Water?', when: 'later', type: 'yesno', yes: 'Hit target', no: 'Not today' },
+    { id: 'sleep_h', label: 'Sleep?', when: 'morning', type: 'choice', options: [{ v: '6_7', label: '6–7h', good: false }, { v: '7_8', label: '7–8h' }] },
+    { id: 'steps', label: 'Steps', when: 'later', type: 'number', unit: 'steps' }, { id: 'training', label: 'Training?', when: 'later', type: 'choice', options: [{ v: 'done', label: 'Completed' }, { v: 'skip', label: 'Skipped', good: false }] }];
+  const dd = {
+    [day(3)]: { ans: { water: 'no', sleep_h: '6_7' }, ticks: [] },                                              // answered, nothing counts
+    [day(2)]: { ans: { water: 'yes', sleep_h: '7_8', steps: '4200' }, ticks: ['water', 'sleep_h'], late: { sleep_h: true }, weigh: true },
+    [day(1)]: { ans: { water: 'yes' }, ticks: ['water'], steps: 11348, workout: true },                          // steps from Apple Health, a logged workout
+    [E]: {},
+  };
+  const w = M.hbWeekAt(dd, E, { habits: Q, planned: 4, stepTarget: 10000 }), row = (id) => w.grid.find((g) => g.id === id), at = (n) => w.days.find((d) => d.day === day(n));
+  t('answers: each question row carries its type and the answer in words per day', row('water').type === 'yesno' && JSON.stringify(row('water').ans.slice(3)) === JSON.stringify(['Not today', 'Hit target', 'Hit target', '']) && row('sleep_h').ans[3] === '6–7h' && row('sleep_h').ans[4] === '7–8h', row('water'));
+  t('answers: done follows the answer ("Not today" and "6–7h" are answered but not done)', JSON.stringify(row('water').done.slice(3)) === JSON.stringify([false, true, true, false]) && row('sleep_h').done[3] === false && row('sleep_h').done[4] === true);
+  t('answers: days before they first answered are null (not counted)', row('water').ans[0] === null && row('water').done[0] === null && at(6).hTotal === 0);
+  t('answers: a typed number shows as typed; under the step target it does not count', row('steps').ans[4] === '4,200' && row('steps').done[4] === false);
+  t('answers: what the app knows fills the answer: Apple Health steps, a logged workout, a weigh-in', row('steps').ans[5] === '11,348' && row('steps').done[5] === true && row('training').ans[5] === 'Completed' && row('training').done[5] === true && row('weigh').ans[4] === 'Logged' && row('weigh').done[4] === true, [row('steps'), row('training'), row('weigh')]);
+  t('answers: per day, how many were answered (typed or known) and how many of those were filled in late', at(3).hAns === 2 && at(2).hAns === 4 && at(2).hLate === 1 && at(1).hAns === 3 && at(0).hAns === 0 && at(3).hDone === 0 && at(2).hDone === 3, w.days.map((d) => [d.hAns, d.hDone, d.hLate]));
+  t('answers: late flags sit on the question that was filled in late', row('sleep_h').late[4] === true && row('water').late[4] === false);
+  t('an answered-but-not-done day still counts as active for the trend', w.trend[w.trend.length - 1].active === 3, w.trend);
+}
 // weekly weight averages + the series for the chart (2026-12-04)
 {
   const E = '2026-11-30', day = (n) => M.hbAddDays(E, -n);

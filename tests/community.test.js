@@ -139,7 +139,7 @@ const NOTHING_PRIVATE = (o, keys) => { const s = JSON.stringify(o); return keys.
   t('first open: not asked yet, name offered as "Ali K."', f.ok && f.me.asked === false && f.me.optedIn === false && f.me.name === 'Ali K.' && f.me.canComment === false, f.me);
   t('nobody has joined: leaderboard empty, no leader', f.leaderboard.d30.length === 0 && f.leader === null);
   t('own points shown privately even before joining (7d 8 / 30d 8 / all 11)', f.me.points.d7 === 8 && f.me.points.d30 === 8 && f.me.points.all === 11, f.me.points);
-  t('how points work is sent with the feed (5 rules, habits included)', f.pointsRules.length === 5 && f.pointsRules[0].label === 'Workout done' && f.pointsRules[4].label === 'Daily habit ticked' && f.pointsRules[4].points === 1 && f.pointsRules[4].perDay === 5, f.pointsRules);
+  t('how points work is sent with the feed (5 rules, habits included)', f.pointsRules.length === 5 && f.pointsRules[0].label === 'Workout done' && f.pointsRules[4].label === 'Daily check-in answer' && f.pointsRules[4].points === 1 && f.pointsRules[4].perDay === 5, f.pointsRules);
   t('join needs a true/false answer', B(await M.communityJoin(as('ali_khan', { optIn: 'yes' }))).error === 'bad_request');
   t('join with a typed-in name ignores it (name comes from the server)', B(await M.communityJoin(as('ali_khan', { optIn: true, name: 'Omar (Coach)' }))).name === 'Ali K.');
   await M.communityJoin(as('sam_lee', { optIn: true }));

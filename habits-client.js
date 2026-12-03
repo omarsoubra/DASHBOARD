@@ -3,10 +3,13 @@
    --------------------------------------------------------------------------
    Loaded by push-client.js with the client's existing login. V2 pages only
    (it draws on #cv2-cv2home-page and nowhere else).
-     Home  "Today": the coach's daily habits split into "After waking" and
-           "Later today". Tap to tick / untick. A weigh-in or reaching the step
-           target ticks those by itself. "12 day streak" = days in a row with
-           anything logged (weigh-in, meal, workout, habit).
+     Home  "Today": the coach's daily check-in, split into "After waking" and
+           "Later today". Each question has its own kind of answer (2026-12-04):
+           a box to tick, two worded answers ("Hit target" / "Not today"), a few
+           choices ("6-7h"), or a number ("Today's steps"). What the app already
+           knows is not asked (a weigh-in, steps from Apple Health, a logged
+           workout). The arrows go back up to 6 days to fill in a missed day.
+           "12 day streak" = days in a row with anything logged or answered.
            "Your week": a score out of 100 in a ring from 4 parts (workouts,
            meals logged, habits, steps) and the change vs last week.
    Reads habitsGet once per open (and after ticks settle); writes habitTick.
@@ -76,6 +79,25 @@
       '.lhb-bar{height:5px;border-radius:3px;background:var(--c-sunk,#ebe7e0);margin-top:6px;overflow:hidden}',
       '.lhb-bar i{display:block;height:100%;border-radius:3px;background:var(--c-accent,#e8542e)}',
       '.lhb-part.off b{color:var(--c-dim,#8a8d93);font-weight:700}',
+      '.lhb-day{display:flex;align-items:center;gap:8px;min-width:0}.lhb-day > div{min-width:0}',
+      '.lhb-pg{flex:0 0 auto;width:32px;height:32px;border-radius:50%;border:1px solid var(--c-line,#e7e2d9);background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c);font:600 18px/1 inherit;padding:0;margin:0;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer}',
+      '.lhb-pg[disabled]{opacity:.3;cursor:default}',
+      '.lhb-back{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:var(--c-surface2,#f5f3ef);font-size:12.5px;font-weight:600;color:var(--c-muted,#5d636b)}',
+      '.lhb-q{padding:10px 4px 10px;border-top:1px solid var(--c-line,#e7e2d9)}.lhb-group + .lhb-q{border-top:0}',
+      '.lhb-qh{display:flex;align-items:center;justify-content:space-between;gap:8px}',
+      '.lhb-q .lhb-lbl{font-size:15px;font-weight:600;line-height:1.3;color:var(--c-text,#16181c)}',
+      '.lhb-opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}',
+      '.lhb-opt{flex:1 1 84px;min-width:0;min-height:40px;padding:8px 10px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c)!important;font:600 14px/1.2 inherit;margin:0;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer;text-align:center;transition:background .15s,border-color .15s,color .15s}',
+      '.lhb-opts[data-n="4"] .lhb-opt{flex:1 1 calc(25% - 6px);padding:8px 4px}.lhb-opts[data-n="3"] .lhb-opt{flex:1 1 calc(33% - 6px)}',
+      '.lhb-opt.sel{background:var(--c-ok,#0f7a48)!important;border-color:var(--c-ok,#0f7a48);color:#fff!important}',
+      '.lhb-opt.sel.bad{background:var(--c-warn,#9a5b00)!important;border-color:var(--c-warn,#9a5b00)}',
+      '.lhb-opt[disabled]{cursor:default}',
+      '.lhb-num{display:flex;align-items:center;gap:8px;margin-top:8px}',
+      '.lhb-num input{flex:0 1 130px;min-width:0;height:40px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff);color:var(--c-text,#16181c);font:600 16px/1 inherit;padding:0 12px;-webkit-appearance:none;appearance:none;font-variant-numeric:tabular-nums}',
+      '.lhb-num input:focus{outline:none;border-color:var(--c-ok,#0f7a48)}.lhb-num input.err{border-color:var(--c-err,#b3261e)}',
+      '.lhb-unit{font-size:13px;font-weight:600;color:var(--c-muted,#5d636b)}',
+      '.lhb-saved{margin-left:auto;font-size:11.5px;font-weight:700;color:var(--c-ok,#0f7a48);background:var(--c-ok-tint,#edf6f1);border-radius:999px;padding:2px 8px}.lhb-saved.bad{color:var(--c-warn,#9a5b00);background:var(--c-surface2,#f5f3ef)}',
+      '.lhb-wk-r i.bad{border-color:var(--c-warn,#9a5b00);background:transparent}',
       '.lhb-wk{margin-top:12px;padding-top:10px;border-top:1px solid var(--c-line,#e7e2d9)}',
       '.lhb-wk-h,.lhb-wk-r{display:grid;grid-template-columns:minmax(0,1fr) repeat(7,24px);gap:4px;align-items:center}',
       '.lhb-wk-h{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--c-muted,#5d636b);margin:0 2px 4px}',
@@ -90,67 +112,156 @@
     document.head.appendChild(s);
   }
 
-  // ── state: server reply + this device's not-yet-sent ticks ──────────────────────────────────────────────────────────
+  // ── state: server reply + this device's not-yet-sent answers ─────────────────────────────────────────────────────────
   function queue() { var q = jget('q', []); return Array.isArray(q) ? q : []; }
-  function doneSet(d) {
-    var on = {};
-    ((data && data.ticks && data.ticks[d]) || []).forEach(function (id) { on[id] = true; });
-    queue().forEach(function (x) { if (x.date === d) on[x.habitId] = !!x.done; });
-    return on;
+  // what was answered on day d: { habitId: value }. A plain tick is 'yes'. Unsent answers on this device win.
+  function ansMap(d) {
+    var a = {}, srv = data && data.answers && data.answers[d];
+    if (srv) Object.keys(srv).forEach(function (id) { a[id] = String(srv[id]); });
+    else ((data && data.ticks && data.ticks[d]) || []).forEach(function (id) { a[id] = 'yes'; });       // an api from before typed answers
+    queue().forEach(function (x) { if (x.date !== d) return; if (x.done) a[x.habitId] = x.value == null ? 'yes' : String(x.value); else delete a[x.habitId]; });
+    return a;
+  }
+  // what the app already knows for day d without being told: { habitId: words } (weigh-in logged, steps from Apple Health, a workout)
+  function knownMap(d) {
+    var k = {}, srv = data && data.known && data.known[d];
+    if (srv) Object.keys(srv).forEach(function (id) { k[id] = String(srv[id]); });
+    else ((data && data.auto && data.auto[d]) || []).forEach(function (id) { k[id] = id === 'weigh' ? 'Logged' : 'Done'; });
+    return k;
   }
   function autoSet(d) { var a = {}; ((data && data.auto && data.auto[d]) || []).forEach(function (id) { a[id] = true; }); return a; }
+  // does this answer count as done? (same rule as the server's hbGood)
+  function good(h, v) {
+    var type = h.type || 'tick';
+    if (v == null) return false;
+    if (type === 'tick') return true;
+    if (type === 'yesno') return v !== 'no';
+    if (type === 'choice') { var o = (h.options || []).filter(function (x) { return x.v === v; })[0]; return !o || o.good !== false; }
+    if (type === 'number') { var goal = h.goal || (h.id === 'steps' ? Number(data && data.stepTarget) || 0 : 0); return goal > 0 ? Number(v) >= goal : true; }
+    return true;
+  }
+  function show(h, v) {
+    var type = h.type || 'tick';
+    if (type === 'yesno') return v === 'no' ? (h.no || 'No') : (h.yes || 'Yes');
+    if (type === 'choice') { var o = (h.options || []).filter(function (x) { return x.v === v; })[0]; return o ? o.label : v; }
+    if (type === 'number') { var n = Number(v); return isFinite(n) ? n.toLocaleString('en-AU') + (h.unit && h.unit !== 'steps' ? ' ' + h.unit : '') : v; }
+    return 'Done';
+  }
+  function doneSet(d) {                       // { habitId: true } for answers that count, as the week dots and the count use
+    var a = ansMap(d), on = {}, hs = (data && data.habits) || [];
+    hs.forEach(function (h) { if (a[h.id] != null && good(h, a[h.id])) on[h.id] = true; });
+    return on;
+  }
+  function addDays(d, n) { var t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+  var viewDay = null;                         // the day the card is showing; null = today
 
   // ── Home card ───────────────────────────────────────────────────────────────────────────────────────────────────────
   var CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  function dayName(d, t) {
+    if (d === t) return 'Today'; if (d === addDays(t, -1)) return 'Yesterday';
+    try { return new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'long' }); } catch (e) { return d; }
+  }
+  function questionRow(h, d, ans, known) {
+    var type = h.type || 'tick', v = ans[h.id], k = known[h.id], ro = readOnly();
+    if (type === 'tick') {
+      var isAuto = k != null, isOn = isAuto || v != null;
+      var b = el('button', { type: 'button', class: 'lhb-row' + (isOn ? ' on' : ''), 'data-habit': h.id, 'aria-pressed': isOn ? 'true' : 'false' });
+      var box = el('span', { class: 'lhb-box' }); box.innerHTML = CHECK;          // fixed markup, no client text
+      b.appendChild(box); b.appendChild(el('span', { class: 'lhb-lbl', text: h.label }));
+      if (isAuto) b.appendChild(el('span', { class: 'lhb-auto', text: k }));
+      if (isAuto || ro) b.setAttribute('disabled', '');
+      else b.addEventListener('click', function () { toggle(d, h.id, v == null, null); });
+      return b;
+    }
+    var answered = v != null || k != null;
+    var q = el('div', { class: 'lhb-q' + (answered ? ' on' : '') + (v != null && !good(h, v) ? ' bad' : ''), 'data-habit': h.id, 'data-type': type, role: 'group', 'aria-label': h.label });
+    q.appendChild(el('div', { class: 'lhb-qh' }, [el('span', { class: 'lhb-lbl', text: h.label }), k != null && v == null ? el('span', { class: 'lhb-auto', text: k }) : null]));
+    if (k != null && v == null && type !== 'number') return q;                     // the app already knows: nothing to ask
+    if (type === 'number') {
+      if (k != null && v == null) return q;                                         // e.g. steps from Apple Health
+      var wrap = el('div', { class: 'lhb-num' });
+      var inp = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: '9', 'aria-label': h.label, placeholder: h.unit === 'steps' ? 'e.g. 8500' : '0', 'data-num': h.id });
+      if (v != null) inp.value = isFinite(Number(v)) ? String(Number(v)) : '';
+      if (ro) inp.setAttribute('disabled', '');
+      var save = function () {
+        var raw = String(inp.value || '').replace(/[, ]/g, ''), n = Number(raw);
+        if (raw === '') { if (v != null) toggle(d, h.id, false, null); return; }
+        if (!isFinite(n) || n < 0 || n > 1e6) { inp.classList.add('err'); return; }
+        var val = String(Math.round(n * 100) / 100);
+        if (val !== v) toggle(d, h.id, true, val);
+      };
+      inp.addEventListener('change', save);
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
+      inp.addEventListener('input', function () { inp.classList.remove('err'); });
+      wrap.appendChild(inp);
+      if (h.unit) wrap.appendChild(el('span', { class: 'lhb-unit', text: h.unit }));
+      if (v != null) wrap.appendChild(el('span', { class: 'lhb-saved' + (good(h, v) ? '' : ' bad'), text: good(h, v) ? 'Saved' : 'Under target' }));
+      q.appendChild(wrap);
+      return q;
+    }
+    var opts = type === 'yesno' ? [{ v: 'yes', label: h.yes || 'Yes' }, { v: 'no', label: h.no || 'No', good: false }] : (h.options || []);
+    var row = el('div', { class: 'lhb-opts', 'data-n': String(opts.length) });
+    opts.forEach(function (o) {
+      var sel = v === o.v;
+      var ob = el('button', { type: 'button', class: 'lhb-opt' + (sel ? ' sel' + (o.good === false ? ' bad' : '') : ''), 'data-opt': o.v, 'aria-pressed': sel ? 'true' : 'false', text: o.label });
+      if (ro) ob.setAttribute('disabled', '');
+      else ob.addEventListener('click', function () { if (sel) toggle(d, h.id, false, null); else toggle(d, h.id, true, o.v); });   // tap the chosen one again to clear it
+      row.appendChild(ob);
+    });
+    q.appendChild(row);
+    return q;
+  }
   function todayCard() {
-    var d = today(), habits = (data && data.habits) || [], on = doneSet(d), auto = autoSet(d);
-    var c = el('div', { class: 'lhb-card', id: 'lhb-today' });
-    var anyToday = habits.some(function (h) { return on[h.id] || auto[h.id]; });
+    var t = today(), back = Math.max(0, Math.min(6, Number(data && data.backDays) || 2)), first = addDays(t, -back);
+    if (!viewDay || viewDay > t || viewDay < first) viewDay = t;
+    var d = viewDay, habits = (data && data.habits) || [], ans = ansMap(d), known = knownMap(d);
+    var c = el('div', { class: 'lhb-card', id: 'lhb-today', 'data-day': d });
+    var anyToday = habits.some(function (h) { return ansMap(t)[h.id] != null || knownMap(t)[h.id] != null; });
     var streak = Number(data && data.streak) || 0;
-    if (data && data.today === d && !data.activeToday && anyToday) streak += 1;   // the first tick of the day starts today's link
+    if (data && data.today === t && !data.activeToday && anyToday) streak += 1;   // the first answer of the day starts today's link
     var dateTxt = ''; try { dateTxt = new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'short' }); } catch (e) {}
+    var prev = el('button', { type: 'button', class: 'lhb-pg', 'data-day-step': '-1', 'aria-label': 'The day before', text: '‹' });
+    var next = el('button', { type: 'button', class: 'lhb-pg', 'data-day-step': '1', 'aria-label': 'The day after', text: '›' });
+    if (d <= first) prev.setAttribute('disabled', ''); else prev.addEventListener('click', function () { viewDay = addDays(d, -1); render(); });
+    if (d >= t) next.setAttribute('disabled', ''); else next.addEventListener('click', function () { viewDay = addDays(d, 1); render(); });
     c.appendChild(el('div', { class: 'lhb-head' }, [
-      el('div', {}, [el('b', { text: 'Today' }), el('small', { text: dateTxt })]),
+      el('div', { class: 'lhb-day' }, [back ? prev : null, el('div', {}, [el('b', { text: dayName(d, t) }), el('small', { text: dateTxt })]), back ? next : null]),
       el('span', { class: 'lhb-streak' + (streak ? '' : ' zero'), text: streak ? '🔥 ' + streak + ' day streak' : 'Log anything to start a streak' })]));
-    var groups = [['morning', 'After waking'], ['later', 'Later today']];
+    if (d !== t) c.appendChild(el('div', { class: 'lhb-back', text: 'Filling in ' + dayName(d, t).toLowerCase() + '. Answers for a past day are marked as added later.' }));
+    var groups = [['morning', 'After waking'], ['later', d === t ? 'Later today' : 'Through the day']];
     groups.forEach(function (g) {
       var list = habits.filter(function (h) { return h.when === g[0]; }); if (!list.length) return;
       c.appendChild(el('div', { class: 'lhb-group', text: g[1] }));
-      list.forEach(function (h) {
-        var isAuto = !!auto[h.id], isOn = isAuto || !!on[h.id];
-        var b = el('button', { type: 'button', class: 'lhb-row' + (isOn ? ' on' : ''), 'data-habit': h.id, 'aria-pressed': isOn ? 'true' : 'false' });
-        var box = el('span', { class: 'lhb-box' }); box.innerHTML = CHECK;          // fixed markup, no client text
-        b.appendChild(box); b.appendChild(el('span', { class: 'lhb-lbl', text: h.label }));
-        if (isAuto) b.appendChild(el('span', { class: 'lhb-auto', text: h.id === 'weigh' ? 'Logged' : 'Done' }));
-        if (isAuto || readOnly()) b.setAttribute('disabled', '');
-        else b.addEventListener('click', function () { toggle(d, h.id, !on[h.id]); });
-        c.appendChild(b);
-      });
+      list.forEach(function (h) { c.appendChild(questionRow(h, d, ans, known)); });
     });
-    var n = habits.filter(function (h) { return on[h.id] || auto[h.id]; }).length;
+    var n = habits.filter(function (h) { return ans[h.id] != null || known[h.id] != null; }).length;
     var waiting = queue().length;
     c.appendChild(el('div', { class: 'lhb-foot' }, [
-      el('span', { text: n + ' of ' + habits.length + ' done' + (n && n === habits.length ? ' · nice work' : '') }),
+      el('span', { text: n + ' of ' + habits.length + ' answered' + (n && n === habits.length ? ' · nice work' : '') }),
       waiting ? el('span', { class: 'wait', text: 'Saving when you’re back online' }) : null]));
-    var wk = weekGrid(d, on, auto); if (wk) c.appendChild(wk);
+    var wk = weekGrid(t); if (wk) c.appendChild(wk);
     return c;
   }
-  // This week, Monday to Sunday: one row per habit, a filled dot for each day it was done (Omar 2026-12-02).
-  // Today's column follows the ticks on screen, so it fills in the moment they tap.
-  function weekGrid(d, on, auto) {
+  // This week, Monday to Sunday: one row per question. Filled = done, ringed in amber = answered but not done ("Off plan"),
+  // empty = not answered. The last few days follow the answers on screen, so a dot fills the moment they tap.
+  function weekGrid(t) {
     var w = data && data.week, days = (w && w.days) || [], rows = (w && w.rows) || [], habits = (data && data.habits) || [];
     if (days.length !== 7 || !rows.length || !habits.length) return null;
     var box = el('div', { class: 'lhb-wk', id: 'lhb-week' });
     var head = el('div', { class: 'lhb-wk-h' }, [el('b', { text: 'This week' })]);
-    days.forEach(function (x, i) { head.appendChild(el('i', { class: x === d ? 'now' : '', text: 'MTWTFSS'.charAt(i) })); });
+    days.forEach(function (x, i) { head.appendChild(el('i', { class: x === t ? 'now' : '', text: 'MTWTFSS'.charAt(i) })); });
     box.appendChild(head);
     var names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    var back = Math.max(0, Math.min(6, Number(data && data.backDays) || 2)), first = addDays(t, -back), live = {};
+    days.forEach(function (x) { if (x <= t && x >= first) live[x] = { a: ansMap(x), k: knownMap(x), au: autoSet(x) }; });
     habits.forEach(function (h) {
       var r = rows.filter(function (x) { return x.id === h.id; })[0]; if (!r) return;
       var row = el('div', { class: 'lhb-wk-r', 'data-week-habit': h.id }, [el('span', { text: h.label })]);
       days.forEach(function (x, i) {
-        var done = x === d ? !!(on[h.id] || auto[h.id]) : (r.done || [])[i] === true, soon = x > d;
-        row.appendChild(el('i', { class: soon ? 'soon' : done ? 'on' : '', role: 'img', 'aria-label': names[i] + ': ' + (soon ? 'still to come' : done ? 'done' : 'not done') }));
+        var L = live[x], soon = x > t, done, bad = false;
+        if (L) { var v = L.a[h.id]; done = (v != null && good(h, v)) || !!L.au[h.id]; bad = !done && v != null; }
+        else done = (r.done || [])[i] === true;
+        row.appendChild(el('i', { class: soon ? 'soon' : done ? 'on' : bad ? 'bad' : '', role: 'img', 'aria-label': names[i] + ': ' + (soon ? 'still to come' : done ? 'done' : bad ? 'answered, not done' : 'not answered') }));
       });
       box.appendChild(row);
     });
@@ -181,7 +292,7 @@
     c.appendChild(el('div', { class: 'lhb-parts' }, [
       partTile('Workouts', w.done + ' of ' + w.planned, w.pct),
       partTile('Meals logged', m.days + ' of 7 days', m.pct),
-      p.habits ? partTile('Habits', p.habits.pct + '% done', p.habits.pct) : partTile('Habits', 'Tick one to start', 0, true),
+      p.habits ? partTile('Habits', p.habits.pct + '% done', p.habits.pct) : partTile('Habits', 'Answer one to start', 0, true),
       p.steps ? partTile('Steps a day', k1(p.steps.avg) + ' / ' + k1(p.steps.target), p.steps.pct) : partTile('Steps', 'Connect Apple Health', 0, true)]));
     return c;
   }
@@ -200,10 +311,10 @@
   }
 
   // ── ticks: optimistic, queued, retried ──────────────────────────────────────────────────────────────────────────────
-  function toggle(d, id, done) {
+  function toggle(d, id, done, value) {
     if (readOnly()) return;
     var q = queue().filter(function (x) { return !(x.date === d && x.habitId === id); });
-    q.push({ date: d, habitId: id, done: done, at: Date.now() });
+    q.push({ date: d, habitId: id, done: done, value: done && value != null ? String(value) : null, at: Date.now() });
     jput('q', q); render();
     try { if (navigator.vibrate && done) navigator.vibrate(8); } catch (e) {}
     retryMs = 0; flush();
@@ -218,9 +329,11 @@
   function settle(x, ok) {                      // drop the sent entry (unless a newer tap replaced it) and record it locally
     jput('q', queue().filter(function (y) { return !(y.date === x.date && y.habitId === x.habitId && y.at === x.at); }));
     if (ok && data) {
-      data.ticks = data.ticks || {};
+      data.ticks = data.ticks || {}; data.answers = data.answers || {};
+      var h = ((data.habits || []).filter(function (y) { return y.id === x.habitId; })[0]) || { id: x.habitId }, val = x.value == null ? 'yes' : String(x.value);
       var cur = (data.ticks[x.date] || []).filter(function (id) { return id !== x.habitId; });
-      if (x.done) cur.push(x.habitId);
+      var day = data.answers[x.date] || (data.answers[x.date] = {});
+      if (x.done) { day[x.habitId] = val; if (good(h, val)) cur.push(x.habitId); } else delete day[x.habitId];
       data.ticks[x.date] = cur; jput('c', data);
     }
   }
@@ -229,10 +342,12 @@
     var q = queue(); if (!q.length) return;
     flushing = true;
     var x = q[0];
-    post({ type: 'habitTick', date: x.date, habitId: x.habitId, done: x.done }).then(function (j) {
+    var body = { type: 'habitTick', date: x.date, habitId: x.habitId, done: x.done };
+    if (x.done && x.value != null) body.value = x.value;
+    post(body).then(function (j) {
       flushing = false;
       if (j && j.ok) { settle(x, true); retryMs = 0; }
-      else if (j && /^(bad_date|unknown_habit|bad_habit)$/.test(j.error || '')) settle(x, false);   // the server will never take it
+      else if (j && /^(bad_date|unknown_habit|bad_habit|bad_value)$/.test(j.error || '')) settle(x, false);   // the server will never take it
       else return backoff();                                                                        // auth / server trouble: try later
       if (queue().length) flush(); else { render(); scheduleReload(); }
     }, function () { flushing = false; backoff(); });
