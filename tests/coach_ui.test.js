@@ -1300,6 +1300,41 @@ const knownBug = (name, holds, detail) => {
           await ev(`document.querySelector('${panel} [data-cw-close]').click(); 1`); await idle(150);
           t('✕ closes the panel and puts the keyboard back on its tile', (await ev(`document.querySelector('${panel}').hidden`)) && (await ev(`document.activeElement && document.activeElement.getAttribute('data-cw-open')`)) === 'weight');
                   }
+        // ── talking points (Omar 2026-12-04): the generic draft is gone; these are facts from her week to say in the reply ──
+        { const T = '#v2-ci-panel .sec-talk';
+          await idle(500);
+          const tp = ((await txt(T)) || '').replace(/✓/g, '').replace(/\s+/g, ' ');
+          t('Talking points sit in the side column, above the video / voice reply', await ev(`(function(){ var s = [].slice.call(document.querySelectorAll('#v2-ci-panel .v2-ci-side > .v2-ci-sec')); var a = s.findIndex(function (x) { return x.classList.contains('sec-talk'); }), b = s.findIndex(function (x) { return x.classList.contains('sec-media'); }); return a >= 0 && b > a; })()`) && /Talking points for your reply to Priya/i.test(tp), tp);
+          t('points: what she wrote comes first, quoted, with the photo markers stripped', /WHAT PRIYA WROTE “Hip thrust felt strong, a bit hungry at night\.” Answer this directly\./i.test(tp) && !/PHOTO_/.test(tp), tp);
+          t('points: weight against last week and against the plan, judged against her goal (to lose)', /62\.1 kg average this week, down 0\.9 kg on last week \(63\.0\)/.test(tp) && /0\.\d kg below where the plan has them \(62\.\d kg\)/.test(tp) && (await count(T + ' .ct-p.good')) >= 2, tp);
+          t('points: training with the lifts by name, what they did and what they did last time', /3 of 4 sessions done/.test(tp) && /3 lifts moved up/.test(tp) && /Hip Thrust 3 x 8 at 105 kg \(was 9\/9\/8 at 100 kg\)/.test(tp) && /Bench Press 3 x 10 at 40 kg \(was 3 x 10 at 37\.5 kg\)/.test(tp) && /1 lift went backwards Romanian Deadlift 8\/7\/6 at 70 kg \(was 3 x 8 at 70 kg\)/.test(tp) && /Bulgarian Split Squat for Walking Lunge/.test(tp), tp);
+          t('points: food against the plan, the day she went over, what she added on top', /Logged 3 of 7 days, averaging 1,900 kcal against a plan of 1,800/.test(tp) && /Over the plan on 1 day \w{3} 2,300 \(500 over\)/.test(tp) && /2 foods added on top of the plan \(600 kcal\) Tim Tam · Big Mac/.test(tp), tp);
+          t('points: steps, sleep and habits with their numbers', /5\.1k steps a day against 10k, target hit 2 of 6 days/.test(tp) && /Sleeping 6h \d\d a night on average/.test(tp) && /66% of habits ticked \(23 of 35\)/.test(tp), tp);
+          t('points: last week is followed up, and the review notes are listed', /FOLLOW UP FROM LAST WEEK Last week they wrote: “Good week overall\.”/i.test(tp) && /Close the loop: did it happen\?/.test(tp) && /REVIEW NOTES[\s\S]*Hip thrust PR this morning \(105 kg\)\./i.test(tp), tp);
+          t('points: nothing generic (no template opener), and client text is escaped', !/need a real chat|sick week bro|^yo /i.test(tp) && (await count(T + ' .ct-list protein')) === 0);
+          const nPts = await count(T + ' .ct-p');
+          await ev(`document.querySelectorAll('${T} .ct-p')[1].click(); 1`); await idle(120);
+          t('click a point when you have covered it: it is ticked, the count drops, and it is remembered on this device', (await count(T + ' .ct-p.is-done')) === 1 && new RegExp((nPts - 1) + ' of ' + nPts + ' left').test(await txt(T + ' .ct-count')) && /"done":\[/.test(await ev(`localStorage.getItem('v2ci_talk') || ''`)), await txt(T + ' .ct-count'));
+          await ev(`(function(){ var m = document.querySelector('${T} [data-ct-mine]'); m.value = 'Ask about <b>night</b> hunger'; m.dispatchEvent(new Event('input', { bubbles: true })); })()`); await idle(80);
+          // the floating window: a stand-in for Document Picture-in-Picture (a same-origin frame), so the real rendering runs
+          await ev(`(function(){ var f = document.createElement('iframe'); f.id = '__ctf'; f.style.cssText = 'position:fixed;left:-9999px;width:380px;height:600px'; document.body.appendChild(f); Object.defineProperty(window, 'documentPictureInPicture', { configurable: true, value: { requestWindow: function () { return Promise.resolve(f.contentWindow); } } }); })()`);
+          await ev(`document.querySelector('${T} [data-ct-float]').click(); 1`); await idle(250);
+          const fl = ((await ev(`document.getElementById('__ctf').contentDocument.body.innerText`)) || '').replace(/✓/g, '').replace(/\s+/g, ' ');
+          t('Float notes: the same points in their own window, with her name, how many are left, and my own note (escaped)', /^Priya Nandakumar/.test(fl) && new RegExp((nPts - 1) + ' of ' + nPts + ' left to cover').test(fl) && /Hip Thrust 3 x 8 at 105 kg/.test(fl) && /MY NOTES Ask about <b>night<\/b> hunger/i.test(fl) && (await ev(`document.getElementById('__ctf').contentDocument.querySelectorAll('.ct-p.is-done').length`)) === 1 && (await ev(`CITalk.isFloating()`)), fl);
+          t('...and the section says the window stays out of a tab or window recording', /Record a tab or a single window and they stay out of the video/.test(await txt(T + ' [data-ct-msg]')), await txt(T + ' [data-ct-msg]'));
+          await ev(`document.getElementById('__ctf').contentDocument.querySelectorAll('.ct-p')[3].click(); 1`); await idle(150);
+          t('ticking a point in the floating window ticks it in the review too', (await count(T + ' .ct-p.is-done')) === 2 && (await ev(`document.getElementById('__ctf').contentDocument.querySelectorAll('.ct-p.is-done').length`)) === 2);
+          await ev(`document.querySelector('${T} [data-ct-reset]').click(); 1`); await idle(120);
+          t('Untick all clears them in both places', (await count(T + ' .ct-p.is-done')) === 0 && (await ev(`document.getElementById('__ctf').contentDocument.querySelectorAll('.ct-p.is-done').length`)) === 0);
+          await shot('checkin_talking_points');
+          const pure = await ev(`(function(){ var none = CITalk.points({ name: 'Sam Lee', goal: 'lose', week: null, lifts: null, food: null, plan: null, ci: null, prev: null, prevReply: '', agent: [] });
+            var up = CITalk.points({ name: 'Sam Lee', goal: 'lose', week: { days: [], parts: {}, weight: { series: [{ day: '2026-11-20', kg: 90 }, { day: '2026-11-29', kg: 90.6 }], avg: 90.6, prevAvg: 90, change: 0.6 } }, agent: [] });
+            var gain = CITalk.points({ name: 'Sam Lee', goal: 'gain', week: { days: [], parts: {}, weight: { series: [{ day: '2026-11-20', kg: 70 }, { day: '2026-11-29', kg: 70.6 }], avg: 70.6, prevAvg: 70, change: 0.6 } }, agent: [] });
+            var noW = CITalk.points({ name: 'Sam Lee', goal: 'lose', week: { days: [], parts: {}, weight: { series: [], avg: null, prevAvg: null, change: null } }, agent: [] });
+            return { none: none.length, up: up[0], gain: gain[0].tone, noW: noW[0] }; })()`);
+          t('points (pure): no data, no points; up 0.6 kg is a problem for a client losing and good for one gaining; no weigh-ins is called out', pure.none === 0 && pure.up.tone === 'watch' && /up 0\.6 kg on last week/.test(pure.up.head) && /wrong direction/.test(pure.up.body) && pure.gain === 'good' && pure.noW.tone === 'watch' && /No weigh-ins in 5 weeks/.test(pure.noW.head), pure);
+          await ev(`(function(){ var f = document.getElementById('__ctf'); if (f) f.remove(); try { delete window.documentPictureInPicture; } catch (e) {} CITalk._float.win = null; localStorage.removeItem('v2ci_talk'); })()`);
+        }
         t('"Last week" sits just above the client responses: week 5, what she wrote, what Omar decided', await ev(`(function(){ var s = [].slice.call(document.querySelectorAll('#v2-ci-panel .v2-ci-main > .v2-ci-sec')); var i = s.findIndex(function (x) { return x.classList.contains('sec-lastweek'); }); return i >= 0 && s[i + 1].classList.contains('sec-notes'); })()`) &&
           /Last week[\s\S]*wk 5[\s\S]*Good week overall\.[\s\S]*You reviewed it\s*No change required/i.test(await txt('#v2-ci-panel .sec-lastweek')), await txt('#v2-ci-panel .sec-lastweek'));
         await shot('checkin_review_week');
@@ -1359,6 +1394,7 @@ const knownBug = (name, holds, detail) => {
       }, { writes: ['checkinDraftMark'] });
       await step('Check-in review (autopilot, no draft)', async () => {
         await go('#/check-ins/isla_b/' + encodeURIComponent(FX.ciTs.isla), 500);
+        t('a check-in with no written draft: talking points still show, and the message box is empty (the old template text is gone)', (await exists('#v2-ci-panel .sec-talk')) && (await exists('#v2-ci-panel .sec-draft.is-plain textarea.ap-draft')) && (await ev(`document.querySelector('#v2-ci-panel .sec-draft.is-plain textarea.ap-draft').value`)) === '' && /Written message/i.test(await txt('#v2-ci-panel .sec-draft.is-plain')) && !/need a real chat|sick week|^yo /im.test(await txt('#v2-ci-panel')), await txt('#v2-ci-panel .sec-draft.is-plain'));
         t('autopilot assessment + outcome + next action sections', /Autopilot assessment/.test(await txt('#v2-ci-panel')) && (await exists('#v2-ci-panel #cc-ci-outcome')) && (await exists('#v2-ci-panel #cc-ci-next-action')));
         t('client responses shown', /Exams/.test(await txt('#v2-ci-panel')));
         await click('#v2-ci-panel [data-compose]'); await idle(200);

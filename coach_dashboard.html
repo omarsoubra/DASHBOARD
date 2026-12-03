@@ -15503,7 +15503,297 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       lwrite(m);
     },
   };
-  window.CIWeek = { strip: strip, lastWeek: lastWeek, later: later, _tiles: tiles, _grid: grid, _panels: { score: pScore, habits: pHabits, steps: pSteps, weight: pWeight, food: pFood, workouts: pWorkouts } };
+  window.CIWeek = { strip: strip, lastWeek: lastWeek, later: later, week: load, _tiles: tiles, _grid: grid, _panels: { score: pScore, habits: pHabits, steps: pSteps, weight: pWeight, food: pFood, workouts: pWorkouts } };
+})();
+</script>
+<style id="ci-talk-css">
+/* ─── TALKING POINTS (Omar 2026-12-04): what to say in the reply, from this client's real week ─── */
+.ct-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ct-g { margin: 10px 0 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--v2-muted); }
+.ct-g:first-child { margin-top: 0; }
+.ct-p { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: start; width: 100%; text-align: left; font: inherit; color: var(--v2-ink); background: none; border: 0; border-left: 3px solid var(--v2-line); border-radius: 0 8px 8px 0; padding: 6px 8px 6px 8px; cursor: pointer; }
+.ct-p:hover { background: var(--v2-ws); }
+.ct-p.good { border-left-color: var(--v2-accent-ink, #00845b); } .ct-p.watch { border-left-color: var(--v2-red, #d0423b); } .ct-p.ask { border-left-color: var(--v2-amber, #b7790f); }
+.ct-box { width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--v2-line); border-radius: 5px; display: grid; place-items: center; font-size: 11px; line-height: 1; color: transparent; }
+.ct-p.is-done .ct-box { background: var(--v2-ink); border-color: var(--v2-ink); color: #fff; }
+.ct-t { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; } .ct-t b { font-weight: 600; } .ct-t small { display: block; font-size: 12px; color: var(--v2-muted); margin-top: 1px; }
+.ct-p.is-done .ct-t { color: var(--v2-muted); text-decoration: line-through; text-decoration-color: var(--v2-line); }
+.ct-q { font-style: italic; }
+.ct-acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.ct-acts .ct-count { margin-left: auto; font-size: 11.5px; color: var(--v2-muted); font-variant-numeric: tabular-nums; }
+.ct-mine { width: 100%; box-sizing: border-box; margin-top: 8px; min-height: 54px; resize: vertical; border: 1px solid var(--v2-line); border-radius: 8px; padding: 7px 9px; font: 13px/1.4 'Inter', system-ui, sans-serif; color: var(--v2-ink); background: var(--v2-card); }
+.ct-mine:focus { outline: none; border-color: var(--v2-accent-ink); box-shadow: 0 0 0 3px var(--v2-accent-soft); }
+.ct-load { height: 120px; border-radius: 8px; background: linear-gradient(90deg, var(--v2-line2) 25%, var(--v2-ws) 50%, var(--v2-line2) 75%); background-size: 200% 100%; animation: cwsh 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .ct-load { animation: none; } }
+.ct-note { margin: 8px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--v2-muted); } .ct-note.is-warn { color: var(--v2-amber, #b7790f); }
+#v2-ci-panel .sec-draft.is-plain textarea.ap-draft { min-height: 84px; }
+</style>
+<script id="ci-talk-js">
+// ─── TALKING POINTS (Omar 2026-12-04) ──────────────────────────────────────────────────────────────────────────────────
+// "The coach response is generic... make it elite or scrap it. Maybe have it there while I record, hidden from the
+// recording." The old template draft is gone; this is the list of things worth saying in the reply, every one a fact
+// from this client's week: weight against last week and the plan, each lift that moved or slipped, food against the
+// plan day by day, steps, sleep, habits, what they rated and wrote, what was said last week, the review agent's notes.
+// CITalk.section(key, iso)  the section in the review's side column (tick a point when you have covered it)
+// CITalk.points(d)          pure: data in, points out (tests call it directly)
+// "Float notes" opens the same list in a small always-on-top window (Document Picture-in-Picture; a normal popup where
+// that is missing). A window of its own is not part of a recording of a tab or of another window, so the client never
+// sees it. Read only: nothing here is written to the server; ticks and "my notes" stay on this device.
+(function () {
+  var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+  var syd = function (ts) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date(ts)); } catch (e) { return String(ts).slice(0, 10); } };
+  var addDays = function (d, n) { return new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
+  var diffDays = function (a, b) { return Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 864e5); };
+  var wd = function (d) { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'short', timeZone: 'UTC' }); };
+  var n0 = function (n) { return Math.round(n).toLocaleString('en-AU'); };
+  var k1 = function (n) { return n >= 1000 ? (Math.round(n / 100) / 10) + 'k' : String(Math.round(n)); };
+  var kg = function (n) { return (Math.round(n * 10) / 10).toFixed(1); };
+  var hm = function (m) { return Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + ('0' + m % 60).slice(-2) : ''); };
+  var PHOTO_RE = /\[PHOTO_(FRONT|SIDE|BACK)[^\]]*\]\s*/g;
+  var clip = function (t, n) { t = String(t || '').replace(PHOTO_RE, '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
+  var list = function (a, n) { a = a.slice(0, n || a.length); return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; };
+
+  // Pure. d = { name, goal: 'lose'|'gain'|null, week, lifts, food:[days], plan (expected.json), ci, prev, prevReply, agent:[..] }
+  function points(d) {
+    var out = [], add = function (g, tone, head, body) { out.push({ g: g, tone: tone, head: head, body: body || '' }); };
+    var r = d.week || null, days = (r && r.days) || [], p = (r && r.parts) || {}, first = String(d.name || 'They').split(' ')[0];
+    var from = days.length ? days[0].day : null, end = days.length ? days[days.length - 1].day : null;
+    // ── their words first: the reply should answer what they actually said ──
+    var said = d.ci && clip(d.ci.notes, 420);
+    if (said) add('What ' + first + ' wrote', 'ask', '“' + said + '”', 'Answer this directly.');
+    // ── weight ──
+    var wt = r && r.weight;
+    if (wt && wt.series && wt.series.length) {
+      if (wt.avg != null) {
+        var ch = wt.change, toward = ch == null || !d.goal ? null : d.goal === 'lose' ? ch < -0.05 : ch > 0.05, flat = ch != null && Math.abs(ch) < 0.15;
+        add('Weight', ch == null ? 'info' : flat ? (d.goal ? 'watch' : 'info') : toward === null ? 'info' : toward ? 'good' : 'watch',
+          kg(wt.avg) + ' kg average this week' + (ch == null ? '' : flat ? ', flat on last week (' + kg(wt.prevAvg) + ')' : ', ' + (ch < 0 ? 'down ' : 'up ') + kg(Math.abs(ch)) + ' kg on last week (' + kg(wt.prevAvg) + ')'),
+          ch == null ? 'No weigh-in the week before to compare with.' : flat && d.goal ? 'Not moving. Their goal is to ' + (d.goal === 'lose' ? 'lose' : 'gain') + '.' : toward === false ? 'That is the wrong direction for a client trying to ' + (d.goal === 'lose' ? 'lose' : 'gain') + '.' : '');
+        var pl = d.plan, pAt = function (day) { if (!pl || !pl.start_date || !Array.isArray(pl.curve)) return null; var n = diffDays(day, pl.start_date), v = n >= 0 && n < pl.curve.length ? Number(pl.curve[n]) : NaN; return isFinite(v) && v > 0 ? v : null; };
+        var pv = []; if (end) for (var i = 0; i < 7; i++) { var x = pAt(addDays(end, -i)); if (x != null) pv.push(x); }
+        if (pv.length) {
+          var pa = pv.reduce(function (a, b) { return a + b; }, 0) / pv.length, off = wt.avg - pa, bad = d.goal === 'lose' ? off > 0.7 : d.goal === 'gain' ? off < -0.7 : Math.abs(off) > 1;
+          add('Weight', Math.abs(off) < 0.5 ? 'good' : bad ? 'watch' : 'info', Math.abs(off) < 0.05 ? 'Right on the plan (' + kg(pa) + ' kg)' : kg(Math.abs(off)) + ' kg ' + (off > 0 ? 'above' : 'below') + ' where the plan has them (' + kg(pa) + ' kg)', bad ? 'Behind the plan.' : '');
+        }
+      } else {
+        var lastW = wt.series[wt.series.length - 1];
+        add('Weight', 'watch', 'No weigh-in this week', 'Last one was ' + kg(lastW.kg) + ' kg on ' + wd(lastW.day) + ' ' + (+lastW.day.slice(8)) + '. Ask for a morning weigh-in most days.');
+      }
+    } else if (r) add('Weight', 'watch', 'No weigh-ins in 5 weeks', 'Nothing to judge progress on. Ask them to weigh in.');
+    // ── training ──
+    var L = d.lifts, w = p.workouts;
+    if (w) add('Training', w.done >= w.planned ? 'good' : 'watch', w.done >= w.planned ? w.done + ' session' + (w.done === 1 ? '' : 's') + ' done' + (w.done > w.planned ? ' (' + w.planned + ' planned)' : ', all ' + w.planned + ' planned') : w.done + ' of ' + w.planned + ' sessions done',
+      w.done >= w.planned ? '' : (w.planned - w.done) + ' missed' + (function () { var off = days.filter(function (x) { return !x.workout; }).map(function (x) { return wd(x.day); }); return off.length && off.length < 7 ? '. No training logged ' + list(off) + '.' : '.'; })());
+    if (L && L.sessions) {
+      var rows = []; L.sessions.forEach(function (sn) { sn.rows.forEach(function (x) { rows.push(x); }); });
+      var ups = rows.filter(function (x) { return x.k === 'up'; }).sort(function (a, b) { return ((b.nowTop || 0) - (b.beforeTop || 0)) / (b.beforeTop || 1) - ((a.nowTop || 0) - (a.beforeTop || 0)) / (a.beforeTop || 1); });
+      var downs = rows.filter(function (x) { return x.k === 'attn'; }), swaps = rows.filter(function (x) { return x.k === 'swap'; });
+      var one = function (x) { return x.name + ' ' + x.now + (x.before ? ' (was ' + x.before + ')' : ''); };
+      if (ups.length) add('Training', 'good', ups.length + ' lift' + (ups.length === 1 ? '' : 's') + ' moved up', ups.slice(0, 3).map(one).join(' · ') + (ups.length > 3 ? ' · and ' + (ups.length - 3) + ' more' : ''));
+      if (downs.length) add('Training', 'watch', downs.length + ' lift' + (downs.length === 1 ? '' : 's') + ' went backwards', downs.slice(0, 3).map(one).join(' · ') + (downs.length > 3 ? ' · and ' + (downs.length - 3) + ' more' : '') + '. Ask why: sleep, food, or form?');
+      if (swaps.length) add('Training', 'info', swaps.length + ' exercise' + (swaps.length === 1 ? '' : 's') + ' swapped', swaps.slice(0, 3).map(function (x) { return x.name + (x.was ? ' for ' + x.was : ''); }).join(' · '));
+      if (w && w.done > 0 && !rows.length) add('Training', 'watch', 'Sessions marked done with no sets logged', 'There is no way to see progress. Ask them to log weight and reps.');
+    }
+    // ── food ──
+    var by = {}; (d.food || []).forEach(function (x) { by[x.day] = x; });
+    if (days.length && d.food) {
+      var tgt = function (day) { var pl = d.plan; if (!pl || !pl.start_date || !Array.isArray(pl.daily_kcal)) return null; var n = diffDays(day, pl.start_date); return n >= 0 && n < pl.daily_kcal.length ? Math.round(pl.daily_kcal[n]) : null; };
+      var lg = days.filter(function (x) { return by[x.day]; }), miss = days.filter(function (x) { return !by[x.day]; });
+      if (!lg.length) add('Food', 'watch', 'Nothing logged all week', 'No meals ticked and no food logged. Ask what got in the way.');
+      else {
+        var kc = 0, pr = 0, ts = 0, tn = 0; lg.forEach(function (x) { kc += by[x.day].kcal; pr += by[x.day].p; var t = tgt(x.day); if (t) { ts += t; tn++; } });
+        var avg = kc / lg.length, at = tn === lg.length ? ts / tn : null, offp = at ? (avg - at) / at : 0;
+        add('Food', lg.length >= 6 && Math.abs(offp) <= 0.1 ? 'good' : 'watch', 'Logged ' + lg.length + ' of 7 days, averaging ' + n0(avg) + ' kcal' + (at ? ' against a plan of ' + n0(at) : ''),
+          (miss.length && miss.length < 7 ? 'Nothing logged ' + list(miss.map(function (x) { return wd(x.day); })) + '. ' : '') + 'Protein about ' + n0(pr / lg.length) + ' g a day.');
+        var over = lg.filter(function (x) { var t = tgt(x.day); return t && by[x.day].kcal > t * 1.1; }), under = lg.filter(function (x) { var t = tgt(x.day); return t && by[x.day].kcal < t * 0.9; });
+        if (over.length) add('Food', 'watch', 'Over the plan on ' + over.length + ' day' + (over.length === 1 ? '' : 's'), over.slice(0, 3).map(function (x) { return wd(x.day) + ' ' + n0(by[x.day].kcal) + ' (' + n0(by[x.day].kcal - tgt(x.day)) + ' over)'; }).join(' · '));
+        if (under.length) add('Food', 'watch', 'Under the plan on ' + under.length + ' day' + (under.length === 1 ? '' : 's'), under.slice(0, 3).map(function (x) { return wd(x.day) + ' ' + n0(by[x.day].kcal) + ' (' + n0(tgt(x.day) - by[x.day].kcal) + ' under)'; }).join(' · ') + '. Either meals were skipped or not ticked: ask which.');
+        var ex = []; lg.forEach(function (x) { by[x.day].extra.forEach(function (m) { ex.push(m); }); });
+        if (ex.length) add('Food', 'info', ex.length + ' food' + (ex.length === 1 ? '' : 's') + ' added on top of the plan (' + n0(ex.reduce(function (a, m) { return a + m.kcal; }, 0)) + ' kcal)', ex.slice(0, 4).map(function (m) { return m.name; }).join(' · ') + (ex.length > 4 ? ' · and ' + (ex.length - 4) + ' more' : '') + '. Good that they logged it.');
+      }
+    }
+    // ── steps and sleep ──
+    var st = p.steps, sd = days.filter(function (x) { return x.steps != null; });
+    if (st && sd.length) {
+      var hit = sd.filter(function (x) { return x.steps >= st.target; }).length, lo = sd.slice().sort(function (a, b) { return a.steps - b.steps; })[0];
+      add('Steps and sleep', st.pct >= 90 ? 'good' : 'watch', k1(st.avg) + ' steps a day against ' + k1(st.target) + ', target hit ' + hit + ' of ' + sd.length + ' days',
+        st.pct >= 90 ? '' : 'Lowest was ' + wd(lo.day) + ' at ' + n0(lo.steps) + '. About ' + n0((st.target - st.avg) * 0.04) + ' kcal a day less burned than planned.');
+    }
+    var sl = days.filter(function (x) { return x.sleepMin != null; });
+    if (sl.length) {
+      var sa = Math.round(sl.reduce(function (a, x) { return a + x.sleepMin; }, 0) / sl.length), shortN = sl.filter(function (x) { return x.sleepMin < 360; }).length;
+      add('Steps and sleep', sa >= 420 ? 'good' : sa < 360 ? 'watch' : 'info', 'Sleeping ' + hm(sa) + ' a night on average', shortN ? shortN + ' night' + (shortN === 1 ? '' : 's') + ' under 6 hours. Short sleep raises hunger and hides fat loss on the scale.' : '');
+    } else if (d.ci && d.ci.sleepHours != null && d.ci.sleepHours < 6) add('Steps and sleep', 'watch', 'They reported ' + d.ci.sleepHours + ' hours of sleep', 'Short sleep raises hunger and hides fat loss on the scale.');
+    // ── habits ──
+    if (p.habits && r.grid && r.grid.length) {
+      var worst = r.grid.map(function (g) { var c = (g.done || []).filter(function (v) { return v != null; }); return { label: g.label, yes: c.filter(Boolean).length, of: c.length }; }).filter(function (x) { return x.of; }).sort(function (a, b) { return a.yes / a.of - b.yes / b.of; })[0];
+      add('Habits', p.habits.pct >= 70 ? 'good' : 'watch', p.habits.pct + '% of habits ticked (' + p.habits.done + ' of ' + p.habits.total + ')', worst && worst.yes < worst.of ? 'Missed most: ' + worst.label + ' (' + worst.yes + ' of ' + worst.of + ').' : '');
+    }
+    // ── what they rated in the check-in ──
+    var c = d.ci;
+    if (c) {
+      var lowR = [], highR = [];
+      if (c.dietAdherence1to10 != null) (c.dietAdherence1to10 <= 6 ? lowR : c.dietAdherence1to10 >= 9 ? highR : []).push('nutrition ' + c.dietAdherence1to10 + '/10');
+      if (c.trainingAdherence1to10 != null) (c.trainingAdherence1to10 <= 6 ? lowR : c.trainingAdherence1to10 >= 9 ? highR : []).push('training ' + c.trainingAdherence1to10 + '/10');
+      if (c.energy1to10 != null) (c.energy1to10 <= 4 ? lowR : c.energy1to10 >= 8 ? highR : []).push('energy ' + c.energy1to10 + '/10');
+      if (c.stress1to10 != null && c.stress1to10 >= 8) lowR.push('stress ' + c.stress1to10 + '/10');
+      if (lowR.length) add('Their own ratings', 'watch', 'They rated ' + list(lowR), 'Ask what is behind it before changing the plan.');
+      if (highR.length) add('Their own ratings', 'good', 'They rated ' + list(highR), '');
+    }
+    // ── score ──
+    if (r && r.trend && r.trend.length > 1) {
+      var tr = r.trend, nowT = tr[tr.length - 1], pvT = tr[tr.length - 2];
+      if (nowT.active && pvT.active && Math.abs(nowT.score - pvT.score) >= 8) add('Score', nowT.score > pvT.score ? 'good' : 'watch', 'Score ' + nowT.score + ', ' + (nowT.score > pvT.score ? 'up ' : 'down ') + Math.abs(nowT.score - pvT.score) + ' on last week', 'It is the number they see on their Home screen.');
+    }
+    // ── last week ──
+    if (d.prev) {
+      var ps = clip(d.prev.notes, 260), you = d.prevReply ? clip(d.prevReply, 260) : '';
+      if (ps || you) add('Follow up from last week', 'ask', ps ? 'Last week they wrote: “' + ps + '”' : 'Last week you said:', (you ? 'You said: “' + you + '” ' : '') + 'Close the loop: did it happen?');
+    }
+    // ── the review agent's notes ──
+    (d.agent || []).filter(Boolean).slice(0, 6).forEach(function (t) { add('Review notes', 'info', String(t), ''); });
+    return out;
+  }
+
+  // ── data: everything is a cached coach read the review already makes ──
+  function gather(key, iso) {
+    var c = (COACH.clients || []).find(function (x) { return x.storageKey === key; }) || {};
+    var all = _checkInsForClient((typeof _dashboardData !== 'undefined' && _dashboardData && _dashboardData[key]) || {});
+    var idx = all.findIndex(function (x) { return x.timestamp === iso; }), ci = idx >= 0 ? all[idx] : null, prev = idx >= 0 ? all[idx + 1] || null : null;
+    var end = syd(iso), from = addDays(end, -6), sw = Number(c.startWeight), gw = Number(c.goalWeight);
+    var goal = isFinite(sw) && isFinite(gw) && sw > 0 && gw > 0 && Math.abs(gw - sw) >= 0.5 ? (gw < sw ? 'lose' : 'gain') : null;
+    var prevReply = '';
+    if (prev) {
+      var pd = typeof ciDraftFor === 'function' ? ciDraftFor(key, prev.timestamp) : null, pm = typeof _ciReviewMeta === 'function' ? _ciReviewMeta(c, prev.timestamp) : null;
+      prevReply = pd && pd.sent_at && pd.draft ? String(pd.draft) : pm && pm.note ? String(pm.note) : '';
+    }
+    var ag = typeof ciDraftFor === 'function' ? ciDraftFor(key, iso) : null;
+    var safe = function (p) { return Promise.resolve(p).catch(function () { return null; }); };
+    var cv = window.UIV2 && UIV2.cv, fx = window.UIV2 && UIV2.fdx, back = Math.min(120, Math.max(10, diffDays(syd(Date.now()), end) + 9));
+    return Promise.all([
+      safe(window.CIWeek && CIWeek.week ? CIWeek.week(key, end) : null),
+      safe(cv && cv.week ? cv.week(key, from, end) : null),
+      safe(fx ? fx.load(key, back) : null), safe(fx ? fx.expected(key) : null),
+    ]).then(function (res) {
+      var wk = res[0] && res[0].ok !== false && res[0].available !== false ? res[0] : null;
+      return { name: c.displayName || key, goal: goal, week: wk, lifts: res[1], food: res[2], plan: res[3], ci: ci, prev: prev, prevReply: prevReply, agent: ag && Array.isArray(ag.for_coach) ? ag.for_coach : [] };
+    });
+  }
+
+  // ── this device: which points are ticked, and the coach's own lines ──
+  var SKEY = 'v2ci_talk';
+  function sread() { try { var m = JSON.parse(localStorage.getItem(SKEY) || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; } }
+  function swrite(m) { try { localStorage.setItem(SKEY, JSON.stringify(m)); } catch (e) {} }
+  function sget(id) { var x = sread()[id]; return x && typeof x === 'object' ? x : { done: [], mine: '', at: 0 }; }
+  function sput(id, v) {
+    var m = sread(), cut = Date.now() - 45 * 864e5; v.at = Date.now();
+    Object.keys(m).forEach(function (k) { if (!(m[k] && m[k].at > cut)) delete m[k]; });
+    if (!v.done.length && !v.mine) delete m[id]; else m[id] = v;
+    swrite(m);
+  }
+  var pid = function (p) { return (p.g + '|' + p.head).slice(0, 90); };
+  function listHtml(pts, st) {
+    var g = null;
+    return '<ul class="ct-list">' + pts.map(function (p, i) {
+      var head = p.g !== g ? '<li class="ct-g" role="presentation">' + esc(p.g) + '</li>' : ''; g = p.g;
+      var done = st.done.indexOf(pid(p)) >= 0;
+      return head + '<li><button type="button" class="ct-p ' + p.tone + (done ? ' is-done' : '') + '" data-ct-i="' + i + '" aria-pressed="' + done + '" title="' + (done ? 'Covered. Click to undo.' : 'Click when you have said it') + '">' +
+        '<span class="ct-box" aria-hidden="true">✓</span><span class="ct-t"><b' + (/^[“]|: “/.test(p.head) ? ' class="ct-q"' : '') + '>' + esc(p.head) + '</b>' + (p.body ? '<small>' + esc(p.body) + '</small>' : '') + '</span></button></li>';
+    }).join('') + '</ul>';
+  }
+  function plainText(name, pts, mine) {
+    var g = null, out = ['Talking points: ' + name];
+    pts.forEach(function (p) { if (p.g !== g) { out.push('', p.g.toUpperCase()); g = p.g; } out.push('- ' + p.head + (p.body ? ' ' + p.body : '')); });
+    if (mine) out.push('', 'MY NOTES', mine);
+    return out.join('\n');
+  }
+
+  // ── the floating window ──
+  var FLOAT = { win: null, id: null, render: null };
+  var FLOAT_CSS = 'html,body{margin:0;background:#101116;color:#f2f3f5;font:14px/1.45 Inter,system-ui,-apple-system,sans-serif}body{padding:12px 12px 16px}' +
+    'h1{margin:0 0 2px;font-size:15px;font-weight:700}p.sub{margin:0 0 10px;font-size:11.5px;color:#9aa0ab}' +
+    '.ct-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}.ct-g{margin:12px 0 4px;font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#9aa0ab}' +
+    '.ct-p{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;align-items:start;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-left:3px solid #343744;border-radius:0 8px 8px 0;padding:7px 8px;cursor:pointer}' +
+    '.ct-p:hover{background:#1a1c24}.ct-p.good{border-left-color:#19c58a}.ct-p.watch{border-left-color:#f0605a}.ct-p.ask{border-left-color:#e0a63a}' +
+    '.ct-box{width:16px;height:16px;margin-top:3px;border:1.5px solid #4a4e5c;border-radius:5px;display:grid;place-items:center;font-size:11px;line-height:1;color:transparent}' +
+    '.ct-p.is-done .ct-box{background:#f2f3f5;border-color:#f2f3f5;color:#101116}.ct-t{font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}.ct-t b{font-weight:600}.ct-t small{display:block;font-size:12.5px;color:#9aa0ab;margin-top:1px}' +
+    '.ct-p.is-done .ct-t{color:#6c7180;text-decoration:line-through}.ct-q{font-style:italic}.mine{white-space:pre-wrap;margin:6px 0 0;font-size:14px;border-left:3px solid #343744;padding:6px 8px}';
+  function floatDraw() {
+    var w = FLOAT.win; if (!w || w.closed || !FLOAT.render) return;
+    var v = FLOAT.render();
+    w.document.body.innerHTML = '<h1>' + esc(v.name) + '</h1><p class="sub">' + v.left + ' of ' + v.pts.length + ' left to cover · this window is not in a tab or window recording</p>' + listHtml(v.pts, v.st) +
+      (v.st.mine ? '<div class="ct-g">My notes</div><div class="mine">' + esc(v.st.mine) + '</div>' : '');
+  }
+  function floatOpen(onTick) {
+    var ready = function (w) {
+      FLOAT.win = w;
+      try { w.document.title = 'Talking points'; } catch (e) {}
+      var st = w.document.createElement('style'); st.textContent = FLOAT_CSS; w.document.head.appendChild(st);
+      w.document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-ct-i]'); if (b) onTick(+b.getAttribute('data-ct-i')); });
+      w.addEventListener('pagehide', function () { if (FLOAT.win === w) FLOAT.win = null; });
+      floatDraw();
+      return true;
+    };
+    if (FLOAT.win && !FLOAT.win.closed) { try { FLOAT.win.focus(); } catch (e) {} floatDraw(); return Promise.resolve(true); }
+    var dpip = window.documentPictureInPicture;
+    if (dpip && typeof dpip.requestWindow === 'function') return dpip.requestWindow({ width: 380, height: 600 }).then(ready, function () { return popup(ready); });
+    return Promise.resolve(popup(ready));
+  }
+  function popup(ready) {
+    var w = null; try { w = window.open('', 'lockedin_talking_points', 'popup=yes,width=380,height=640'); } catch (e) {}
+    if (!w) return false;
+    try { w.document.open(); w.document.write('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>'); w.document.close(); } catch (e) {}
+    return ready(w);
+  }
+
+  function section(key, iso) {
+    var sec = document.createElement('section'); sec.className = 'v2-ci-sec sec-talk';
+    var c = (COACH.clients || []).find(function (x) { return x.storageKey === key; }) || {}, first = String(c.displayName || key).split(' ')[0];
+    sec.innerHTML = '<h3>Talking points <span class="v2-ph-sub">for your reply to ' + esc(first) + '</span></h3><div class="ct-body"><div class="ct-load" aria-label="Loading"></div></div>';
+    var body = sec.querySelector('.ct-body'), id = key + '|' + iso, pts = null, st = sget(id);
+    var view = function () { return { name: c.displayName || key, pts: pts || [], st: st, left: (pts || []).filter(function (p) { return st.done.indexOf(pid(p)) < 0; }).length }; };
+    function draw(msg, warn) {
+      if (!pts) return;
+      var v = view(), keepMine = body.querySelector('.ct-mine'), focused = keepMine && document.activeElement === keepMine, pos = focused ? keepMine.selectionStart : 0;
+      body.innerHTML = (pts.length ? listHtml(pts, st) : '<p class="v2-muted">Nothing was logged for this week, so there is nothing to build points from. Their written answers are on the left.</p>') +
+        '<textarea class="ct-mine" data-ct-mine placeholder="Your own points for this reply (kept on this device)" aria-label="Your own points">' + esc(st.mine) + '</textarea>' +
+        '<div class="ct-acts"><button type="button" class="v2-btn sm" data-ct-float="1" title="Open these in a small window that stays on top while you record">Float notes</button>' +
+        '<button type="button" class="v2-btn sm" data-ct-copy="1">Copy</button>' + (st.done.length ? '<button type="button" class="v2-link" data-ct-reset="1">Untick all</button>' : '') +
+        '<span class="ct-count">' + (pts.length ? v.left + ' of ' + pts.length + ' left' : '') + '</span></div>' +
+        '<p class="ct-note' + (warn ? ' is-warn' : '') + '" data-ct-msg>' + esc(msg || 'Built from this week\'s weigh-ins, sets, food, steps and what they wrote. Click a point when you have covered it. Nothing here is sent to the client.') + '</p>';
+      if (focused) { var m = body.querySelector('.ct-mine'); m.focus(); try { m.setSelectionRange(pos, pos); } catch (e) {} }
+      if (FLOAT.id === id) floatDraw();
+    }
+    function tick(i) {
+      var p = pts && pts[i]; if (!p) return;
+      var k = pid(p), at = st.done.indexOf(k);
+      if (at >= 0) st.done.splice(at, 1); else st.done.push(k);
+      sput(id, st); draw();
+    }
+    gather(key, iso).then(function (d) { if (!sec.isConnected) return; pts = points(d); draw(); },
+      function () { if (sec.isConnected) body.innerHTML = '<p class="v2-muted">Could not build the talking points. <button type="button" class="v2-link" data-ct-retry="1">Try again</button></p>'; });
+    sec.addEventListener('click', function (e) {
+      if (e.target.closest('[data-ct-retry]')) { sec.replaceWith(section(key, iso)); return; }
+      var b = e.target.closest('[data-ct-i]'); if (b) { tick(+b.getAttribute('data-ct-i')); var nb = body.querySelector('[data-ct-i="' + b.getAttribute('data-ct-i') + '"]'); if (nb) nb.focus(); return; }
+      if (e.target.closest('[data-ct-reset]')) { st.done = []; sput(id, st); draw(); return; }
+      if (e.target.closest('[data-ct-copy]')) {
+        var text = plainText(c.displayName || key, pts || [], st.mine);
+        var okMsg = function () { draw('Copied.'); }, noMsg = function () { draw('Could not copy on this browser.', true); };
+        try { navigator.clipboard.writeText(text).then(okMsg, noMsg); } catch (x) { noMsg(); }
+        return;
+      }
+      if (e.target.closest('[data-ct-float]')) {
+        FLOAT.id = id; FLOAT.render = view;
+        floatOpen(function (i) { if (FLOAT.id === id) tick(i); }).then(function (ok) {
+          draw(ok ? 'Notes are floating in their own window. Record a tab or a single window and they stay out of the video. If you share your entire screen they will be in it.' : 'The browser blocked the notes window. Allow pop-ups for this site and try again.', !ok);
+        });
+        return;
+      }
+    });
+    sec.addEventListener('input', function (e) { if (e.target.matches && e.target.matches('[data-ct-mine]')) { st.mine = e.target.value.slice(0, 2000); sput(id, st); if (FLOAT.id === id) floatDraw(); } });
+    return sec;
+  }
+  window.CITalk = { section: section, points: points, isFloating: function () { return !!(FLOAT.win && !FLOAT.win.closed); }, _float: FLOAT };
 })();
 </script>
 <script id="ui-v2-p3-js">
@@ -16124,12 +16414,17 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       main.firstChild.insertAdjacentHTML('beforeend', rdCard(rd, c && c.phone));
       wireRd(main.firstChild, key, iso, c && c.phone);
     }
-    if (!rd) side.insertAdjacentHTML('beforeend', section('Coach response', '', 'sec-draft'));
+    // D0. Talking points for the reply, from this client's real week (ci-talk-js, Omar 2026-12-04). The generic template
+    //     draft that used to fill "Coach response" is gone: the box below is now an empty place to type a message.
+    if (window.CITalk) { try { side.appendChild(CITalk.section(key, iso)); } catch (e) { console.warn('[ci talk]', e); } }
+    if (!rd) side.insertAdjacentHTML('beforeend', section('Written message', '', 'sec-draft is-plain'));
     if (rd) { /* the reply card above is the coach response */ }
     else if (draftSec) {
-      var dh = draftSec.querySelector('.ap-brief-h'); if (dh) dh.textContent = 'Draft (editable — not sent)';
+      var dh = draftSec.querySelector('.ap-brief-h'); if (dh) dh.textContent = 'Optional — nothing is sent from here';
+      var dta = draftSec.querySelector('textarea.ap-draft'); if (dta) { dta.value = ''; dta.textContent = ''; dta.placeholder = 'Type a message if you want to send text as well.'; }
+      var dnote = draftSec.querySelector('.ap-draft-note'); if (dnote) dnote.remove();
       side.lastChild.appendChild(draftSec);
-    } else side.lastChild.insertAdjacentHTML('beforeend', '<p class="v2-muted">No draft available.</p>');
+    } else side.lastChild.insertAdjacentHTML('beforeend', '<p class="v2-muted">No message box available.</p>');
     if (!rd) side.lastChild.insertAdjacentHTML('beforeend', '<button type="button" class="v2-btn sm v2-ci-compose" data-compose="' + esc(key) + '">Message via WhatsApp / SMS…</button>' +
       '');
     // D2. Video / voice / Loom reply that lands in the client's app (coach-media-js, Omar 2026-11-27)
@@ -16513,6 +16808,15 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     });
     return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.t - a.t; });
   }
+  // a logged exercise in a few words: "8/7/6 at 70 kg" (reps per set at the heaviest load used), for talking points
+  function lineOf(row) {
+    var sets = setsOf(row); if (!sets.length) return '';
+    var top = null; sets.forEach(function (x) { if (x.ld.kg != null && (!top || x.ld.kg > top.ld.kg)) top = x; });
+    var reps = sets.map(function (x) { return x.reps != null ? fmtN(x.reps) : x.repsText; }).filter(Boolean);
+    var same = reps.length > 1 && reps.every(function (x) { return x === reps[0]; });
+    var r = same ? reps.length + ' x ' + reps[0] : reps.join('/');
+    return (r || '') + (top ? (r ? ' at ' : '') + fmtN(top.ld.n) + ' ' + top.ld.unit : '');
+  }
   // The check-in review's Workouts panel (ci-week-js, Omar 2026-12-04): the sessions logged between two Sydney dates,
   // each lift with its sets and how it moved against the time before (same rules as the Strength table above).
   CV.week = function (key, from, end) {
@@ -16527,7 +16831,10 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
             var r = sn.ex[slot], stt = status(slot, ss.slice(i));
             if (r.t < t0) t0 = r.t; if (r.t > t1) t1 = r.t;
             if (cnt[stt.k] != null) cnt[stt.k]++;
-            return { name: r.ex, was: r.rx && r.rx !== r.ex ? r.rx : null, sets: setsOf(r).map(cellText), k: stt.k, why: stt.why, t: r.t };
+            var prevRow = null;
+            for (var j = i + 1; j < ss.length && !prevRow; j++) { var pr = ss[j].ex[slot]; if (pr && !pr.rx && pr.ex === r.ex) prevRow = pr; }
+            return { name: r.ex, was: r.rx && r.rx !== r.ex ? r.rx : null, sets: setsOf(r).map(cellText), k: stt.k, why: stt.why, t: r.t,
+                     now: lineOf(r), before: prevRow ? lineOf(prevRow) : null, nowTop: best(setsOf(r)).top, beforeTop: prevRow ? best(setsOf(prevRow)).top : null };
           }).sort(function (a, b) { return a.t - b.t; });
           var min = Math.round((t1 - t0) / 60000);
           out.push({ day: sn.day, label: g.label, minutes: rows.length > 1 && min >= 5 && min <= 240 ? min : null, rows: rows });
@@ -17565,8 +17872,13 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       // 720p / 15 fps on purpose (Omar 2026-12-03 "stays on 0:00"): a full Retina screen (2880x1800+) makes Chrome's MP4
       // encoder stall or write an empty file. Asked for at capture, then again on the track for browsers that ignore it.
       var SCREEN = { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 15 } };
-      return md.getDisplayMedia({ video: SCREEN, audio: false }).then(function (screen) {
+      // selfBrowserSurface: Chrome leaves the dashboard's own tab out of the picker unless asked (he talks over the check-in)
+      return md.getDisplayMedia({ video: SCREEN, audio: false, selfBrowserSurface: 'include' }).catch(function (e) {
+        if (e && e.name === 'TypeError') return md.getDisplayMedia({ video: SCREEN, audio: false });   // a browser that rejects the hint
+        throw e;
+      }).then(function (screen) {
         var vt = screen.getVideoTracks()[0];
+        try { SURFACE = (vt.getSettings && vt.getSettings().displaySurface) || ''; } catch (e) { SURFACE = ''; }
         var fit = vt && vt.applyConstraints ? vt.applyConstraints(SCREEN).catch(function () {}) : Promise.resolve();
         return fit.then(function () {
           // the face bubble (Omar 2026-12-03 "record screen and show my face in a small box"): camera + mic in one ask;
@@ -17598,7 +17910,8 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       try { var pl = v.play(); if (pl && pl.catch) pl.catch(function () {}); } catch (e) {}
       return { get: function () { return v.readyState >= 2 ? v : null; }, size: function () { return v.videoWidth ? [v.videoWidth, v.videoHeight] : null; }, stop: function () { v.srcObject = null; } };
     }
-    function composite(screen, me) {
+    var SURFACE = '';                       // what was shared last: 'monitor' (whole screen), 'window' or 'browser' (a tab)
+  function composite(screen, me) {
       var W = 1280, H = 720, D = 200, PAD = 24, FPS = 15;
       var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       var g = cv.getContext('2d'), scr = frameSource(screen.getVideoTracks()[0]), cam = frameSource(me.getVideoTracks()[0]);
@@ -17668,7 +17981,8 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
           S.t0 = Date.now();
           setTimeout(function () { if (rec === S.rec && run === S.run && (rec.state !== 'recording' || !S.bytes)) retry(); }, 3500);
           var w = webmWarning(S.mime), n = work.querySelector('.cm-note.is-live');
-          if (w) note(w, 'is-warn'); else if (mode === 'screen') note('Recording your screen' + (stream.__cmFace ? ', with your face in the corner,' : '') + ' and your voice. Come back to this tab and press Stop when you are done.' + (stream.__cmFace === false ? ' (No camera found, so there is no face bubble.)' : '')); else if (n) n.remove();
+          if (w) note(w, 'is-warn'); else if (mode === 'screen') note('Recording your screen' + (stream.__cmFace ? ', with your face in the corner,' : '') + ' and your voice. Come back to this tab and press Stop when you are done.' + (stream.__cmFace === false ? ' (No camera found, so there is no face bubble.)' : '') +
+            (SURFACE === 'monitor' && window.CITalk && CITalk.isFloating() ? ' You shared your entire screen, so the floating notes window is in the video. Cancel and share a tab or a window to keep it out.' : ''), SURFACE === 'monitor' && window.CITalk && CITalk.isFloating() ? 'is-warn' : ''); else if (n) n.remove();
         };
         begin(type, true);
         var tm = work.querySelector('.cm-time'), st = work.querySelector('[data-cm-stop]');
