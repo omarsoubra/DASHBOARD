@@ -78,8 +78,8 @@ const logEfError = (...x) => logs.push(x);
 const ENV = { NEWIE_HOOK_KEY: 'k3y-0123456789abcdef-SECRET', NEWIE_IGNORE_EMAILS: 'omar@lockedin.test' };
 const Deno = { env: { get: (k) => ENV[k] } };
 const M = {};
-new Function('admin', 'ok', 'err', 'json', 'verifyCoachToken', 'logEfError', 'Deno', 'COACH_SETTINGS_KEY', 'exports',
-  js + '\nObject.assign(exports, { newieHook, coachPayments, coachPaymentLink, newieExtract, newieStatusFromEvent, newieDate, clearHash: function () { newieHashCache = null; } });')(admin, ok, err, json, verifyCoachToken, logEfError, Deno, '_coach', M);
+new Function('admin', 'ok', 'err', 'json', 'verifyCoachToken', 'logEfError', 'Deno', 'COACH_SETTINGS_KEY', 'pagedRows', 'exports',
+  js + '\nObject.assign(exports, { newieHook, coachPayments, coachPaymentLink, newieExtract, newieStatusFromEvent, newieDate, coachPaymentsReprocess, clearHash: function () { newieHashCache = null; } });')(admin, ok, err, json, verifyCoachToken, logEfError, Deno, '_coach', async (mk) => mk(), M);
 
 let pass = 0, fail = 0;
 const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (d !== undefined ? '  -- ' + JSON.stringify(d).slice(0, 400) : '')); } };
@@ -213,6 +213,42 @@ const pay = (k) => DB.client_payments.find((r) => r.client_key === k);
   const hookAt = SRC.indexOf("=== 'newieHook'"), bodyAt = SRC.indexOf('try { body = await req.json(); }');
   t('the hook is routed by URL before the JSON body is read (Newie sends no type field)', hookAt > 0 && hookAt < bodyAt);
   t('the hook is documented in the ungated list', SRC.includes('//   newieHook       Newie payments'));
+  // ── Newie's real body (schemaVersion 2, field names as seen on 2026-12-04; every value here is made up) ──
+  reset();
+  const v2 = (event, o) => ({ event, eventID: 'evt_' + Math.random().toString(36).slice(2), occurredAt: '2026-12-03T15:59:47Z', effectiveAt: null, reason: 'generic_decline', schemaVersion: 2, organizationID: 'org_1', scope: 'SCOPE-1',
+    payload: Object.assign({ amount: 9000, formattedAmount: '$90.00', currency: 'aud', attemptCount: 1, invoiceStatus: 'overdue', status: 'open', reason: 'generic_decline', retriesAt: '2026-12-10T00:00:00Z', paidAt: null, type: 'SUBSCRIPTION',
+      offering: { name: '1:1 Coaching Weekly', type: 'SUBSCRIPTION', offeringID: 'off_1', userID: 'prov_1' }, offeringUser: { email: 'coach.provider@example.com', name: 'The Coach', userID: 'prov_1', emailIsUseable: true },
+      user: { email: 'Ali@Example.com', name: 'Ali Khan', userID: 'usr_1', emailIsUseable: true }, subscriptionID: 'sub_77',
+      subscription: { subscriptionID: 'sub_77', status: 'overdue', stripeStatus: 'past_due', overdueInvoiceCount: 4, nextChargeAt: '2026-12-08T21:23:00Z', renewsAt: '2026-12-08T21:23:00Z', startAt: '2026-09-22T21:23:00Z', expiresAt: null, cancelAt: null, cancelledAt: null, willRenew: true,
+        offeringUser: { email: 'coach.provider@example.com', name: 'The Coach' }, user: { email: 'ali@example.com', name: 'Ali Khan' } } }, o || {}) });
+  const X = M.newieExtract(v2('payment.overdue'), 'payment.overdue');
+  t('v2: the client is payload.user; the provider (offeringUser) is never read as a client', X.email === 'ali@example.com' && JSON.stringify(X.emails) === JSON.stringify(['ali@example.com']) && X.name === 'Ali Khan', X);
+  t('v2: amount is in cents ($90, not 9,000), currency upper-cased', X.amount === 90 && X.currency === 'AUD', X);
+  t('v2: overdue status, not paid; next charge from the subscription; the plan name; the subscription id', X.status === 'overdue' && X.paid === false && X.nextDueAt === '2026-12-08T21:23:00.000Z' && X.product === '1:1 Coaching Weekly' && X.subscriptionId === 'sub_77', X);
+  t('v2: extras for the dashboard: 4 invoices overdue, why it failed, when Newie tries again', X.overdueCount === 4 && X.reason === 'generic_decline' && X.retriesAt === '2026-12-10T00:00:00.000Z', X);
+  const Xp = M.newieExtract(v2('payment.paid', { invoiceStatus: 'paid', status: 'paid', paidAt: '2026-12-04T01:00:00Z', amount: 9950, formattedAmount: '$99.50' }), 'payment.paid');
+  t('v2: a paid payment: paying, paid, $99.50, with the paid time', Xp.status === 'paying' && Xp.paid === true && Xp.amount === 99.5 && Xp.paidAt === '2026-12-04T01:00:00.000Z', Xp);
+  t('v2: if the amount were already dollars (formatted amount agrees with it) it is not divided again', M.newieExtract(v2('payment.paid', { amount: 90, formattedAmount: '$90.00' }), 'payment.paid').amount === 90);
+  const Xs = M.newieExtract({ event: 'subscription.ended', eventID: 'e2', schemaVersion: 2, payload: { subscriptionID: 'sub_9', status: 'ended', renewsAt: null, startAt: '2026-06-01T00:00:00Z', expiresAt: '2026-12-01T00:00:00Z', user: { email: 'sam@x.com', name: 'Sam Lee' }, offeringUser: { email: 'coach.provider@example.com' }, offering: { name: 'Block 1' } } }, 'subscription.ended');
+  t('v2: a subscription event (the payload is the subscription): ended, with its end date and the client', Xs.status === 'ended' && Xs.endsAt === '2026-12-01T00:00:00.000Z' && Xs.email === 'sam@x.com' && Xs.subscriptionId === 'sub_9' && Xs.product === 'Block 1', Xs);
+  t('v2: only the provider\'s email present -> no client email at all (never matched to the coach)', M.newieExtract(v2('payment.overdue', { user: { email: 'coach.provider@example.com' } }), 'payment.overdue').email === null);
+  const hv = await post(v2('payment.overdue'), '&k=' + encodeURIComponent(ENV.NEWIE_HOOK_KEY) + '&e=payment.overdue');
+  t('v2 through the hook: stored once, matched to the client by email, summary overdue with $ not cents', hv.status === 200 && DB.newie_events.length === 1 && DB.newie_events[0].client_key === 'ali_khan' && DB.newie_events[0].amount === 90 && pay('ali_khan').status === 'overdue', DB.newie_events[0]);
+  const PV = B(await M.coachPayments({ coachToken: COACH }));
+  t('coachPayments carries the extras for that client', PV.ok && PV.payments[0].overdue_count === 4 && PV.payments[0].fail_reason === 'generic_decline' && PV.payments[0].retries_at === '2026-12-10T00:00:00.000Z' && PV.payments[0].last_event_amount === 90, PV.payments[0]);
+  // ── reprocess: events stored by the old reader (wrong amount, provider read as the client) are put right from the raw body ──
+  reset();
+  DB.clients.push({ id: 'c9', storage_key: 'coach_self', profile_id: 'p9' }); DB.profiles.push({ id: 'p9', email: 'coach.provider@example.com' });
+  DB.newie_events.push({ id: 501, received_at: '2026-12-04T02:31:00Z', event: 'payment.overdue', email: 'coach.provider@example.com', name: 'The Coach', status: 'overdue', amount: 9000, client_key: 'coach_self', matched_by: 'account', raw: v2('payment.overdue'), extracted: { amount: 9000 } });
+  DB.newie_events.push({ id: 502, received_at: '2026-12-04T02:45:00Z', event: 'payment.overdue', email: 'someone@else.com', name: 'X', status: 'overdue', amount: 9900, client_key: 'sam_lee', matched_by: 'coach', raw: v2('payment.overdue', { amount: 9900, formattedAmount: '$99.00', user: { email: 'someone@else.com', name: 'Some One' } }), extracted: {} });
+  DB.client_payments.push({ client_key: 'coach_self', status: 'overdue', email: 'coach.provider@example.com' });
+  t('reprocess: a client token is refused', B(await M.coachPaymentsReprocess({ coachToken: CLIENT_TOKEN })).error === 'unauthorized' && DB.newie_events[0].amount === 9000);
+  const RP = B(await M.coachPaymentsReprocess({ coachToken: COACH }));
+  const rp1 = DB.newie_events.find((e) => e.id === 501), rp2 = DB.newie_events.find((e) => e.id === 502);
+  t('reprocess: both events re-read; the wrongly matched one now belongs to the real client with $90', RP.ok && RP.events === 2 && RP.updated === 2 && rp1.client_key === 'ali_khan' && rp1.email === 'ali@example.com' && rp1.amount === 90, [RP, rp1]);
+  t('reprocess: a link made by hand stays where Omar put it, with the amount fixed', rp2.client_key === 'sam_lee' && rp2.matched_by === 'coach' && rp2.amount === 99, rp2);
+  t('reprocess: summaries rebuilt: the coach\'s own row is gone, the real clients have theirs', !pay('coach_self') && pay('ali_khan') && pay('ali_khan').status === 'overdue' && pay('sam_lee') && pay('sam_lee').status === 'overdue', DB.client_payments);
+  t('reprocess is wired to the dispatch and is coach only', /case 'coachPaymentsReprocess': return coachPaymentsReprocess\(body\);/.test(SRC) && /async function coachPaymentsReprocess\(body: any\) \{\s*if \(!verifyCoachToken\(body\?\.coachToken\)\) return err\('unauthorized'\);/.test(SRC));
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

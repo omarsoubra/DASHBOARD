@@ -689,6 +689,7 @@ Deno.serve(async (req) => {
       case 'testimonialsGet':      return testimonialsGet(body);
       case 'coachPayments':        return coachPayments(body);
       case 'coachPaymentLink':     return coachPaymentLink(body);
+      case 'coachPaymentsReprocess': return coachPaymentsReprocess(body);
       case 'coachMediaUploadUrl':  return coachMediaUploadUrl(body);   // COACH MEDIA (2026-11-27)
       case 'coachMediaCreate':     return coachMediaCreate(body);
       case 'coachMediaList':       return coachMediaList(body);
@@ -4636,7 +4637,49 @@ function newieStatusFromValue(v: string): { status: string | null; paid: boolean
 const NEWIE_PERSON = /customer|client|buyer|payer|subscriber|member|user|contact|purchaser|billing|recipient|athlete/;
 const NEWIE_NOT_PERSON = /provider|coach|business|merchant|owner|seller|creator|trainer|vendor|account(owner|manager)|payout/;
 
+// Newie's real hook body (seen 2026-12-04, schemaVersion 2): { event, eventID, occurredAt, reason, schemaVersion, payload }
+// where payload.user is the CLIENT, payload.offeringUser is the provider (the coach, never a client), payload.amount is
+// in CENTS with payload.formattedAmount beside it, and payload.subscription carries the dates. Read exactly, no guessing.
+function newieIsV2(raw: any): boolean {
+  return !!raw && typeof raw === 'object' && raw.payload && typeof raw.payload === 'object' && !Array.isArray(raw.payload) &&
+    (raw.schemaVersion != null || raw.eventID != null) && typeof (raw.event ?? '') === 'string';
+}
+function newieExtractV2(raw: any, hookEvent: string | null) {
+  const p = raw.payload, obj = (v: any) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+  const txt = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
+  const event = txt(hookEvent, 80) ?? txt(raw.event, 80);
+  // a subscription.* event's payload is the subscription itself; a payment.* event carries it under .subscription
+  const sub = obj(p.subscription) ?? (p.subscriptionID && !('invoiceStatus' in p) && ('renewsAt' in p || 'nextChargeAt' in p || 'startAt' in p) ? p : null);
+  const user = obj(p.user) ?? obj(sub?.user) ?? obj(obj(p.purchase)?.user);
+  const ignore = new Set(String(Deno.env.get('NEWIE_IGNORE_EMAILS') ?? '').toLowerCase().split(/[,\s]+/).filter(Boolean));
+  const provider = String(obj(p.offeringUser)?.email ?? obj(sub?.offeringUser)?.email ?? '').toLowerCase().trim();
+  const em = String(user?.email ?? '').toLowerCase().trim().replace(/^mailto:/, '');
+  const email = em && NEWIE_EMAIL_RE.test(em) && !ignore.has(em) && em !== provider ? em : null;
+  const ev = newieStatusFromEvent(event);
+  const fv = newieStatusFromValue(String(p.invoiceStatus ?? sub?.status ?? p.status ?? ''));
+  const status = ev.status ?? fv.status;
+  const voidish = /void|skip|refund/.test(String(event ?? '').toLowerCase());
+  const paid = !voidish && (ev.paid || (!ev.status && fv.paid) || (ev.status === 'paying' && fv.paid));
+  // cents -> dollars; formattedAmount ("$90.00") settles it when it is there
+  let amount: number | null = null;
+  const rawAmt = typeof p.amount === 'number' ? p.amount : typeof obj(sub?.price)?.amount === 'number' ? obj(sub?.price).amount : null;
+  if (rawAmt !== null && Number.isFinite(rawAmt)) {
+    const shown = newieMoney(p.formattedAmount ?? obj(sub?.price)?.formattedAmount ?? null);
+    const dollars = shown !== null && Math.abs(shown - rawAmt) < 0.005 ? rawAmt : rawAmt / 100;
+    amount = Math.abs(dollars) < 1e8 ? Math.round(dollars * 100) / 100 : null;
+  }
+  const cur = txt(p.currency ?? obj(sub?.price)?.currency, 3);
+  const product = txt(obj(p.offering)?.name ?? obj(sub?.offering)?.name, 120);
+  const subId = p.subscriptionID ?? sub?.subscriptionID ?? null;
+  const overdue = Number(sub?.overdueInvoiceCount);
+  return { event, emails: email ? [email] : [], email, status, paid, amount, currency: cur && /^[A-Za-z]{3}$/.test(cur) ? cur.toUpperCase() : null,
+    nextDueAt: newieDate(sub?.nextChargeAt) ?? newieDate(sub?.renewsAt) ?? newieDate(p.retriesAt), endsAt: newieDate(sub?.expiresAt) ?? newieDate(sub?.cancelAt) ?? newieDate(sub?.cancelledAt),
+    paidAt: newieDate(p.paidAt), subscriptionId: subId != null ? String(subId).slice(0, 120) : null, product, name: txt(user?.name, 80),
+    // extras the dashboard can show: how many invoices are overdue on the subscription, why it failed, when Newie retries
+    overdueCount: Number.isFinite(overdue) && overdue >= 0 ? overdue : null, reason: txt(p.reason ?? raw.reason, 60), retriesAt: newieDate(p.retriesAt), v: 2 };
+}
 function newieExtract(raw: any, hookEvent: string | null) {
+  if (newieIsV2(raw)) return newieExtractV2(raw, hookEvent);
   const L = newieLeaves(raw);
   const str = (l: NewieLeaf) => typeof l.value === 'string' ? l.value.trim() : '';
   const shallowEvent = L.find((l) => l.path.length <= 2 && /^(event|eventtype|eventname|trigger|topic|action|type)$/.test(l.norm) && str(l) && str(l).length <= 80 && !/@/.test(str(l)));
@@ -4839,10 +4882,31 @@ async function newieRebuild(clientKey: string) {
   await admin.from('client_payments').upsert(row, { onConflict: 'client_key' });
 }
 
+// Re-read every stored Newie event with today's reader (the raw body is always kept), match it again and rebuild every
+// client's payment summary. For when the reader improves. A link Omar made by hand (matched_by 'coach') is never undone.
+async function coachPaymentsReprocess(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const { data: evs, error } = await pagedRows(() => admin.from('newie_events').select('id, event, raw, client_key, matched_by').order('id', { ascending: true }));
+  if (error && !evs) return err('read_failed');
+  const touched = new Set<string>(); let changed = 0, matched = 0;
+  for (const e of (evs ?? []) as any[]) {
+    if (e.client_key) touched.add(e.client_key);
+    const x = newieExtract(e.raw ?? {}, e.event ?? null);
+    const byHand = e.matched_by === 'coach' && e.client_key;
+    const m = byHand ? { clientKey: e.client_key, by: 'coach', email: x.email } : await newieMatch(x.emails);
+    if (m) { matched++; touched.add(m.clientKey); }
+    const { error: uErr } = await admin.from('newie_events').update({ event: x.event, email: (m?.email ?? x.email) ?? null, name: x.name, status: x.status, amount: x.amount,
+      client_key: m?.clientKey ?? null, matched_by: m?.by ?? null, extracted: { ...x, emails: undefined } }).eq('id', e.id);
+    if (!uErr) changed++;
+  }
+  for (const k of touched) await newieRebuild(k);
+  return ok({ events: (evs ?? []).length, updated: changed, matched, clients: touched.size });
+}
+
 async function coachPayments(body: any) {
   if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
   const [sumR, unR, lastR] = await Promise.all([
-    admin.from('client_payments').select('client_key, status, last_paid_at, last_amount, currency, next_due_at, ends_at, subscription_id, product, email, updated_at'),
+    admin.from('client_payments').select('client_key, status, last_paid_at, last_amount, currency, next_due_at, ends_at, subscription_id, product, email, updated_at, raw_last_event_id'),
     admin.from('newie_events').select('id, received_at, event, email, name, status, amount').is('client_key', null).order('id', { ascending: false }).limit(300),
     admin.from('newie_events').select('received_at').order('id', { ascending: false }).limit(1),
   ]);
@@ -4855,6 +4919,20 @@ async function coachPayments(body: any) {
     if (!g.name && e.name) g.name = e.name;
     if (g.amount === null && e.amount !== null && e.amount !== undefined) g.amount = e.amount;
     groups.set(k, g);
+  }
+  // what the latest event said beyond the summary columns: invoices overdue, why it failed, when Newie tries again, the amount due
+  const lastIds = (sumR.data ?? []).map((r: any) => r.raw_last_event_id).filter((x: any) => x != null);
+  const more: Record<string, any> = {};
+  if (lastIds.length) {
+    const { data: le } = await admin.from('newie_events').select('id, amount, extracted').in('id', lastIds);
+    for (const e of le ?? []) more[String(e.id)] = e;
+  }
+  for (const r of (sumR.data ?? []) as any[]) {
+    const e = more[String(r.raw_last_event_id)], x = e?.extracted ?? {};
+    r.overdue_count = typeof x.overdueCount === 'number' ? x.overdueCount : null;
+    r.fail_reason = typeof x.reason === 'string' ? x.reason : null;
+    r.retries_at = typeof x.retriesAt === 'string' ? x.retriesAt : null;
+    r.last_event_amount = e?.amount ?? null;
   }
   return ok({
     payments: sumR.data ?? [],

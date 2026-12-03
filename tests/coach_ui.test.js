@@ -1498,6 +1498,7 @@ const knownBug = (name, holds, detail) => {
         const keys = await ev(`[].map.call(document.querySelectorAll('#v2-pay-today [data-pay-miss]'), function (c) { return c.dataset.payMiss; }).sort()`);
         t('one card each for the overdue + failed clients (Isla, Priya); not archived Grace, not Paying/Check/Paused/Ended', J(keys) === J(['isla_b', 'priya_n']), keys);
         const tx = await txt('#v2-pay-today');
+        t('the missed-payment card says how much is due, how many invoices are overdue, why, and when Newie tries again', /Payment overdue · \$90 · 4 invoices overdue · Card declined · Newie tries again \d+ \w+/.test(tx), tx);
         t('card says "Payment missed - check Newie" with what happened', /Payment missed - check Newie/.test(tx) && /Payment overdue/.test(tx) && /Payment failed/.test(tx) && /Last paid/.test(tx), tx);
         await click('#v2-pay-today [data-pay-snooze="priya_n"]'); await idle(150);
         t('Hide 3 days removes that card only', J(await ev(`[].map.call(document.querySelectorAll('#v2-pay-today [data-pay-miss]'), function (c) { return c.dataset.payMiss; })`)) === J(['isla_b']));
@@ -1517,6 +1518,7 @@ const knownBug = (name, holds, detail) => {
         await go('#/clients/priya_n', 700);
         t('header chip says Overdue', /Overdue/.test(await txt('#v2-cl-detail .v2-cd-name .cd3-chips .v2-pay-chip') || ''));
         const card = await txt('#v2-cl-detail .v2-pay-card');
+        t('Payment card (overdue) shows the amount due, invoices overdue, the reason in plain words and the retry date', /Amount due\s*\$90/.test(card || '') && /Invoices overdue\s*4/.test(card || '') && /Why\s*Card declined/.test(card || '') && /Newie tries again\s*\d+ \w+/.test(card || ''), card);
         t('Payment card first on Overview (overdue): last paid + amount, next payment passed, plan, email', !!card && /Last paid/.test(card) && /\$150/.test(card) && /passed/.test(card) && /1:1 Coaching/.test(card) && /priya@example.com/.test(card) &&
           await ev(`document.querySelector('#v2-cl-detail .cd3-col-left').firstElementChild.classList.contains('v2-pay-card')`), card);
         await go('#/clients/jonah_r/account', 700);

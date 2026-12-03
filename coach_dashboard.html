@@ -17577,6 +17577,11 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     return '$' + (+n).toFixed(2).replace(/\.00$/, '') + (cur && cur !== 'AUD' ? ' ' + esc(cur) : '');
   }
   function ago(iso) { if (!iso) return ''; try { return fmtAgo(iso); } catch (e) { return fmtDate(iso); } }
+  // why Newie says a payment failed, in plain words (its own codes otherwise, with the underscores taken out)
+  var WHY = { generic_decline: 'Card declined', insufficient_funds: 'Not enough funds', expired_card: 'Card expired', card_declined: 'Card declined', lost_card: 'Card reported lost', stolen_card: 'Card reported stolen',
+              incorrect_cvc: 'Wrong card security code', processing_error: 'Bank processing error', authentication_required: 'Bank needs them to approve it', do_not_honor: 'Bank refused it' };
+  function why(code) { code = String(code || '').trim(); return code ? (WHY[code] || code.replace(/_/g, ' ').replace(/^./, function (x) { return x.toUpperCase(); })) : ''; }
+  function owing(p, s) { return (s === 'overdue' || s === 'failed') && p && p.last_event_amount != null ? fmtMoney(p.last_event_amount, p.currency) : ''; }
   function chipHtml(p) {
     var s = view(p);
     if (!s) return '<span class="v2-chip grey v2-pay-chip" title="No Newie payment seen for this client">—</span>';
@@ -17631,7 +17636,12 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     } else {
       var due = p.next_due_at ? fmtDate(p.next_due_at) : '';
       var late = p.next_due_at && Date.parse(p.next_due_at) < Date.now() && s !== 'ended' && s !== 'paused';
+      var bad = s === 'overdue' || s === 'failed';
       body = row('Status', chipHtml(p)) +
+        (bad && owing(p, s) ? row('Amount due', '<span class="v2-pay-late">' + owing(p, s) + '</span>') : '') +
+        (bad && p.overdue_count > 1 ? row('Invoices overdue', '<span class="v2-pay-late">' + (+p.overdue_count) + '</span>') : '') +
+        (bad && p.fail_reason ? row('Why', esc(why(p.fail_reason))) : '') +
+        (bad && p.retries_at ? row('Newie tries again', esc(fmtDate(p.retries_at))) : '') +
         row('Last paid', p.last_paid_at ? esc(fmtDate(p.last_paid_at)) + (p.last_amount != null ? ' · ' + fmtMoney(p.last_amount, p.currency) : '') : '') +
         row('Next payment', due ? (late ? '<span class="v2-pay-late">' + esc(due) + ' (passed)</span>' : esc(due)) : '') +
         row('Ends', p.ends_at ? esc(fmtDate(p.ends_at)) : '') +
@@ -17692,8 +17702,8 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     sec.innerHTML = '<div class="v2-tq-qhead"><h2 id="v2-pay-today-h">Payments missed</h2><span>from Newie</span></div><div class="v2-tq-wins">' +
       list.map(function (m) {
         var p = m.p, k = esc(m.c.storageKey);
-        var what = m.s === 'failed' ? 'Payment failed' : 'Payment overdue';
-        var when = p.next_due_at ? ' · due ' + fmtDate(p.next_due_at) : '';
+        var what = (m.s === 'failed' ? 'Payment failed' : 'Payment overdue') + (owing(p, m.s) ? ' · ' + owing(p, m.s) : '') + (p.overdue_count > 1 ? ' · ' + (+p.overdue_count) + ' invoices overdue' : '');
+        var when = (p.fail_reason ? ' · ' + why(p.fail_reason) : '') + (p.retries_at ? ' · Newie tries again ' + fmtDate(p.retries_at) : p.next_due_at ? ' · due ' + fmtDate(p.next_due_at) : '');
         var last = p.last_paid_at ? 'Last paid ' + fmtDate(p.last_paid_at) + (p.last_amount != null ? ' (' + fmtMoney(p.last_amount, p.currency) + ')' : '') : 'No payment seen yet';
         return '<div class="v2-tq-win" data-pay-miss="' + k + '"><div class="wt"><b>' + esc(m.c.displayName || m.c.storageKey) + '</b>Payment missed - check Newie<br><span class="v">' +
           esc(what + when) + '</span><br>' + esc(last) + '</div>' +
