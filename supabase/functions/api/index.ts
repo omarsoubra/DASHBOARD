@@ -5656,6 +5656,23 @@ async function scRosters(ends: string[], today: string): Promise<(any[] | null)[
     return Array.isArray(data?.roster_json) && data.roster_json.length >= min ? data.roster_json : null;
   }));
 }
+// Money rows (Omar 2026-12-04 "use Newie to improve the dash"): per shown week, what Newie reported. Cash = the amounts
+// on "payment paid" events only (a purchase / renewal event for the same payment is not added again); payers = how many
+// different clients those came from; failed = clients with an overdue / uncollectible / failed payment event that week.
+// Weeks that ended before the first Newie event ever arrived are null (not zero): there is no history before the connect.
+function scMoney(weeks: { start: string; end: string }[], events: { day: string; event: string | null; amount: number | null; who: string; name: string }[], firstDay: string | null) {
+  return weeks.map((w) => {
+    if (!firstDay || w.end < firstDay) return null;
+    let cash = 0; const payers = new Set<string>(), failed: Record<string, string> = {};
+    for (const e of events) {
+      if (e.day < w.start || e.day > w.end) continue;
+      const n = String(e.event ?? '').toLowerCase();
+      if (/payment/.test(n) && /paid/.test(n)) { const a = Number(e.amount); if (Number.isFinite(a) && a > 0) cash += a; if (e.who) payers.add(e.who); }
+      else if (/overdue|uncollect|fail/.test(n) && e.who) failed[e.who] = e.name;
+    }
+    return { cash: Math.round(cash * 100) / 100, payers: payers.size, failed: Object.values(failed).sort((a, b) => a.localeCompare(b)), since: firstDay > w.start ? firstDay : null };
+  });
+}
 async function coachScorecard(body: any) {
   if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
   const today = sydneyDate(Date.now()), weeks = scWeeks(today), first = weeks.find((w) => !w.lead)!;
@@ -5671,5 +5688,24 @@ async function coachScorecard(body: any) {
   const checkins: Record<string, string[]> = {}, days: Record<string, Record<string, HbDay>> = {}, opts: Record<string, any> = {};
   for (const r of ci.data ?? []) (checkins[String(r.client_key).toLowerCase()] ??= []).push(sydneyDate(Date.parse(r.submitted_at)));
   for (const [k, v] of Object.entries(raw)) { days[k.toLowerCase()] = v.days; opts[k.toLowerCase()] = v; }
-  return ok({ today, onTrackAt: SC_ON_TRACK, weeks: scBuild(weeks, rosters.slice(1), rosters[0], { days, checkins, opts }, hidden) });
+  const out = scBuild(weeks, rosters.slice(1), rosters[0], { days, checkins, opts }, hidden);
+  // money from Newie: never allowed to break the rest of the scorecard
+  let newieSince: string | null = null;
+  try {
+    const [{ data: firstEv }, ev] = await Promise.all([
+      admin.from('newie_events').select('received_at').order('received_at', { ascending: true }).limit(1).maybeSingle(),
+      pagedRows(() => admin.from('newie_events').select('received_at, event, amount, client_key, email')
+        .gte('received_at', new Date(Date.parse(first.start + 'T00:00:00Z') - 86400000).toISOString()).order('received_at', { ascending: true }).order('id', { ascending: true })),
+    ]);
+    newieSince = firstEv?.received_at ? sydneyDate(Date.parse(firstEv.received_at)) : null;
+    const names: Record<string, string> = {};
+    for (const c of (Array.isArray(rosters[rosters.length - 1]) ? rosters[rosters.length - 1] as any[] : [])) { const k = String(c?.storageKey ?? '').toLowerCase(); if (k) names[k] = String(c?.displayName || k); }
+    const events = ((ev as any).data ?? []).map((r: any) => {
+      const k = String(r.client_key ?? '').toLowerCase(), who = k || String(r.email ?? '').toLowerCase();
+      return { day: sydneyDate(Date.parse(r.received_at)), event: r.event ?? null, amount: r.amount == null ? null : Number(r.amount), who, name: k ? (names[k] || k) : (who || 'Unknown') };
+    }).filter((e: any) => !hidden.has(e.who));
+    const money = scMoney(out, events, newieSince);
+    out.forEach((w: any, i: number) => { w.money = money[i]; });
+  } catch (_) { out.forEach((w: any) => { w.money = null; }); }
+  return ok({ today, onTrackAt: SC_ON_TRACK, newieSince, weeks: out });
 }

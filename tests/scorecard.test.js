@@ -8,9 +8,10 @@ const path = require('path');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'supabase/functions/api/index.ts'), 'utf8');
 const from = SRC.indexOf('const HB_ID_RE'), to = SRC.indexOf('async function hbPlanned');
 const sc = SRC.indexOf('const SC_WEEKS'), scEnd = SRC.indexOf('async function scRosters');
+const mo = SRC.indexOf('function scMoney('), moEnd = SRC.indexOf('async function coachScorecard');
 if (from < 0 || to < 0 || sc < 0 || scEnd < 0) throw new Error('locate source');
-const js = ts.transpileModule(SRC.slice(from, to) + '\n' + SRC.slice(sc, scEnd), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-const M = new Function(js + '\nreturn { scWeeks, scBuild, scOnBooks, hbStats, hbAddDays, SC_WEEKS, SC_LEAD };')();
+const js = ts.transpileModule(SRC.slice(from, to) + '\n' + SRC.slice(sc, scEnd) + '\n' + SRC.slice(mo, moEnd), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+const M = new Function(js + '\nreturn { scMoney, scWeeks, scBuild, scOnBooks, hbStats, hbAddDays, SC_WEEKS, SC_LEAD };')();
 let pass = 0, fail = 0;
 const t = (name, ok, extra) => { if (ok) pass++; else { fail++; console.log('  FAIL ' + name + (extra !== undefined ? '  -- ' + JSON.stringify(extra) : '')); } };
 
@@ -85,6 +86,24 @@ t('read only: no insert / update / upsert / delete', !/\.(insert|update|upsert|d
 t('history comes from saved rosters; a save far smaller than today is ignored (wiped browser)', /roster_snapshots/.test(ros) && /gte\('client_count', min\)/.test(ros) && /SC_MIN_SHARE/.test(ros));
 t('internal accounts are hidden', /is_internal === true/.test(body));
 t('goals are saved with the coach rules, within bounds', /goalActive: \[0, 500\], goalNewWeek: \[0, 50\], goalChurn4Pct: \[0, 50\], goalCheckinPct: \[0, 100\], goalOnTrackPct: \[0, 100\]/.test(SRC));
+// ── money from Newie ──
+{
+  const wk = [{ start: '2026-11-16', end: '2026-11-22' }, { start: '2026-11-23', end: '2026-11-29' }, { start: '2026-11-30', end: '2026-12-06' }];
+  const ev = (day, event, amount, who, name) => ({ day, event, amount, who, name: name || who });
+  const E = [ev('2026-11-25', 'payment.paid', 99, 'amy', 'Amy A'), ev('2026-11-25', 'purchase.created', 99, 'amy'), ev('2026-11-26', 'subscription.renewed', 99, 'amy'),
+    ev('2026-11-27', 'payment.paid', 120.5, 'bob', 'Bob B'), ev('2026-11-28', 'payment.paid', 99, 'amy'), ev('2026-11-28', 'payment.created', 500, 'cat'),
+    ev('2026-11-29', 'payment.overdue', 80, 'dan', 'Dan D'), ev('2026-11-29', 'payment.uncollectible', 80, 'dan', 'Dan D'), ev('2026-11-29', 'payment.overdue', 60, 'x@y.com', 'x@y.com'),
+    ev('2026-12-01', 'paid_payment', 75, 'eve'), ev('2026-12-01', 'payment.paid', null, 'fay'), ev('2026-12-02', 'payment.voided', 40, 'gus')];
+  const m = M.scMoney(wk, E, '2026-11-25');
+  t('money: a week that ended before Newie was connected is unknown, not $0', m[0] === null);
+  t('money: cash adds only "payment paid" amounts (the purchase / renewal events for the same payment are not added again)', m[1].cash === 318.5, m[1]);
+  t('money: clients who paid are counted once each', m[1].payers === 2);
+  t('money: failed = overdue / uncollectible, one line per client, by name; an unmatched email still shows', JSON.stringify(m[1].failed) === JSON.stringify(['Dan D', 'x@y.com']), m[1].failed);
+  t('money: the connect week says the day it starts from; later weeks do not', m[1].since === '2026-11-25' && m[2].since === null);
+  t('money: old-style event names count too; a paid event with no amount counts the payer but adds $0; voided is not a failure', m[2].cash === 75 && m[2].payers === 2 && m[2].failed.length === 0, m[2]);
+  t('money: no events ever -> every week unknown', M.scMoney(wk, [], null).every((x) => x === null));
+  t('money: a Newie problem cannot break the scorecard (wrapped, weeks still returned)', /try \{[\s\S]*newie_events[\s\S]*\} catch \(_\) \{ out\.forEach/.test(body));
+}
 const DASH = fs.readFileSync(path.join(__dirname, '..', 'coach_dashboard.html'), 'utf8');
 t('the dashboard uses the same goal bounds as the api', /goalActive: \[0, 500\], goalNewWeek: \[0, 50\], goalChurn4Pct: \[0, 50\], goalCheckinPct: \[0, 100\], goalOnTrackPct: \[0, 100\] \};/.test(DASH));
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

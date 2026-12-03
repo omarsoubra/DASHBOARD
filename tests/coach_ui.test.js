@@ -227,7 +227,9 @@ const INIT = String.raw`
           return { start: st, end: last ? scToday : scAdd(st, 6), partial: last, known: true, active: a, added: i === 1 ? null : scNew[i], lost: i === 1 ? null : scLost[i], churn4Pct: i < 4 ? null : (i === 7 ? 2.4 : 0),
             due: due, checkins: Math.round(due * scChk[i] / 100), checkinPct: scChk[i], onTrack: Math.round(due * scOn[i] / 100), onTrackPct: scOn[i], avgScore: scOn[i] - 4, quiet: last ? ['Marcus B', 'Nina R'] : [] };
         });
-        return { ok: true, today: scToday, onTrackAt: 70, weeks: scWk };
+        // money from Newie: connected in the second-last week (mid-week), nothing before
+        scWk.forEach(function (w, i) { w.money = i < 6 ? null : i === 6 ? { cash: 1250.5, payers: 9, failed: [], since: scAdd(w.start, 2) } : { cash: 840, payers: 6, failed: ['Ravi <i>P</i>'], since: null }; });
+        return { ok: true, today: scToday, onTrackAt: 70, newieSince: scAdd(scWk[6].start, 2), weeks: scWk };
       }
       case 'habitsCoachSet': {
         var hk = String(b.client || ''); window.__hbSet = b;
@@ -1445,7 +1447,11 @@ const knownBug = (name, holds, detail) => {
         await go('#/scorecard', 600);
         t('one coachScorecard read', await ev(`__ui.calls.filter(function (c) { return c.type === 'coachScorecard'; }).length`) === 1);
         t('8 week columns, the last is "This week so far" and selected', (await count('#v2-scorecard .sc-wk')) === 8 && /This week\s*so far/.test(await txt('#v2-scorecard .sc-wk.sel')), await txt('#v2-scorecard .sc-wk.sel'));
-        t('8 rows in plain words', (await count('#v2-scorecard tr[data-sc-row]')) === 8 && /Clients on the books/.test(await txt('#v2-scorecard tr[data-sc-row="active"] th')) && /Logged nothing/.test(await txt('#v2-scorecard tr[data-sc-row="quiet"] th')));
+        const cashRow = await txt('#v2-scorecard tr[data-sc-row="cash"]'), failRow = await txt('#v2-scorecard tr[data-sc-row="payfail"]');
+        t('money rows from Newie: cash, clients who paid, payments failed; a dash before Newie was connected', /Cash collected/.test(cashRow) && /\$1,250\.50\s*from \d+ \w+/.test(cashRow) && /\$840/.test(cashRow) && (cashRow.match(/–/g) || []).length === 6
+          && /9\s*6\s*$/.test((await txt('#v2-scorecard tr[data-sc-row="payers"]')).trim()) && /0\s*1\s*$/.test(failRow.trim()) && (await count('#v2-scorecard tr[data-sc-row="payfail"] td.miss')) === 1, [cashRow, failRow]);
+        t('this week\'s names include who has a failed or overdue payment (escaped), and the note says where money comes from', /Payment failed or overdue · 1\s*Ravi <i>P<\/i>/i.test(await txt('#v2-scorecard .sc-det')) && /Money comes from Newie/.test(await txt('#v2-scorecard .sc-foot')) && (await count('#v2-scorecard .sc-det i')) === 0);
+        t('11 rows in plain words', (await count('#v2-scorecard tr[data-sc-row]')) === 11 && /Clients on the books/.test(await txt('#v2-scorecard tr[data-sc-row="active"] th')) && /Logged nothing/.test(await txt('#v2-scorecard tr[data-sc-row="quiet"] th')));
         t('summary sentence: clients now + the last 4 weeks', /45 clients on the books\. Over the last 4 weeks: 4 new, 1 lost \(2\.4% churn\)/.test(await txt('#v2-scorecard .sc-sum')), await txt('#v2-scorecard .sc-sum'));
         const cells = (row) => ev(`Array.prototype.map.call(document.querySelectorAll('#v2-scorecard tr[data-sc-row="${row}"] td:not(.sc-g)'), function (td) { return [td.className.trim(), td.innerText.replace(/\\s+/g, ' ').trim()]; })`);
         const act = await cells('active'), chk = await cells('checkin'), on = await cells('ontrack'), lost = await cells('lost'), churn = await cells('churn'), nu = await cells('added');
@@ -1462,7 +1468,7 @@ const knownBug = (name, holds, detail) => {
         t('names are escaped (no markup from a client name)', (await count('#v2-scorecard .sc-det b')) === 0);
         await click('#v2-scorecard .sc-wk[data-sc-week="3"]'); await idle(150);
         const det3 = await txt('#v2-scorecard .sc-det');
-        t('tap another week: its names, "back again" for a returning client, and the column is marked', /Omar K/.test(det3) && /Sam T\s*back again/.test(det3) && /Nobody lost/.test(det3) && /Everyone logged something/.test(det3) && (await count('#v2-scorecard td.sel')) === 8, det3);
+        t('tap another week: its names, "back again" for a returning client, and the column is marked', /Omar K/.test(det3) && /Sam T\s*back again/.test(det3) && /Nobody lost/.test(det3) && /Everyone logged something/.test(det3) && (await count('#v2-scorecard td.sel')) === 11, det3);
         // goals
         t('goals: defaults shown, clients + new not set', /under 5%/.test(await txt('#v2-scorecard tr[data-sc-row="churn"] .sc-goal')) && (await txt('#v2-scorecard tr[data-sc-row="active"] .sc-goal')) === 'Set' && (await txt('#v2-scorecard tr[data-sc-row="checkin"] .sc-goal')) === '80%');
         await click('#v2-scorecard tr[data-sc-row="active"] .sc-goal'); await idle(120);
@@ -1481,7 +1487,7 @@ const knownBug = (name, holds, detail) => {
         t('coming back within 5 minutes does not read again', await ev(`__ui.calls.filter(function (c) { return c.type === 'coachScorecard'; }).length`) === 1);
         await ev(`window.__scFail = true; 1`);
         await click('#v2-page-scorecard [data-sc-act="refresh"]'); await idle(300);
-        t('a failed refresh keeps the last numbers on screen', (await count('#v2-scorecard tr[data-sc-row]')) === 8);
+        t('a failed refresh keeps the last numbers on screen', (await count('#v2-scorecard tr[data-sc-row]')) === 11);
         await ev(`window.__scFail = false; 1`);
       }, { shot: 'scorecard', writes: ['coachSettingsPut'] });
       await step('Sidebar navigation', async () => {

@@ -17937,7 +17937,12 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
     { id: 'ontrack', label: 'On track', hint: 'score 70 or more', goal: 'goalOnTrackPct', dir: 1, unit: '%', val: function (w) { return w.onTrackPct; }, sub: function (w) { return w.onTrack + ' of ' + w.due; } },
     { id: 'score', label: 'Average score', hint: 'out of 100', val: function (w) { return w.avgScore; } },
     { id: 'quiet', label: 'Logged nothing', hint: 'all week', val: function (w) { return len(w.quiet); } },
+    // money, from Newie (2026-12-04). Its own history: nothing before the day Newie was connected.
+    { id: 'cash', label: 'Cash collected', hint: 'from Newie', money: true, val: function (w) { return w.money ? money(w.money.cash) : null; }, sub: function (w) { return w.money && w.money.since ? 'from ' + dm(w.money.since) : ''; } },
+    { id: 'payers', label: 'Clients who paid', money: true, val: function (w) { return w.money ? w.money.payers : null; } },
+    { id: 'payfail', label: 'Payments failed', hint: 'or overdue', money: true, val: function (w) { return w.money ? w.money.failed.length : null; }, tone: function (v) { return v > 0 ? 'miss' : ''; } },
   ];
+  function money(n) { n = Number(n) || 0; return '$' + (Math.round(n) === n ? n : n.toFixed(2)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function rule(id) { return (typeof COACH_RULES !== 'undefined' ? COACH_RULES : []).filter(function (r) { return r.id === id; })[0] || null; }
   function goalOf(row) { var r = row.goal && rule(row.goal); return r ? Number(r.get()) || 0 : 0; }
   function load(force) {
@@ -17951,12 +17956,12 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
     }, function () { SC.loading = false; SC.failed = true; render(); });
   }
   function cell(row, w, i) {
-    var v = w.known ? row.val(w) : null, cls = i === SC.sel ? ' sel' : '';
-    if (v == null) return '<td class="none' + cls + '"' + (w.known ? '' : ' title="No saved client list this far back"') + '><b>–</b></td>';
+    var v = (w.known || row.money) ? row.val(w) : null, cls = i === SC.sel ? ' sel' : '';
+    if (v == null) return '<td class="none' + cls + '"' + (row.money ? ' title="Nothing from Newie for this week (payments are counted from the day Newie was connected)"' : w.known ? '' : ' title="No saved client list this far back"') + '><b>–</b></td>';
     var g = goalOf(row), t = '';
     if (row.tone) t = row.tone(v);
     else if (g > 0 && !(row.grow && w.partial)) t = (row.dir > 0 ? v >= g : v <= g) ? 'ok' : 'miss';
-    return '<td class="' + t + cls + '"><b>' + esc(v) + (row.unit || '') + '</b>' + (row.sub ? '<small>' + esc(row.sub(w)) + '</small>' : '') + '</td>';
+    return '<td class="' + t + cls + '"><b>' + esc(v) + (row.unit || '') + '</b>' + (row.sub && row.sub(w) ? '<small>' + esc(row.sub(w)) + '</small>' : '') + '</td>';
   }
   function goalCell(row) {
     if (!row.goal) return '<td class="sc-g"></td>';
@@ -17982,7 +17987,8 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
     return '<div class="sc-det">' +
       list('New', w.added, function (x) { return '<li>' + esc(x.name) + (x.back ? ' <small>back again</small>' : '') + '</li>'; }, 'Nobody new.') +
       list('Lost', w.lost, function (x) { return '<li>' + esc(x.name) + (x.reason ? ' <small>' + esc(String(x.reason).replace(/_/g, ' ')) + '</small>' : '') + '</li>'; }, 'Nobody lost.') +
-      list('Logged nothing', w.quiet, function (x) { return '<li>' + esc(x) + '</li>'; }, 'Everyone logged something.') + '</div>';
+      list('Logged nothing', w.quiet, function (x) { return '<li>' + esc(x) + '</li>'; }, 'Everyone logged something.') +
+      (w.money && w.money.failed.length ? list('Payment failed or overdue', w.money.failed, function (x) { return '<li>' + esc(x) + '</li>'; }, '') : '') + '</div>';
   }
   function render() {
     if (!SC.data) { box.innerHTML = SC.failed ? '<p class="sc-foot">The scorecard could not be loaded. <button type="button" class="v2-btn sm" data-sc-act="refresh">Try again</button></p>' : '<div class="sc-load" aria-label="Loading"></div>'; return; }
@@ -17997,7 +18003,8 @@ button.cw-tile:hover { border-color: var(--v2-ink2); }
     box.innerHTML = summary(ws) + '<div class="sc-wrap"><table class="sc-t"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
       '<div class="sc-dh">' + (sel && sel.partial ? 'This week so far' : sel ? 'Week of ' + dm(sel.start) + ' to ' + dm(sel.end) : '') + '</div>' + detail(sel) +
       '<p class="sc-foot">Weeks run Monday to Sunday. Check-ins, on track and score count clients who were coached for the whole week (not paused, started by the Monday). ' +
-      'Churn is everyone lost over 4 weeks against the clients you had when those 4 weeks began. Tap a week to see the names, tap a goal to change it.</p>';
+      'Churn is everyone lost over 4 weeks against the clients you had when those 4 weeks began. Tap a week to see the names, tap a goal to change it. ' +
+      'Money comes from Newie and is counted from ' + (SC.data.newieSince ? 'the day it was connected (' + dm(SC.data.newieSince) + ')' : 'the first payment after it was connected') + '; cash clients are not in it.</p>';
     var wrap = box.querySelector('.sc-wrap'); if (wrap) wrap.scrollLeft = keep == null ? wrap.scrollWidth : keep;   // a narrow screen opens on the newest weeks
     var inp = box.querySelector('.sc-goal-in'); if (inp) { inp.focus(); inp.select(); }
   }
