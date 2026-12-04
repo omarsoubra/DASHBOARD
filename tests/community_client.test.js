@@ -138,6 +138,17 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('Delete sends communityDelete for that comment only', (await last('communityDelete')).commentId === 100 && !(await last('communityDelete')).postId);
     await click('#lic-view .back'); await wait(300);
     t('Back closes the view and the page scrolls again', await page.eval(`document.getElementById('lic-view').hidden && document.documentElement.style.overflow === ''`));
+    // the Community tab in the bottom bar
+    const nav = await page.eval(`[].map.call(document.querySelectorAll('#cv2-nav button'), function (b) { return b.textContent.trim(); })`);
+    t('bottom bar has a Community tab, sixth button, just before Coach', nav.length === 6 && nav[4] === 'Community' && nav[5] === 'Coach', nav);
+    t('all six labels fit on a phone (no clipped or wrapped label)', await page.eval(`[].every.call(document.querySelectorAll('#cv2-nav button span'), function (s) { return s.scrollWidth <= s.clientWidth + 1 && s.getBoundingClientRect().height < 18; })`),
+      await page.eval(`[].map.call(document.querySelectorAll('#cv2-nav button span'), function (s) { return [s.textContent, s.scrollWidth, s.clientWidth]; })`));
+    await click('#lic-tab'); await wait(400);
+    t('tapping the tab opens Community, marks the tab, and the bar stays on screen below it', await page.eval(`(function(){ var v = document.getElementById('lic-view'), n = document.getElementById('cv2-nav'), b = document.getElementById('lic-tab');
+      return !v.hidden && b.getAttribute('aria-current') === 'page' && document.querySelectorAll('#cv2-nav [aria-current="page"]').length === 1 && Math.abs(v.getBoundingClientRect().bottom - n.getBoundingClientRect().top) < 2; })()`));
+    await shot('6_tab.png');
+    await page.eval(`document.querySelector('#cv2-nav button[data-id="cv2home"], #cv2-nav button').click(); 1`); await wait(400);
+    t('tapping another tab closes Community and that tab is the marked one', await page.eval(`(function(){ var c = document.querySelectorAll('#cv2-nav [aria-current="page"]'); return document.getElementById('lic-view').hidden && c.length === 1 && c[0].id !== 'lic-tab'; })()`));
     t('reading never sent a write the client did not tap', (await calls('communityPost')) === 0);
     const errs = page.errors.filter((x) => !/Failed to load resource|favicon|service ?worker|disabled in test|net::ERR/i.test(x));
     t('no script errors', errs.length === 0, errs);

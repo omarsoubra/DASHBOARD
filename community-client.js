@@ -41,6 +41,10 @@
       '.lic-home .dot{display:inline-block;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--c-accent,#e8542e);color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;margin-left:6px;vertical-align:2px}',
       '.lic-home i{margin-left:auto;font-style:normal;font-size:22px;color:var(--c-dim,#8a8d93)}',
       // full view
+      /* the Community tab in the bottom bar (2026-12-05): six tabs, and the view stops above the bar so it stays in reach */
+      'body.cv2 #cv2-nav.lic-six{grid-template-columns:repeat(6,1fr)}',
+      '#cv2-nav.lic-six button{font-size:10px;letter-spacing:-.01em;min-width:0}',
+      '#cv2-nav.lic-six button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '#lic-view{position:fixed;inset:0;z-index:2147482400;background:var(--c-bg,#faf9f6);color:var(--c-text,#16181c);overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:inherit}',
       '#lic-view .top{position:sticky;top:0;z-index:2;background:var(--c-bg,#faf9f6);padding:calc(env(safe-area-inset-top,0px) + 10px) 16px 8px;border-bottom:1px solid var(--c-line,#e7e2d9)}',
       '#lic-view .bar{display:flex;align-items:center;gap:8px;max-width:640px;margin:0 auto}',
@@ -142,6 +146,7 @@
   function renderHome() {
     try {
       var home = document.getElementById('cv2-cv2home-page'); if (!home) return;
+      tabDot();
       var old = document.getElementById('lic-home'), card = homeCard();
       if (!card) { if (old) old.remove(); return; }
       if (old) { old.replaceWith(card); return; }
@@ -159,6 +164,7 @@
         document.body.appendChild(v);
       }
       v.hidden = false; document.documentElement.style.overflow = 'hidden';
+      tabOn(v);
       drawView();
       if (data && data.me && !data.me.asked && !UI.asked) askJoin();
       if (Date.now() - lastLoad > 60e3) load();
@@ -169,7 +175,47 @@
     var v = document.getElementById('lic-view'); if (v) { v.hidden = true; v.innerHTML = ''; }
     document.documentElement.style.overflow = '';
     var s = document.querySelector('.lic-bd'); if (s) s.remove();
+    tabOff();
     renderHome();
+  }
+  // ── the Community tab in the app's bottom bar. Always there (even before the first post), so anyone can open it and join. ──
+  var SVGNS = 'http://www.w3.org/2000/svg', prevTab = null;
+  function navTab() {
+    try {
+      var nav = document.getElementById('cv2-nav'); if (!nav || document.getElementById('lic-tab')) return;
+      var ic = document.createElementNS(SVGNS, 'svg');
+      [['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']].forEach(function (a) { ic.setAttribute(a[0], a[1]); });
+      var pa = document.createElementNS(SVGNS, 'path');
+      pa.setAttribute('d', 'M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3.2 4M16 6h3a3 3 0 0 1-3.2 4M12 13v4M8.5 20h7M10 17h4');
+      ic.appendChild(pa);
+      var b = el('button', { type: 'button', id: 'lic-tab', 'data-id': 'lic-community', on: { click: function () { var v = document.getElementById('lic-view'); if (!v || v.hidden) openView(); } } }, [ic, el('span', { text: 'Community' })]);
+      var coach = nav.querySelector('button[data-id="cv2coach"]');
+      if (coach) nav.insertBefore(b, coach); else nav.appendChild(b);
+      nav.classList.add('lic-six');
+      // any other tab closes the community view; the app then marks that tab itself
+      nav.addEventListener('click', function (e) { var t = e.target.closest && e.target.closest('button'); if (t && t !== b) { prevTab = null; var v = document.getElementById('lic-view'); if (v && !v.hidden) closeView(); } }, true);
+      tabDot();
+    } catch (e) {}
+  }
+  function tabOn(v) {
+    var nav = document.getElementById('cv2-nav'), b = document.getElementById('lic-tab'); if (!nav || !b) return;
+    v.style.bottom = nav.offsetHeight + 'px';
+    var cur = nav.querySelector('button[aria-current="page"]'); if (cur && cur !== b) { prevTab = cur; cur.removeAttribute('aria-current'); }
+    b.setAttribute('aria-current', 'page');
+  }
+  function tabOff() {
+    var b = document.getElementById('lic-tab'); if (!b) return;
+    b.removeAttribute('aria-current');
+    if (prevTab && prevTab.isConnected) prevTab.setAttribute('aria-current', 'page');
+    prevTab = null; tabDot();
+  }
+  function tabDot() {
+    var b = document.getElementById('lic-tab'); if (!b) return;
+    var n = 0; try { n = data ? newCount() : 0; } catch (e) {}
+    var dot = b.querySelector('.badge');
+    if (n && !dot) b.appendChild(el('i', { class: 'badge' }));
+    if (!n && dot) dot.remove();
+    b.setAttribute('aria-label', 'Community' + (n ? ', ' + n + ' new' : ''));
   }
   function seg(items, cur, on) {
     return el('div', { class: 'lic-seg', role: 'tablist' }, items.map(function (it) {
@@ -196,7 +242,7 @@
     body.appendChild(chips);
     if (data.me.canPost) body.appendChild(composer());
     var posts = (data.posts || []).filter(function (p) { return UI.filter === 'all' || p.kind === UI.filter; });
-    if (!posts.length) body.appendChild(el('div', { class: 'lic-empty', text: UI.filter === 'win' ? 'No wins yet. They\'ll show here.' : UI.filter === 'announcement' ? 'No announcements yet.' : 'Nothing here yet.' }));
+    if (!posts.length) body.appendChild(el('div', { class: 'lic-empty', text: UI.filter === 'win' ? 'No wins yet. They\'ll show here.' : UI.filter === 'announcement' ? 'No announcements yet.' : 'Nothing here yet. News from Omar and wins from the team will show here. The Leaderboard tab shows how points work.' }));
     posts.forEach(function (p) { body.appendChild(postCard(p)); });
   }
   function composer() {
@@ -335,7 +381,7 @@
     try {
       if (o || !opts || !opts.storageKey || typeof opts.getToken !== 'function' || !/^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/api$/.test(opts.apiUrl || '')) return;
       if (!document.body.classList.contains('cv2')) return;   // V2 screens only
-      o = opts; css();
+      o = opts; css(); navTab();
       var home = document.getElementById('cv2-cv2home-page');
       if (home && window.MutationObserver) new MutationObserver(function () { if (!document.getElementById('lic-home')) renderHome(); }).observe(home, { childList: true });
       document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - lastLoad > 30 * 60e3) load(); });
