@@ -15496,12 +15496,34 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
             : meta ? ['You reviewed it', (typeof _labelForOutcome === 'function' ? _labelForOutcome(meta.outcome) : meta.outcome) || 'No note'] : null;
     var sec = document.createElement('section'); sec.className = 'v2-ci-sec sec-lastweek';
     var long = function (t, n) { return t.length > n || t.split('\n').length > 5; };
+    // what you said out loud last week: the talking points you ticked and your own lines (kept on this device for 45 days)
+    var tk = window.CITalk && CITalk.saved ? CITalk.saved(key, prev.timestamp) : null, covered = '';
+    if (tk && ((tk.done || []).length || tk.mine)) {
+      var heads = (tk.done || []).map(function (id) { var i = String(id).indexOf('|'); return [String(id).slice(0, i), String(id).slice(i + 1)]; }).filter(function (x) { return x[1]; });
+      covered = (heads.length ? '<div class="v2-lw-you" data-lw-covered><b>You covered</b><ul style="margin:2px 0 0;padding-left:18px">' + heads.slice(0, 12).map(function (x) { return '<li><span class="v2-muted">' + esc(x[0]) + ':</span> ' + esc(x[1]) + '</li>'; }).join('') + '</ul></div>' : '') +
+        (tk.mine ? '<p class="v2-lw-you' + (long(tk.mine, 260) ? ' is-clamped' : '') + '" data-lw-mine><b>Your notes</b>' + esc(String(tk.mine).trim()) + '</p>' : '');
+    }
     sec.innerHTML = '<h3>Last week <span class="v2-ph-sub">' + esc(_fmtWhen(prev.timestamp)) + (prev.week ? ' · wk ' + esc(prev.week) : '') + '</span></h3>' +
       (said ? '<blockquote class="v2-lw-q' + (long(said, 320) ? ' is-clamped' : '') + '">' + esc(said) + '</blockquote>'
             : '<p class="v2-muted v2-ci-none">No written answers in last week\'s check-in.</p>') +
-      (you ? '<p class="v2-lw-you' + (long(you[1], 260) ? ' is-clamped' : '') + '"><b>' + you[0] + '</b>' + esc(you[1]) + '</p>'
-           : '<p class="v2-lw-you"><b>Your reply</b><span class="v2-muted">None recorded here.</span></p>') +
-      '';
+      (you ? '<p class="v2-lw-you' + (long(you[1], 260) ? ' is-clamped' : '') + '"><b>' + you[0] + '</b>' + esc(you[1]) + '</p>' : '') +
+      '<div data-lw-media></div>' + covered +
+      (you || covered ? '' : '<p class="v2-lw-you" data-lw-none><b>Your reply</b><span class="v2-muted">None recorded here.</span></p>');
+    // the voice note or video sent for last week's check-in (sent against it, or any time before this one came in)
+    if (typeof coachFetch === 'function') coachFetch('coachMediaList', { client: key }).then(function (r) {
+      var box = sec.querySelector('[data-lw-media]'); if (!box || !r || r.ok === false || !Array.isArray(r.media)) return;
+      var a = Date.parse(prev.timestamp), b = Date.parse(iso);
+      var mine = r.media.filter(function (m) { var t = Date.parse(m.createdAt); return m.checkinTs === prev.timestamp || (!m.checkinTs && t >= a && t < b); }).slice(0, 3);
+      if (!mine.length) return;
+      var word = { audio: 'voice note', video: 'video', screen: 'screen recording', loom: 'Loom video' };
+      var len = function (n) { n = Math.round(Number(n) || 0); return n ? ' · ' + Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2) : ''; };
+      box.innerHTML = mine.map(function (m) {
+        return '<p class="v2-lw-you"><b>You sent a ' + (word[m.kind] || 'recording') + '</b>' + esc(_fmtWhen(m.createdAt)) + len(m.durationSec) +
+          ' · ' + (m.seenAt ? 'they opened it' : '<span style="color:var(--v2-warn,#b45309)">not opened yet</span>') +
+          (m.url ? ' · <a class="v2-link" href="' + esc(m.url) + '" target="_blank" rel="noopener">Play</a>' : '') + '</p>';
+      }).join('');
+      var none = sec.querySelector('[data-lw-none]'); if (none) none.remove();
+    }, function () {});
     if (sec.querySelector('.is-clamped')) {
       sec.insertAdjacentHTML('beforeend', '<button type="button" class="v2-link" data-lw-more="1" style="margin-top:6px">Show all</button>');
       sec.addEventListener('click', function (e) {
@@ -15695,6 +15717,7 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     if (prev) {
       var pd = typeof ciDraftFor === 'function' ? ciDraftFor(key, prev.timestamp) : null, pm = typeof _ciReviewMeta === 'function' ? _ciReviewMeta(c, prev.timestamp) : null;
       prevReply = pd && pd.sent_at && pd.draft ? String(pd.draft) : pm && pm.note ? String(pm.note) : '';
+      if (!prevReply) prevReply = String(sget(key + '|' + prev.timestamp).mine || '');      // else what you jotted beside last week's talking points
     }
     var ag = typeof ciDraftFor === 'function' ? ciDraftFor(key, iso) : null;
     var safe = function (p) { return Promise.resolve(p).catch(function () { return null; }); };
@@ -15822,7 +15845,7 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     sec.addEventListener('input', function (e) { if (e.target.matches && e.target.matches('[data-ct-mine]')) { st.mine = e.target.value.slice(0, 2000); sput(id, st); if (FLOAT.id === id) floatDraw(); } });
     return sec;
   }
-  window.CITalk = { section: section, points: points, isFloating: function () { return !!(FLOAT.win && !FLOAT.win.closed); }, _float: FLOAT };
+  window.CITalk = { section: section, points: points, saved: function (key, iso) { return sget(key + '|' + iso); }, isFloating: function () { return !!(FLOAT.win && !FLOAT.win.closed); }, _float: FLOAT };
 })();
 </script>
 <script id="ui-v2-p3-js">
@@ -18473,6 +18496,7 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       '<div class="hb-parts">' + part('Workouts', w.done + ' / ' + w.planned) + part('Meals logged', m.days + ' / 7 days') +
         part('Habits', p.habits ? p.habits.pct + '%' : '<span class="v2-muted">not started</span>') +
         part('Steps', p.steps ? k1(p.steps.avg) + ' / ' + k1(p.steps.target) : '<span class="v2-muted">no data</span>') + '</div>';
+    h += goalLine(key, r);
     var wk = r.week || { days: [], rows: [] }, rows = wk.rows || [];
     if (!r.habits.length) h += '<div class="cd3-empty">No habits set for this client.</div>';
     else {
@@ -18490,6 +18514,41 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       (r.isDefault ? ' · default list' : ' · custom list') + '</span>' +
       '<button type="button" class="cd3-btn" data-hb-edit="' + esc(key) + '">Edit daily check-in</button></div>';
     return h;
+  }
+
+  // ── goal on the client's Home (2026-12-04): what they see, and a small form to set the weight and the date ──
+  function goalLine(key, r) {
+    var g = r.goal, set = r.goalSet || {}, cs = Number(r.checkinStreak) || 0, txt;
+    if (set.off) txt = 'Hidden from the client';
+    else if (!g) txt = 'Nothing showing (no goal weight on record)';
+    else txt = (g.reached ? 'Goal reached' : g.toGo + ' kg to go') + ' · ' + g.start + ' → ' + g.target + ' kg' + (g.weighedOn ? ', now ' + g.current : ', no weigh-in yet') +
+      (g.daysLeft != null ? ' · ' + g.daysLeft + ' days left' : '');
+    return '<div class="hb-goal" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 4px;padding:10px 12px;border:1px solid var(--v2-line,#e7e2d9);border-radius:10px;font-size:13px">' +
+      '<b style="white-space:nowrap">Goal on their Home</b><span data-hb-goal-text style="flex:1;min-width:160px">' + esc(txt) + '</span>' +
+      '<span class="v2-muted" style="white-space:nowrap">' + (cs ? cs + ' week' + (cs === 1 ? '' : 's') + ' checked in a row' : 'No check-in streak') + '</span>' +
+      '<button type="button" class="cd3-btn" data-hb-goal="' + esc(key) + '">Set goal</button></div>';
+  }
+  function openGoal(key) {
+    var el = document.querySelector('[data-habits-key="' + key + '"]'), r = (ONE[key] || {}).d; if (!el || !r) return;
+    EDIT[key] = true;
+    var set = r.goalSet || {}, rec = r.goalRecordTarget, today = r.today || '';
+    el.innerHTML = '<p class="v2-muted" style="margin:0 0 10px;font-size:12.5px">The client sees this at the top of their app Home: how many kg are left, a progress bar from their start weight, and the days left if you set a date.' +
+      (rec ? ' Leave the weight empty to use the goal weight on their record (' + esc(String(rec)) + ' kg).' : ' There is no goal weight on their record, so nothing shows until you set one.') + '</p>' +
+      '<div class="hb-goal-form" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">' +
+      '<label style="font-size:12.5px">Goal weight (kg)<br><input type="number" step="0.1" min="25" max="400" data-hb-goal-target value="' + (set.target != null ? esc(String(set.target)) : '') + '" placeholder="' + (rec ? esc(String(rec)) : 'e.g. 85') + '" style="width:110px"/></label>' +
+      '<label style="font-size:12.5px">By (optional)<br><input type="date" data-hb-goal-date min="' + esc(today) + '" value="' + esc(set.date || '') + '"/></label>' +
+      '<label style="font-size:12.5px;display:flex;align-items:center;gap:6px;padding-bottom:6px"><input type="checkbox" data-hb-goal-off' + (set.off ? ' checked' : '') + '/> Hide the goal from this client</label></div>' +
+      '<div class="hb-ed-acts"><button type="button" class="cd3-btn primary" data-hb-goal-save="' + esc(key) + '">Save</button>' +
+      '<button type="button" class="cd3-btn" data-hb-cancel="' + esc(key) + '">Cancel</button></div><div class="hb-ed-err"></div>';
+  }
+  var GOAL_ERR = { bad_target: 'The goal weight must be between 25 and 400 kg.', bad_date: 'The date must be today or later, within two years.' };
+  function saveGoal(key) {
+    var el = document.querySelector('[data-habits-key="' + key + '"]'); if (!el) return;
+    var errEl = el.querySelector('.hb-ed-err'), t = el.querySelector('[data-hb-goal-target]').value.trim(), d = el.querySelector('[data-hb-goal-date]').value, off = el.querySelector('[data-hb-goal-off]').checked;
+    return coachFetch('goalCoachSet', { client: key, target: t === '' ? null : Number(t), date: d || null, off: off }).then(function (r) {
+      if (!r || r.ok === false) { if (errEl) errEl.textContent = GOAL_ERR[r && r.error] || 'Could not save (' + ((r && r.error) || 'error') + ').'; return; }
+      EDIT[key] = false; fill(key, true);
+    }, function () { if (errEl) errEl.textContent = 'Could not save. Check the connection and try again.'; });
   }
 
   // ── editor: the client's daily check-in (2026-12-04: questions have a type; the api sends the library to pick from) ──
@@ -18520,7 +18579,7 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
   function openEditor(key) {
     var el = document.querySelector('[data-habits-key="' + key + '"]'), r = (ONE[key] || {}).d; if (!el || !r) return;
     EDIT[key] = true;
-    var max = r.max || 12;
+    var max = r.max || 10;
     el.innerHTML = '<p class="v2-muted" style="margin:0 0 10px;font-size:12.5px">What the client answers each day on their app Home. Up to ' + max + ' questions. Anything the app already knows (a weigh-in, Apple Health steps, a logged workout) is filled in for them.</p>' +
       '<div class="hb-ed-list" data-max="' + max + '">' + r.habits.map(edRow).join('') + '</div>' +
       '<div class="hb-ed-acts">' + addMenu(r, r.habits.map(function (h) { return h.id; })) +
@@ -18540,7 +18599,7 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     var sel = e.target.closest && e.target.closest('select[data-hb-add]'); if (!sel || !sel.value) return;
     var box = sel.closest('[data-habits-key]'), key = box && box.getAttribute('data-habits-key'), r = key && (ONE[key] || {}).d; if (!r) return;
     var list = box.querySelector('.hb-ed-list'), errEl = box.querySelector('.hb-ed-err'), v = sel.value; sel.value = '';
-    if (list.children.length >= (+list.getAttribute('data-max') || 12)) { if (errEl) errEl.textContent = 'That is the most questions a client can have. Remove one first.'; return; }
+    if (list.children.length >= (+list.getAttribute('data-max') || 10)) { if (errEl) errEl.textContent = 'That is the most questions a client can have. Remove one first.'; return; }
     var q = v.indexOf('lib:') === 0 ? (r.library || []).filter(function (x) { return x.id === v.slice(4); })[0] : v === 'own:yesno' ? { label: '', when: 'later', type: 'yesno', yes: 'Yes', no: 'No' } : { label: '', when: 'later' };
     if (!q) return;
     list.insertAdjacentHTML('beforeend', edRow(q));
@@ -18548,8 +18607,10 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     var ins = list.lastElementChild.querySelector('.hb-ed-label'); if (ins && !q.label) ins.focus();
   });
   document.addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('[data-hb-edit],[data-hb-del],[data-hb-save],[data-hb-reset],[data-hb-cancel]'); if (!b) return;
+    var b = e.target.closest && e.target.closest('[data-hb-edit],[data-hb-del],[data-hb-save],[data-hb-reset],[data-hb-cancel],[data-hb-goal],[data-hb-goal-save]'); if (!b) return;
     var box = b.closest('[data-habits-key]'), key = box && box.getAttribute('data-habits-key'); if (!key) return;
+    if (b.hasAttribute('data-hb-goal')) return openGoal(key);
+    if (b.hasAttribute('data-hb-goal-save')) return saveGoal(key);
     if (b.hasAttribute('data-hb-edit')) return openEditor(key);
     if (b.hasAttribute('data-hb-cancel')) { EDIT[key] = false; return fill(key); }
     if (b.hasAttribute('data-hb-del')) return b.closest('.hb-ed-row').remove();

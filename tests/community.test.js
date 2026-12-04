@@ -25,7 +25,7 @@ const DB = {
   ],
   community_members: [], community_posts: [], community_comments: [], community_reactions: [],
   community_settings: [{ id: 1, clients_can_post: false, prize_text: '', coach_name: 'Omar' }],
-  workout_completions: [], meal_logs: [], weight_logs: [], check_ins: [], habit_ticks: [],
+  workout_completions: [], meal_logs: [], weight_logs: [], check_ins: [], habit_ticks: [], health_daily: [],
 };
 const seq = {};
 function table(name) {
@@ -83,8 +83,12 @@ async function pagedRows(build, page = 1000) { const out = []; for (let f = 0; f
 const M = {};
 const NAMES = ['communityFeed', 'communityJoin', 'communityReact', 'communityComment', 'communityPost', 'communityDelete', 'communityCoachGet', 'communityCoachPost',
   'communityCoachComment', 'communityModDelete', 'communitySettingsPut', 'communityMemberSet', 'communityReviewMark', 'commPoints', 'commRank', 'commDisplayName', 'commText', 'COMM_POINTS'];
+// the real step-target maths (it lives above the community block)
+const hs = SRC.indexOf('const STEP_TARGET'), he = SRC.indexOf('async function healthTargetsFor');
+if (hs < 0 || he < hs) throw new Error('locate healthStepTarget');
+const stepJs = ts.transpileModule(SRC.slice(hs, he), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 new Function('admin', 'ok', 'err', 'verifyCoachToken', 'verifyClientToken', 'requireCapability', 'capabilityDenied', 'pagedRows', 'sydneyDate', 'exports',
-  js + '\nObject.assign(exports, { ' + NAMES.join(', ') + ' });')(admin, ok, err, verifyCoachToken, verifyClientToken, requireCapability, capabilityDenied, pagedRows, sydneyDate, M);
+  stepJs + js + '\nObject.assign(exports, { ' + NAMES.join(', ') + ' });')(admin, ok, err, verifyCoachToken, verifyClientToken, requireCapability, capabilityDenied, pagedRows, sydneyDate, M);
 
 let pass = 0, fail = 0;
 const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (d !== undefined ? '  -- ' + JSON.stringify(d).slice(0, 400) : '')); } };
@@ -111,6 +115,8 @@ const NOTHING_PRIVATE = (o, keys) => { const s = JSON.stringify(o); return keys.
   t('display name = First + last initial', M.commDisplayName('ali Khan') === 'Ali K.' && M.commDisplayName('Mohamad Al Fatfat') === 'Mohamad F.' && M.commDisplayName('Newton') === 'Newton' && M.commDisplayName('') === 'Member');
   t('text: trimmed, control + bidi characters stripped, too long = null', M.commText('  hi‮ there\r\n\n\n\nok \u0007', 50) === 'hi there\n\nok' && M.commText('x'.repeat(51), 50) === null);
 
+  t('new rules: step goal 3, full food day 2, water 1, win 2, comment 1 (2/day), like received 1 (3/day)', P.steps.each === 3 && P.steps.perDay === 1 && P.foodday.each === 2 && P.water.each === 1 && P.post.each === 2 && P.post.perDay === 1 && P.comment.perDay === 2 && P.liked.perDay === 3);
+  t('a perfect day: steps 3 + food day 2 + water 1 + win 2 + 3 comments (2) + 5 likes (3) = 13', M.commPoints({ steps: ['2026-11-20'], foodday: ['2026-11-20'], water: ['2026-11-20'], post: ['2026-11-20', '2026-11-20'], comment: Array(3).fill('2026-11-20'), liked: Array(5).fill('2026-11-20') }, null) === 13);
   // ── activity: all real, with undo markers, revoked workouts and an old day ──
   const day = (n) => sydneyDate(now - n * D);
   DB.workout_completions.push(
@@ -139,7 +145,7 @@ const NOTHING_PRIVATE = (o, keys) => { const s = JSON.stringify(o); return keys.
   t('first open: not asked yet, name offered as "Ali K."', f.ok && f.me.asked === false && f.me.optedIn === false && f.me.name === 'Ali K.' && f.me.canComment === false, f.me);
   t('nobody has joined: leaderboard empty, no leader', f.leaderboard.d30.length === 0 && f.leader === null);
   t('own points shown privately even before joining (7d 8 / 30d 8 / all 11)', f.me.points.d7 === 8 && f.me.points.d30 === 8 && f.me.points.all === 11, f.me.points);
-  t('how points work is sent with the feed (5 rules, habits included)', f.pointsRules.length === 5 && f.pointsRules[0].label === 'Workout done' && f.pointsRules[4].label === 'Daily check-in answer' && f.pointsRules[4].points === 1 && f.pointsRules[4].perDay === 5, f.pointsRules);
+  t('how points work is sent with the feed (11 rules, habits + results + taking part)', f.pointsRules.length === 11 && f.pointsRules[5].label === 'Step goal hit' && f.pointsRules[5].points === 3 && f.pointsRules[10].label === 'Someone liked your post' && f.pointsRules[10].perDay === 3 && f.pointsRules[0].label === 'Workout done' && f.pointsRules[4].label === 'Daily check-in answer' && f.pointsRules[4].points === 1 && f.pointsRules[4].perDay === 5, f.pointsRules);
   t('join needs a true/false answer', B(await M.communityJoin(as('ali_khan', { optIn: 'yes' }))).error === 'bad_request');
   t('join with a typed-in name ignores it (name comes from the server)', B(await M.communityJoin(as('ali_khan', { optIn: true, name: 'Omar (Coach)' }))).name === 'Ali K.');
   await M.communityJoin(as('sam_lee', { optIn: true }));
@@ -201,15 +207,15 @@ const NOTHING_PRIVATE = (o, keys) => { const s = JSON.stringify(o); return keys.
   t('filter Announcements', B(await M.communityFeed(as('sam_lee', { filter: 'announcement' }))).posts.every((p) => p.kind === 'announcement'));
   t('filter Wins', (() => true)() && B(await M.communityFeed(as('sam_lee', { filter: 'win' }))).posts.map((p) => p.id).join() === [pAli, w1].join());
   const names = (rows) => rows.map((r) => r.name + ':' + r.points).join(',');
-  t('leaderboard 7 days: Sam 9, Ali 8 (only joined + visible clients)', names(f.leaderboard.d7) === 'Sam L.:9,Ali K.:8', f.leaderboard.d7);
-  t('leaderboard 30 days: Sam 10, Ali 8', names(f.leaderboard.d30) === 'Sam L.:10,Ali K.:8', f.leaderboard.d30);
-  t('leaderboard all time: tie at 11 shares rank 1', names(f.leaderboard.all) === 'Ali K.:11,Sam L.:11' && f.leaderboard.all.every((r) => r.rank === 1), f.leaderboard.all);
+  t('leaderboard 7 days: Ali 8 + 2 for his win, Sam 9 + 1 for his comment (only joined + visible clients)', names(f.leaderboard.d7) === 'Ali K.:10,Sam L.:10', f.leaderboard.d7);
+  t('leaderboard 30 days: Sam 11, Ali 10', names(f.leaderboard.d30) === 'Sam L.:11,Ali K.:10', f.leaderboard.d30);
+  t('leaderboard all time: Ali 13, Sam 12', names(f.leaderboard.all) === 'Ali K.:13,Sam L.:12' && f.leaderboard.all[1].rank === 2, f.leaderboard.all);
   t('Zed (most workouts) and the hidden + internal clients are not on any board', ['d7', 'd30', 'all'].every((w) => f.leaderboard[w].every((r) => /^(Ali K\.|Sam L\.)$/.test(r.name))));
-  t('this month\'s leader = Sam, with "me" for Sam', f.leader && f.leader.name === 'Sam L.' && f.leader.me === true && f.leader.points === 10);
+  t('this month\'s leader = Sam, with "me" for Sam', f.leader && f.leader.name === 'Sam L.' && f.leader.me === true && f.leader.points === 11);
   t('prize line comes from the coach setting', f.settings.prizeText === 'Leader gets a free week' && f.me.canPost === true);
   const fz = B(await M.communityFeed(as('zed_secret')));
   t('Not-now client still reads the feed, sees its own old post, and can\'t comment', fz.ok && fz.posts.length === 4 && fz.posts.some((p) => p.id === 901 && p.author.me) && fz.me.canComment === false && fz.me.asked === true);
-  t('...and their own points stay private to them (not on the board)', fz.me.points.d7 === 10 && !fz.leaderboard.d7.some((r) => r.me), fz.me.points);
+  t('...and their own points stay private to them (not on the board)', fz.me.points.d7 === 13 && !fz.leaderboard.d7.some((r) => r.me), fz.me.points);
   const fh = B(await M.communityFeed(as('hid_den')));
   t('hidden client is told the coach turned them off', fh.me.hiddenByCoach === true && fh.me.canComment === false);
 
@@ -229,7 +235,22 @@ const NOTHING_PRIVATE = (o, keys) => { const s = JSON.stringify(o); return keys.
   t('coach sees every post, hidden authors flagged (shown: false) with their key', cv.posts.some((p) => p.id === 900 && p.author.key === 'hid_den' && p.author.shown === false));
   t('review list: Ali\'s win + the old client posts and comment, not the coach\'s own, not the deleted comment', cv.review.some((r) => r.type === 'post' && r.id === pAli) && !cv.review.some((r) => r.author.coach) && !cv.review.some((r) => r.type === 'comment' && r.id === c1) && cv.review.some((r) => r.type === 'comment' && r.id === 900), cv.review.map((r) => r.type + r.id));
   t('members list: joined / not now / not asked, hidden flag, internal left out', (() => { const m = Object.fromEntries(cv.members.map((x) => [x.key, x])); return m.ali_khan.status === 'joined' && m.zed_secret.status === 'not_now' && m.new_guy.status === 'not_asked' && m.hid_den.visible === false && !m.sg_canary; })(), cv.members);
-  t('coach leaderboard matches the client one', cv.leaderboard.d7.map((r) => r.key).join() === 'sam_lee,ali_khan' && cv.leader.key === 'sam_lee');
+  t('Sam deleted his comment: its point is gone straight away (7 days Ali 10, Sam 9)', cv.leaderboard.d7.map((r) => r.key + ':' + r.points).join() === 'ali_khan:10,sam_lee:9', cv.leaderboard.d7);
+  // results of the day + likes, through the real reads
+  const d1 = day(1), tenDays = Array.from({ length: 10 }, (_, k) => ({ client_id: 'u-sam', day: day(30 - k), steps: 6000 }));   // baseline 6,000 -> goal 7,500
+  DB.health_daily.push(...tenDays, { client_id: 'u-sam', day: d1, steps: 7600 }, { client_id: 'u-sam', day: day(2), steps: 7400 });
+  DB.habit_ticks.push({ id: 1, client_id: 'u-sam', local_date: d1, habit_id: 'water', value: 'yes' }, { id: 2, client_id: 'u-sam', local_date: day(2), habit_id: 'water', value: 'no' },
+    { id: 3, client_id: 'u-ali', local_date: d1, habit_id: 'steps', value: '8200' }, { id: 4, client_id: 'u-ali', local_date: day(2), habit_id: 'steps', value: '7900' });
+  DB.meal_logs.push({ client_id: 'u-sam', logged_at: iso(D), meal_name: 'Dinner' }, { client_id: 'u-sam', logged_at: iso(D), meal_name: 'Snack' });   // with Lunch: 3 that day
+  await M.communityReact(as('sam_lee', { postId: pAli }));       // Sam likes Ali's win: +1 for Ali
+  await M.communityReact(as('ali_khan', { postId: pAli }));      // Ali likes his own: nothing
+  await M.communityMemberSet(coach({ client: 'hid_den', visible: false }));   // any member change clears the 5-minute board
+  cv = B(await M.communityCoachGet(coach()));
+  const pts = Object.fromEntries(cv.leaderboard.d7.map((r) => [r.key, r.points]));
+  // sam: 9 + step goal 3 (7,600 >= 7,500; 7,400 is under) + water 1 (the "no" earns the answer point only) + 2 habit answers + 2 more meals + full food day 2 = 19
+  t('Sam: Apple Health step goal, water hit, full food day all count (19)', pts.sam_lee === 19, pts);
+  // ali: 10 + typed steps over the 8,000 fallback once 3 (7,900 is under) + 2 habit answers + 1 like from Sam (his own like is nothing) = 16
+  t('Ali: typed steps against the 8,000 fallback + a like from someone else (16)', pts.ali_khan === 16, pts);
   B(await M.communityReviewMark(coach({ postIds: cv.review.filter((r) => r.type === 'post').map((r) => r.id), commentIds: cv.review.filter((r) => r.type === 'comment').map((r) => r.id) })));
   cv = B(await M.communityCoachGet(coach()));
   t('Mark seen empties the review list', cv.review.length === 0, cv.review);

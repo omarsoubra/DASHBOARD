@@ -148,7 +148,7 @@ const INIT = String.raw`
     var lib = [{ id: 'energy', label: "How's your energy?", when: 'later', type: 'choice', options: [{ v: 'low', label: 'Low' }, { v: 'meh', label: 'Meh' }, { v: 'solid', label: 'Solid' }] },
       { id: 'nutrition', label: 'Did you follow your nutrition plan?', when: 'later', type: 'yesno', yes: 'On plan', no: 'Off plan' }, { id: 'steps', label: "Today's steps", when: 'later', type: 'number', unit: 'steps' },
       { id: 'water', label: 'Did you hit your water target?', when: 'later', type: 'yesno', yes: 'Hit target', no: 'Not today' }];
-    return Object.assign({ ok: true, storageKey: k, defaults: HB_DEF, library: lib, max: 12, week: { days: days, rows: rows, done: done, total: h.habits.length * 4, pct: h.habits.length ? Math.round(100 * done / (h.habits.length * 4)) : null } }, h);
+    return Object.assign({ ok: true, storageKey: k, defaults: HB_DEF, library: lib, max: 10, goal: k === 'kwame_a' ? { dir: 'lose', start: 95, target: 85, current: 91.8, weighedOn: '2026-11-26', moved: 3.2, toGo: 6.8, pct: 32, reached: false, date: null, daysLeft: null } : null, goalSet: {}, goalRecordTarget: k === 'kwame_a' ? 85 : null, checkinStreak: k === 'kwame_a' ? 4 : 0, today: '2026-11-27', week: { days: days, rows: rows, done: done, total: h.habits.length * 4, pct: h.habits.length ? Math.round(100 * done / (h.habits.length * 4)) : null } }, h);
   }
   function per(map, b, fallback) { var k = String(b.storageKey || b.client || '').toLowerCase(); return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : fallback; }
   function answer(fn, b) {
@@ -246,6 +246,12 @@ const INIT = String.raw`
         // money from Newie: connected in the second-last week (mid-week), nothing before
         scWk.forEach(function (w, i) { w.money = i < 6 ? null : i === 6 ? { cash: 1250.5, payers: 9, failed: [], since: scAdd(w.start, 2) } : { cash: 840, payers: 6, failed: ['Ravi <i>P</i>'], since: null }; });
         return { ok: true, today: scToday, onTrackAt: 70, newieSince: scAdd(scWk[6].start, 2), weeks: scWk };
+      }
+      case 'goalCoachSet': {
+        var gk = String(b.client || ''); window.__goalSet = b;
+        if (b.target != null && (b.target < 25 || b.target > 400)) return { ok: false, error: 'bad_target' };
+        HB[gk] = Object.assign({}, HB[gk] || hbGet(gk), { goalSet: { target: b.target, date: b.date }, goal: { dir: 'lose', start: 95, target: b.target, current: 91.8, weighedOn: '2026-11-26', moved: 3.2, toGo: 9.8, pct: 25, reached: false, date: b.date, daysLeft: 66 } });
+        return { ok: true };
       }
       case 'habitsCoachSet': {
         var hk = String(b.client || ''); window.__hbSet = b;
@@ -1205,6 +1211,19 @@ const knownBug = (name, holds, detail) => {
         await ev(`document.querySelector('[data-hb-reset="kwame_a"]').click(); 1`); await idle(400);
         t('"Use default list" sends habits:null and the default comes back', (await ev(`window.__hbSet.habits === null`)) && /default list/.test(await txt('[data-habits-key="kwame_a"]')));
       }, { writes: ['habitsCoachSet'] });
+      await step('Client page: goal on their Home (write allowed: goalCoachSet)', async () => {
+        await go('#/clients/kwame_a', 500); await idle(300);
+        const gl = await txt('[data-habits-key="kwame_a"] .hb-goal');
+        t('goal line: what the client sees (6.8 kg to go, 95 → 85, now 91.8) + weeks checked in a row', /Goal on their Home/.test(gl) && /6\.8 kg to go/.test(gl) && /95 → 85 kg, now 91\.8/.test(gl) && /4 weeks checked in a row/.test(gl), gl);
+        await ev(`document.querySelector('[data-hb-goal="kwame_a"]').click(); 1`); await idle(100);
+        t('Set goal opens a small form: weight (record 85 as the hint), date, hide', (await ev(`document.querySelector('[data-hb-goal-target]').placeholder`)) === '85' && (await count('[data-hb-goal-date]')) === 1 && (await count('[data-hb-goal-off]')) === 1 && /goal weight on their record \(85 kg\)/.test(await txt('[data-habits-key="kwame_a"]')));
+        await ev(`(function(){ document.querySelector('[data-hb-goal-target]').value = '500'; document.querySelector('[data-hb-goal-save]').click(); })()`); await idle(300);
+        t('a silly weight is refused in plain words, form stays open', /between 25 and 400 kg/.test(await txt('[data-habits-key="kwame_a"] .hb-ed-err')) && (await count('[data-hb-goal-target]')) === 1);
+        await ev(`(function(){ document.querySelector('[data-hb-goal-target]').value = '82'; document.querySelector('[data-hb-goal-date]').value = '2027-02-01'; document.querySelector('[data-hb-goal-save]').click(); })()`); await idle(400);
+        const gs = await ev(`window.__goalSet`);
+        t('Save sends goalCoachSet for kwame: 82 kg by 1 Feb, not hidden', gs && gs.client === 'kwame_a' && gs.target === 82 && gs.date === '2027-02-01' && gs.off === false, gs);
+        t('card redraws with the new goal and the days left', /9\.8 kg to go/.test(await txt('[data-habits-key="kwame_a"] .hb-goal')) && /66 days left/.test(await txt('[data-habits-key="kwame_a"] .hb-goal')));
+      }, { writes: ['goalCoachSet'] });
       await step('Add client form', async () => {
         await go('#/clients', 300);
         await click('#v2-cl-list .v2-btn.primary'); await idle(200);
@@ -1359,6 +1378,16 @@ const knownBug = (name, holds, detail) => {
         }
         t('"Last week" sits just above the client responses: week 5, what she wrote, what Omar decided', await ev(`(function(){ var s = [].slice.call(document.querySelectorAll('#v2-ci-panel .v2-ci-main > .v2-ci-sec')); var i = s.findIndex(function (x) { return x.classList.contains('sec-lastweek'); }); return i >= 0 && s[i + 1].classList.contains('sec-notes'); })()`) &&
           /Last week[\s\S]*wk 5[\s\S]*Good week overall\.[\s\S]*You reviewed it\s*No change required/i.test(await txt('#v2-ci-panel .sec-lastweek')), await txt('#v2-ci-panel .sec-lastweek'));
+        // last week's reply as it really happens now: a recording, the points ticked while talking, and my own lines
+        await ev(`(function(){ var list = _checkInsForClient(_dashboardData.priya_n), i = list.findIndex(function (x) { return x.timestamp === ${J(FX.ciTs.priya)}; }), prev = list[i + 1];
+          window.__lwPrev = prev.timestamp;
+          var m = {}; m['priya_n|' + prev.timestamp] = { done: ['Weight|Down 0.8 kg this week', 'Training|Hip thrust <b>PR</b>'], mine: 'Told her to keep steps at 9k and add a walk on rest days.', at: Date.now() };
+          localStorage.setItem('v2ci_talk', JSON.stringify(m)); })()`);
+        await go('#/check-ins', 300); await go('#/check-ins/priya_n/' + encodeURIComponent(FX.ciTs.priya), 500); await idle(400);
+        const lw2 = await txt('#v2-ci-panel .sec-lastweek');
+        t('"Last week" lists the points I ticked and my own notes (text shown as text)', /You covered[\s\S]*Weight: Down 0\.8 kg this week[\s\S]*Training: Hip thrust <b>PR<\/b>/i.test(lw2) && /Your notes\s*Told her to keep steps at 9k/i.test(lw2) && (await count('#v2-ci-panel .sec-lastweek [data-lw-covered] b b')) === 0, lw2);
+        t('...and the voice note sent since then: length, not opened yet, a Play link', /You sent a voice note[\s\S]*0:48[\s\S]*not opened yet[\s\S]*Play/i.test(lw2) && (await count('#v2-ci-panel .sec-lastweek [data-lw-media] a[href]')) === 1, lw2);
+        t('talking points follow up with what I said last week', /You said: “(No change required|Told her to keep steps at 9k)/.test(await txt('#v2-ci-panel .sec-talk')), (await txt('#v2-ci-panel .sec-talk')).slice(0, 600));
         await shot('checkin_review_week');
         // Photos inside the review (Omar 2026-10-30): no trip to the client page to see them.
         await idle(400);

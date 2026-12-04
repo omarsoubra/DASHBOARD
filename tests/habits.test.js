@@ -41,6 +41,7 @@ const snippet = [
   grab(/function isExtraFood/, '\n'),
   grab(/function foodLogDays/, '\n}'),
   grab(/const CI_KEY_RE/, ';'),
+  grab(/const COACH_SETTINGS_KEY/, ';'),
   grab(/function sydneyDate/, '\n}'),
   grab(/const STEP_TARGET/, ';'),
   grab(/function healthStepTarget/, '\n}'),
@@ -51,7 +52,7 @@ const js = ts.transpileModule(snippet, { compilerOptions: { target: ts.ScriptTar
 
 // ── in-memory Supabase stand-in ─────────────────────────────────────────────
 const DB = {};
-const UNIQUE = { habit_ticks: ['client_id', 'local_date', 'habit_id'], client_habits: ['client_id'] };
+const UNIQUE = { habit_ticks: ['client_id', 'local_date', 'habit_id'], client_habits: ['client_id'], checkin_drafts: ['client_key', 'checkin_ts'] };
 function table(name) {
   const rows = () => (DB[name] ??= []);
   const q = { f: [], ord: [], lim: null, rng: null, mode: 'select', payload: null, opts: null };
@@ -108,7 +109,7 @@ const logEfError = () => {};
 const COACH = 'coach-token-for-tests';
 const verifyCoachToken = (t) => t === COACH;
 const M = new Function('admin', 'json', 'ok', 'err', 'logEfError', 'verifyCoachToken', 'crypto',
-  js + '\nreturn { hbStats, hbClean, hbAddDays, hbMonday, hbReport, habitsGet, habitTick, habitsCoachGet, habitsCoachSet, habitScoresGet, HB_DEFAULT, HB_LIBRARY, hbValue, hbGood, hbShow, hbAnswered, hbAutoShow, sydneyDate };')(
+  js + '\nreturn { hbStats, hbClean, hbAddDays, hbMonday, hbReport, habitsGet, habitTick, habitsCoachGet, habitsCoachSet, habitScoresGet, goalCoachSet, hbGoal, hbCheckinStreak, HB_DEFAULT, HB_LIBRARY, hbValue, hbGood, hbShow, hbAnswered, hbAutoShow, sydneyDate };')(
   admin, json, ok, err, logEfError, verifyCoachToken, nodeCrypto.webcrypto);
 const B = (r) => r && r.__body;
 
@@ -208,7 +209,7 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     t('hbClean: tags stripped, spaces tidied, ids made from labels and kept unique', r.habits && r.habits[0].label === 'Drink b 3 L /b water' && r.habits[2].label === '10 min walk' && r.habits[2].id === 'walk' && new Set(r.habits.map((h) => h.id)).size === 3, r);
     t('hbClean: bad "when" refused', hbClean([{ label: 'x', when: 'night' }]).error === 'bad_when');
     t('hbClean: empty or 61+ char label refused', hbClean([{ label: ' ', when: 'later' }]).error === 'bad_label' && hbClean([{ label: 'x'.repeat(61), when: 'later' }]).error === 'bad_label');
-    t('hbClean: more than 12 refused', hbClean(new Array(13).fill({ label: 'a', when: 'later' })).error === 'too_many_habits' && !hbClean(new Array(12).fill({ label: 'a', when: 'later' })).error);
+    t('hbClean: more than 10 refused (the table\'s own limit)', hbClean(new Array(11).fill({ label: 'a', when: 'later' })).error === 'too_many_habits' && !hbClean(new Array(10).fill({ label: 'a', when: 'later' })).error && /jsonb_array_length\(habits\) <= 10/.test(MIG));
     t('hbClean: not a list refused; an empty list is allowed (no checklist)', hbClean('x').error === 'bad_habits' && hbClean([]).habits.length === 0);
   }
 
@@ -317,7 +318,7 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     r = B(await M.habitsCoachSet({ coachToken: COACH, client: 'Amy; drop', habits: [] }));
     t('habitsCoachSet: bad client key refused', r.error === 'bad_storageKey');
     let cg = B(await M.habitsCoachGet({ coachToken: COACH, client: 'amy' }));
-    t('habitsCoachGet: list, week grid, score, streak, defaults', cg.ok && cg.habits.length === 2 && cg.week.rows.length === 2 && typeof cg.score === 'number' && cg.streak >= 1 && cg.defaults.length === 8 && cg.library.length >= 10 && cg.max === 12, cg);
+    t('habitsCoachGet: list, week grid, score, streak, defaults', cg.ok && cg.habits.length === 2 && cg.week.rows.length === 2 && typeof cg.score === 'number' && cg.streak >= 1 && cg.defaults.length === 8 && cg.library.length >= 10 && cg.max === 10, cg);
     t('habitsCoachGet: needs the coach token', B(await M.habitsCoachGet({ coachToken: 'x', client: 'amy' })).error === 'unauthorized');
     r = B(await M.habitsCoachSet({ coachToken: COACH, client: 'amy', habits: null }));
     t('habitsCoachSet null: back to the fleet default', r.ok && r.isDefault && (DB.client_habits || []).length === 0);
@@ -326,11 +327,57 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     t('habitScoresGet: needs the coach token', B(await M.habitScoresGet({ coachToken: '' })).error === 'unauthorized');
   }
 
+  console.log('\n[F] goal on Home + check-in streak');
+  {
+    const { hbGoal, hbCheckinStreak } = M, G = (o) => hbGoal(Object.assign({ start: 95, target: 85, current: 91.8, weighedOn: '2026-12-03', date: null, today: '2026-12-04' }, o));
+    let g = G();
+    t('cut: 95 -> 85, now 91.8 = 3.2 down, 6.8 to go, 32%', g.dir === 'lose' && g.moved === 3.2 && g.toGo === 6.8 && g.pct === 32 && g.reached === false && g.daysLeft === null, g);
+    g = G({ current: 84.6 });
+    t('at or past the goal: reached, 0 to go, 100%', g.reached === true && g.toGo === 0 && g.pct === 100, g);
+    g = G({ current: 96.4 });
+    t('gone the wrong way: 0%, never negative, to go from where they are', g.pct === 0 && g.moved === 0 && g.toGo === 11.4, g);
+    g = G({ start: 70, target: 78, current: 73 });
+    t('gain goal works the other way (3 up, 5 to go, 38%)', g.dir === 'gain' && g.moved === 3 && g.toGo === 5 && g.pct === 38, g);
+    g = G({ current: null });
+    t('no weigh-in yet: starts from the start weight, says so', g.current === 95 && g.pct === 0 && g.weighedOn === null, g);
+    t('a date gives days left; a date in the past gives none', G({ date: '2027-02-01' }).daysLeft === 59 && G({ date: '2026-12-04' }).daysLeft === 0 && G({ date: '2026-11-01' }).daysLeft === null);
+    t('no goal weight, no start weight or the same weight: nothing to show', G({ target: null }) === null && G({ start: null }) === null && G({ target: 95.2 }) === null);
+    // 2026-12-04 is a Friday; its week starts Monday 30 Nov
+    t('check-in streak: this week + the two before = 3', hbCheckinStreak(['2026-12-01', '2026-11-27', '2026-11-16'], '2026-12-04') === 3);
+    t('this week not in yet does not break it', hbCheckinStreak(['2026-11-27', '2026-11-16'], '2026-12-04') === 2);
+    t('a missed week ends it; two in one week count once; none = 0', hbCheckinStreak(['2026-12-01', '2026-12-02', '2026-11-10'], '2026-12-04') === 1 && hbCheckinStreak([], '2026-12-04') === 0 && hbCheckinStreak(['2026-11-10'], '2026-12-04') === 0);
+
+    Object.keys(DB).forEach((k) => delete DB[k]);
+    const today = M.sydneyDate(Date.now()), dAgo = (n) => new Date(Date.now() - n * 86400000).toISOString();
+    DB.clients = [{ id: 'ca', storage_key: 'amy', entitlement_legacy: true, start_weight: 80, goal_weight: 70 }, { id: 'cb', storage_key: 'bob', entitlement_legacy: true }];
+    DB.client_sessions = [{ storage_key: 'amy', salt: 's1', token_hash: sha('tok-amy' + 's1'), access_status: 'active' }, { storage_key: 'bob', salt: 's2', token_hash: sha('tok-bob' + 's2'), access_status: 'active' }];
+    DB.roster_snapshots = [{ snapshot_ts: '2026-11-20T00:00:00Z', roster_json: [{ storageKey: 'amy', startWeight: 82, goalWeight: 72 }] }];
+    DB.weight_logs = [{ client_key: 'amy', logged_at: dAgo(40), weight_kg: 82 }, { client_key: 'amy', logged_at: dAgo(1), weight_kg: 78.5 }];
+    DB.check_ins = [{ client_key: 'amy', submitted_at: dAgo(8) }, { client_key: 'amy', submitted_at: dAgo(15) }];
+    let r = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' }));
+    t('client read: goal from the roster record (82 -> 72, now 78.5, 6.5 to go, 35%)', r.ok && r.goal && r.goal.start === 82 && r.goal.target === 72 && r.goal.current === 78.5 && r.goal.toGo === 6.5 && r.goal.pct === 35, r.goal);
+    t('client read: weeks checked in a row', r.checkinStreak === 2 || r.checkinStreak === 1, r.checkinStreak);
+    t('a client with no goal weight gets no goal', B(await M.habitsGet({ token: 'tok-bob', storageKey: 'bob' })).goal === null);
+    t('goalCoachSet needs the coach token', B(await M.goalCoachSet({ coachToken: 'tok-amy', client: 'amy', target: 60 })).error === 'unauthorized');
+    t('goalCoachSet: silly weight and past date refused', B(await M.goalCoachSet({ coachToken: COACH, client: 'amy', target: 5 })).error === 'bad_target' && B(await M.goalCoachSet({ coachToken: COACH, client: 'amy', date: '2020-01-01' })).error === 'bad_date');
+    const by = M.hbAddDays(today, 30);
+    r = B(await M.goalCoachSet({ coachToken: COACH, client: 'amy', target: 75, date: by }));
+    t('coach sets 75 kg in 30 days: the client now sees that', r.ok && r.goal.target === 75 && r.goal.daysLeft === 30 && r.goal.toGo === 3.5 && B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' })).goal.target === 75, r);
+    r = B(await M.goalCoachSet({ coachToken: COACH, client: 'bob', target: 90 }));
+    t('a second client is kept beside the first, in one coach row', DB.checkin_drafts.length === 1 && Object.keys(JSON.parse(DB.checkin_drafts[0].draft)).sort().join() === 'amy,bob');
+    t('Bob has no start weight and no weigh-in, so still nothing shows', r.goal === null);
+    r = B(await M.goalCoachSet({ coachToken: COACH, client: 'amy', off: true }));
+    t('hidden: the client gets no goal', r.goal === null && B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' })).goal === null);
+    r = B(await M.goalCoachSet({ coachToken: COACH, client: 'amy' }));
+    t('cleared: back to the goal on the record', r.goal.target === 72 && !('amy' in JSON.parse(DB.checkin_drafts[0].draft)));
+    t('the dispatch table routes goalCoachSet', SRC.includes("case 'goalCoachSet':"));
+  }
+
   console.log('\n[E] daily check-in: typed answers');
   {
     const { hbClean, hbValue, hbGood, hbShow, hbStats, hbAddDays, HB_LIBRARY } = M;
     const L = (id) => HB_LIBRARY.find((h) => h.id === id);
-    t('library: every question is valid as the coach would save it', !hbClean(HB_LIBRARY).error && hbClean(HB_LIBRARY).habits.length === HB_LIBRARY.length, hbClean(HB_LIBRARY));
+    t('library: every question is valid as the coach would save it', [HB_LIBRARY.slice(0, 6), HB_LIBRARY.slice(6)].every((part) => !hbClean(part).error && hbClean(part).habits.length === part.length), hbClean(HB_LIBRARY.slice(0, 6)));
     t('value: a tick takes no answer; a yes/no takes yes or no; a choice takes one of its options; a number takes a number', hbValue({ id: 'x', label: 'x', when: 'later' }, undefined) === null && hbValue(L('water'), 'yes') === 'yes' && hbValue(L('water'), 'no') === 'no' && hbValue(L('water'), 'maybe') === undefined &&
       hbValue(L('energy'), 'solid') === 'solid' && hbValue(L('energy'), 'amazing') === undefined && hbValue(L('steps'), '11,348') === '11348' && hbValue(L('steps'), 'lots') === undefined && hbValue(L('steps'), '-5') === undefined && hbValue(L('steps'), '') === undefined);
     t('good: "Not today" / "Off plan" / "Skipped" / under 7 hours do not count as done; the other answers do', hbGood(L('water'), 'no', null) === false && hbGood(L('water'), 'yes', null) === true && hbGood(L('training'), 'skip', null) === false && hbGood(L('training'), 'rest', null) === true &&

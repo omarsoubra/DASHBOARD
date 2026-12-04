@@ -51,6 +51,17 @@
       '.lhb-head small{display:block;font-size:12.5px;color:var(--c-muted,#5d636b);font-weight:600;margin-top:1px}',
       '.lhb-streak{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;background:var(--c-tint,#fff3ed);border:1px solid var(--c-edge,#fbd5c5);color:var(--c-ink,#b23d17);font-size:12.5px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}',
       '.lhb-streak.zero{background:var(--c-surface2,#f5f3ef);border-color:var(--c-line,#e7e2d9);color:var(--c-muted,#5d636b);font-weight:700}',
+      '.lhb-goal{margin:12px 0 4px;padding:12px 14px;border-radius:14px;background:var(--c-surface2,#f5f3ef);border:1px solid var(--c-line,#e7e2d9)}',
+      '.lhb-goal-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}',
+      '.lhb-goal-top b{font-size:17px;font-weight:800;color:var(--c-text,#16181b);font-variant-numeric:tabular-nums}',
+      '.lhb-goal-top span{font-size:12.5px;color:var(--c-muted,#5d636b);text-align:right}',
+      '.lhb-goal-bar{height:8px;border-radius:999px;background:var(--c-line,#e7e2d9);margin:10px 0 6px;overflow:hidden}',
+      '.lhb-goal-bar i{display:block;height:100%;border-radius:999px;background:var(--c-accent,#e8552d);min-width:4px}',
+      '.lhb-goal.done .lhb-goal-bar i{background:#2e9e5b}',
+      '.lhb-goal-ends{display:flex;justify-content:space-between;font-size:12px;color:var(--c-muted,#5d636b);font-variant-numeric:tabular-nums}',
+      '.lhb-goal-ends b{color:var(--c-text,#16181b);font-weight:700}',
+      '.lhb-goal-wk{margin-top:8px;font-size:12.5px;font-weight:700;color:var(--c-ink,#b23d17)}',
+      '.lhb-goal.solo{padding:10px 14px}.lhb-goal.solo .lhb-goal-wk{margin-top:0}',
       '.lhb-group{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--c-muted,#5d636b);margin:12px 2px 4px}',
       '.lhb-row{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:8px 4px;border:0;border-top:1px solid var(--c-line,#e7e2d9);-webkit-appearance:none;appearance:none;background:none!important;border-radius:0!important;box-shadow:none!important;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}',
       '.lhb-group + .lhb-row{border-top:0}',
@@ -211,6 +222,28 @@
     q.appendChild(row);
     return q;
   }
+  // Goal set by the coach (kg to go, how far they have come, days left if there is a date) and weeks checked in a row.
+  function goalBlock() {
+    var g = data && data.goal, cs = Number(data && data.checkinStreak) || 0;
+    if (!g && cs < 2) return null;
+    var kg = function (n) { return (Math.round(Number(n) * 10) / 10) + ' kg'; };
+    var box = el('div', { class: 'lhb-goal' + (g && g.reached ? ' done' : '') + (g ? '' : ' solo'), id: 'lhb-goal' });
+    if (g) {
+      var left = g.daysLeft == null ? '' : g.daysLeft === 0 ? ' · due today' : ' · ' + g.daysLeft + ' day' + (g.daysLeft === 1 ? '' : 's') + ' left';
+      box.appendChild(el('div', { class: 'lhb-goal-top' }, [
+        el('b', { text: g.reached ? 'Goal reached' : kg(g.toGo) + ' to go' }),
+        el('span', { text: 'Goal ' + kg(g.target) + left })]));
+      var bar = el('div', { class: 'lhb-goal-bar', role: 'img', 'aria-label': g.pct + ' percent of the way to your goal' }), fill = el('i');
+      fill.style.width = Math.max(0, Math.min(100, Number(g.pct) || 0)) + '%';
+      bar.appendChild(fill); box.appendChild(bar);
+      box.appendChild(el('div', { class: 'lhb-goal-ends' }, [
+        el('span', { text: 'Start ' + kg(g.start) }),
+        el('b', { text: g.weighedOn ? 'Now ' + kg(g.current) : 'Weigh in to see your progress' }),
+        el('span', { text: kg(g.target) })]));
+    }
+    if (cs >= 2) box.appendChild(el('div', { class: 'lhb-goal-wk', text: cs + ' weeks checked in a row' }));
+    return box;
+  }
   function todayCard() {
     var t = today(), back = Math.max(0, Math.min(6, Number(data && data.backDays) || 2)), first = addDays(t, -back);
     if (!viewDay || viewDay > t || viewDay < first) viewDay = t;
@@ -227,6 +260,7 @@
     c.appendChild(el('div', { class: 'lhb-head' }, [
       el('div', { class: 'lhb-day' }, [back ? prev : null, el('div', {}, [el('b', { text: dayName(d, t) }), el('small', { text: dateTxt })]), back ? next : null]),
       el('span', { class: 'lhb-streak' + (streak ? '' : ' zero'), text: streak ? '🔥 ' + streak + ' day streak' : 'Log anything to start a streak' })]));
+    var gb = goalBlock(); if (gb) c.appendChild(gb);
     if (d !== t) c.appendChild(el('div', { class: 'lhb-back', text: 'Filling in ' + dayName(d, t).toLowerCase() + '. Answers for a past day are marked as added later.' }));
     var groups = [['morning', 'After waking'], ['later', d === t ? 'Later today' : 'Through the day']];
     groups.forEach(function (g) {

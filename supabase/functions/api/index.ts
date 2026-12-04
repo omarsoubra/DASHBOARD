@@ -713,6 +713,7 @@ Deno.serve(async (req) => {
       case 'habitTick':          return habitTick(body);        // HABITS: client tick/untick, own key only
       case 'habitsCoachGet':     return habitsCoachGet(body);
       case 'habitsCoachSet':     return habitsCoachSet(body);
+      case 'goalCoachSet':       return goalCoachSet(body);
       case 'habitScoresGet':     return habitScoresGet(body);
       case 'checkinWeekGet':     return checkinWeekGet(body);
       case 'coachScorecard': return coachScorecard(body);
@@ -5004,7 +5005,16 @@ const COMM_POINTS = {
   weighin: { each: 1, perDay: 1, label: 'Weigh-in' },
   checkin: { each: 5, perDay: 1, label: 'Weekly check-in' },
   habit:   { each: 1, perDay: 5, label: 'Daily check-in answer' },   // Omar 2026-12-02: the Today habits count too (answers since 2026-12-04)
+  // Omar 2026-12-04 ("1"): pay for the results of the day and for taking part, not only for logging.
+  steps:   { each: 3, perDay: 1, label: 'Step goal hit' },
+  foodday: { each: 2, perDay: 1, label: 'Full day of food logged (3+ meals)' },
+  water:   { each: 1, perDay: 1, label: 'Water target hit' },
+  post:    { each: 2, perDay: 1, label: 'Shared a win' },
+  comment: { each: 1, perDay: 2, label: 'Commented on a post' },
+  liked:   { each: 1, perDay: 3, label: 'Someone liked your post' },
 } as const;
+const COMM_FOODDAY_MEALS = 3;      // meals logged in one day for it to count as a full day
+const COMM_STEP_FALLBACK = 8000;   // step goal for a client with no Apple Health history (they type their steps)
 type CommKind = keyof typeof COMM_POINTS;
 type CommDays = Partial<Record<CommKind, string[]>>;   // Sydney YYYY-MM-DD, one entry per logged thing
 
@@ -5079,9 +5089,40 @@ async function commEvents(keys: string[], clients: any[]): Promise<Record<string
     ids.length ? pagedRows(() => admin.from('meal_logs').select('client_id, logged_at, meal_name').in('client_id', ids).order('logged_at', { ascending: true })) : { data: [] },
     pagedRows(() => admin.from('weight_logs').select('client_key, logged_at').in('client_key', keys).order('logged_at', { ascending: true })),
     pagedRows(() => admin.from('check_ins').select('client_key, submitted_at').in('client_key', keys).order('submitted_at', { ascending: true })),
-    ids.length ? pagedRows(() => admin.from('habit_ticks').select('client_id, local_date').in('client_id', ids).order('id', { ascending: true })) : { data: [] },
+    ids.length ? pagedRows(() => admin.from('habit_ticks').select('client_id, local_date, habit_id, value').in('client_id', ids).order('id', { ascending: true })) : { data: [] },
   ]);
-  for (const r of (hb as any).data ?? []) if (r.local_date) push(idToKey[r.client_id], 'habit', String(r.local_date).slice(0, 10));   // table not there yet -> no rows, no points
+  const [hd, ps, cm] = await Promise.all([
+    ids.length ? pagedRows(() => admin.from('health_daily').select('client_id, day, steps').in('client_id', ids).order('day', { ascending: true })) : { data: [] },
+    pagedRows(() => admin.from('community_posts').select('id, client_key, author_kind, created_at, deleted_at').in('client_key', keys).order('id', { ascending: true })),
+    pagedRows(() => admin.from('community_comments').select('client_key, author_kind, created_at, deleted_at').in('client_key', keys).order('id', { ascending: true })),
+  ]);
+  // steps per day: Apple Health, or the number they typed into the daily check-in (the higher of the two)
+  const stepDay: Record<string, Record<string, number>> = {}, healthSteps: Record<string, number[]> = {};
+  const setStep = (key: string | undefined, d: string, n: number) => { if (key && Number.isFinite(n) && n >= 0) { const m = (stepDay[key] ??= {}); m[d] = Math.max(m[d] ?? 0, n); } };
+  for (const r of (hd as any).data ?? []) { const key = idToKey[r.client_id]; if (!key || r.steps == null) continue; (healthSteps[key] ??= []).push(Number(r.steps)); setStep(key, String(r.day).slice(0, 10), Number(r.steps)); }
+  for (const r of (hb as any).data ?? []) {
+    if (!r.local_date) continue;
+    const key = idToKey[r.client_id], d = String(r.local_date).slice(0, 10);
+    push(key, 'habit', d);   // table not there yet -> no rows, no points
+    if (r.habit_id === 'water' && r.value !== 'no') push(key, 'water', d);
+    if (r.habit_id === 'steps' && r.value != null) setStep(key, d, Number(r.value));
+  }
+  for (const [key, m] of Object.entries(stepDay)) {
+    const target = healthStepTarget(healthSteps[key] ?? [])?.steps ?? COMM_STEP_FALLBACK;
+    for (const [d, n] of Object.entries(m)) if (n >= target) push(key, 'steps', d);
+  }
+  const mealsPerDay: Record<string, Record<string, number>> = {};
+  for (const r of (ml as any).data ?? []) if (String(r.meal_name ?? '').trim() && idToKey[r.client_id]) { const m = (mealsPerDay[idToKey[r.client_id]] ??= {}), d = day(r.logged_at); m[d] = (m[d] ?? 0) + 1; }
+  for (const [key, m] of Object.entries(mealsPerDay)) for (const [d, n] of Object.entries(m)) if (n >= COMM_FOODDAY_MEALS) push(key, 'foodday', d);
+  // taking part: a deleted post or comment earns nothing, and neither does liking your own post
+  const postOwner: Record<string, string> = {};
+  for (const r of (ps as any).data ?? []) if (r.author_kind === 'client' && r.client_key && !r.deleted_at) { postOwner[String(r.id)] = r.client_key; push(keys.includes(r.client_key) ? r.client_key : undefined, 'post', day(r.created_at)); }
+  for (const r of (cm as any).data ?? []) if (r.author_kind === 'client' && r.client_key && !r.deleted_at) push(keys.includes(r.client_key) ? r.client_key : undefined, 'comment', day(r.created_at));
+  const postIds = Object.keys(postOwner).map(Number);
+  if (postIds.length) {
+    const rx = await pagedRows(() => admin.from('community_reactions').select('post_id, client_key, created_at').in('post_id', postIds).order('created_at', { ascending: true }));
+    for (const r of (rx as any).data ?? []) { const owner = postOwner[String(r.post_id)]; if (owner && r.client_key !== owner) push(owner, 'liked', day(r.created_at)); }
+  }
   for (const r of (wc as any).data ?? []) if (!r.revoked_at && r.status !== 'revoked') push(idToKey[r.client_id], 'workout', r.local_date || day(r.completed_at));
   for (const r of (ml as any).data ?? []) if (String(r.meal_name ?? '').trim()) push(idToKey[r.client_id], 'meal', day(r.logged_at));   // empty name = an undo marker
   for (const r of (wt as any).data ?? []) push(r.client_key, 'weighin', day(r.logged_at));
@@ -5251,6 +5292,7 @@ async function communityDelete(body: any) {
   if (r.author_kind !== 'client' || r.client_key !== c.key) return err('not_yours');
   const { error } = await admin.from(table).update({ deleted_at: new Date().toISOString(), deleted_by: 'author' }).eq('id', id);
   if (error) return err('write_failed');
+  COMM_BOARD = null;   // a deleted post or comment takes its points with it straight away
   return ok({ deleted: true });
 }
 
@@ -5311,6 +5353,7 @@ async function communityModDelete(body: any) {
   if (!r) return err('not_found');
   const { error } = await admin.from(table).update({ deleted_at: new Date().toISOString(), deleted_by: 'coach' }).eq('id', id);
   if (error) return err('write_failed');
+  COMM_BOARD = null;   // a deleted post or comment takes its points with it straight away
   return ok({ deleted: true });
 }
 async function communitySettingsPut(body: any) {
@@ -5364,7 +5407,7 @@ const HB_ID_RE = /^[a-z0-9_]{1,24}$/;
 const HB_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HB_WHEN = ['morning', 'later'];
 const HB_TYPES = ['tick', 'yesno', 'choice', 'number'];
-const HB_MAX = 12;
+const HB_MAX = 10;   // the client_habits table refuses a longer list
 type HbOption = { v: string; label: string; good?: boolean };
 type HbHabit = { id: string; label: string; when: string; type?: string; yes?: string; no?: string; options?: HbOption[]; unit?: string; goal?: number };
 const HB_SLEEP_H: HbOption[] = [{ v: 'u5', label: 'Under 5h', good: false }, { v: '5_6', label: '5–6h', good: false }, { v: '6_7', label: '6–7h', good: false }, { v: '7_8', label: '7–8h' }, { v: '8p', label: '8h+' }];
@@ -5552,6 +5595,68 @@ function hbStats(days: Record<string, HbDay>, today: string,
     week: { days: week, rows: grid, done: gDone, total: habits.length * elapsed, pct: habits.length && elapsed ? pct(gDone / (habits.length * elapsed)) : null },
   };
 }
+/** Pure. Weeks in a row (Monday to Sunday, Sydney) with a weekly check-in. This week not being in yet does not break it. */
+function hbCheckinStreak(checkinDays: string[], today: string): number {
+  const weeks = new Set(checkinDays.filter((d) => d && d <= today).map(hbMonday));
+  let w = hbMonday(today), n = 0;
+  if (!weeks.has(w)) w = hbAddDays(w, -7);
+  while (weeks.has(w) && n < 520) { n++; w = hbAddDays(w, -7); }
+  return n;
+}
+// ── GOAL ON THE CLIENT'S HOME (Omar 2026-12-04, "2"): the coach sets a goal weight (and a date if he wants one); the client
+// sees how far they have come and what is left. The goal weight defaults to the one on the client's record. Coach changes
+// live in the reserved coach row (checkin_drafts '_coach' / 'settings:goals'), so no new table.
+const GOAL_TS = 'settings:goals';
+type GoalSet = { target?: number; date?: string; off?: boolean };
+/** Pure (tests/habits.test.js). null = nothing to show. */
+function hbGoal(o: { start: number | null; target: number | null; current: number | null; weighedOn: string | null; date: string | null; today: string }) {
+  const start = Number(o.start), target = Number(o.target);
+  if (!(start > 0) || !(target > 0) || Math.abs(target - start) < 0.5) return null;
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  const lose = target < start, current = o.current != null && Number(o.current) > 0 ? Number(o.current) : start;
+  const total = Math.abs(target - start), moved = lose ? start - current : current - start;
+  const reached = lose ? current <= target : current >= target;
+  const date = o.date && HB_DATE_RE.test(o.date) ? o.date : null;
+  const daysLeft = date ? Math.round((Date.parse(date + 'T12:00:00Z') - Date.parse(o.today + 'T12:00:00Z')) / 86400000) : null;
+  return { dir: lose ? 'lose' : 'gain', start: r1(start), target: r1(target), current: r1(current), weighedOn: o.current != null ? o.weighedOn : null,
+    moved: r1(Math.max(0, moved)), toGo: reached ? 0 : r1(Math.abs(target - current)), pct: Math.round(Math.max(0, Math.min(1, moved / total)) * 100), reached,
+    date, daysLeft: daysLeft != null && daysLeft >= 0 ? daysLeft : null };
+}
+async function hbGoalSets(): Promise<Record<string, GoalSet>> {
+  const { data } = await admin.from('checkin_drafts').select('draft').eq('client_key', COACH_SETTINGS_KEY).eq('checkin_ts', GOAL_TS).maybeSingle();
+  try { const o = JSON.parse(data?.draft || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
+}
+/** The goal card for one client: coach setting first, then the client's record (roster, then the clients table). */
+async function hbGoalFor(c: { id: string; key: string }, today: string) {
+  const [sets, rec, snap, last, first] = await Promise.all([
+    hbGoalSets(),
+    admin.from('clients').select('start_weight, goal_weight').eq('id', c.id).maybeSingle(),
+    admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1).maybeSingle(),
+    admin.from('weight_logs').select('logged_at, weight_kg').eq('client_key', c.key).order('logged_at', { ascending: false }).limit(1),
+    admin.from('weight_logs').select('logged_at, weight_kg').eq('client_key', c.key).order('logged_at', { ascending: true }).limit(1),
+  ]);
+  const set: GoalSet = sets[c.key] ?? {};
+  const ros = (Array.isArray(snap.data?.roster_json) ? snap.data.roster_json : []).find((x: any) => String(x?.storageKey ?? '').toLowerCase() === c.key) ?? {};
+  const num = (...v: unknown[]) => { for (const x of v) { const n = Number(x); if (n > 0) return n; } return null; };
+  const lw = (last.data ?? [])[0], fw = (first.data ?? [])[0];
+  const recordTarget = num(ros.goalWeight, rec.data?.goal_weight);
+  const goal = set.off ? null : hbGoal({ start: num(ros.startWeight, rec.data?.start_weight, fw?.weight_kg), target: num(set.target, recordTarget),
+    current: num(lw?.weight_kg), weighedOn: lw?.logged_at ? sydneyDate(Date.parse(lw.logged_at)) : null, date: set.date ?? null, today });
+  return { goal, set, recordTarget };
+}
+async function goalCoachSet(body: any) {
+  const c = await hbCoachClient(body); if (c instanceof Response) return c;
+  const today = sydneyDate(Date.now()), next: GoalSet = {};
+  if (body?.target != null && body.target !== '') { const n = Number(body.target); if (!Number.isFinite(n) || n < 25 || n > 400) return err('bad_target'); next.target = Math.round(n * 10) / 10; }
+  if (body?.date != null && body.date !== '') { const d = String(body.date); if (!HB_DATE_RE.test(d) || Number.isNaN(Date.parse(d + 'T12:00:00Z')) || d < today || d > hbAddDays(today, 730)) return err('bad_date'); next.date = d; }
+  if (body?.off === true) next.off = true;
+  const sets = await hbGoalSets();
+  if (Object.keys(next).length) sets[c.key] = next; else delete sets[c.key];
+  const { error } = await admin.from('checkin_drafts').upsert({ client_key: COACH_SETTINGS_KEY, checkin_ts: GOAL_TS, action: 'settings',
+    for_coach: [], draft: JSON.stringify(sets), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'client_key,checkin_ts' });
+  if (error) return err('write_failed');
+  return ok({ storageKey: c.key, ...(await hbGoalFor(c, today)) });
+}
 async function hbPlanned(): Promise<Record<string, number>> {
   const { data } = await admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1).maybeSingle();
   const out: Record<string, number> = {};
@@ -5601,7 +5706,8 @@ async function hbReport(clients: { id: string; key: string }[] | null, today: st
     if (r.done_at && syd(r.done_at) > date) (x.late ??= {})[id] = true;
   }
   for (const r of wl.data ?? []) at(r.client_key, syd(r.logged_at)).weigh = true;
-  for (const r of ci.data ?? []) at(r.client_key, syd(r.submitted_at)).weigh = true;
+  const ciDays: Record<string, string[]> = {};
+  for (const r of ci.data ?? []) { const d = syd(r.submitted_at); at(r.client_key, d).weigh = true; (ciDays[r.client_key] ??= []).push(d); }
   const mealsBy: Record<string, any[]> = {};
   for (const r of ml.data ?? []) (mealsBy[r.client_id] ??= []).push(r);
   for (const [cid, rows] of Object.entries(mealsBy)) for (const d of foodLogDays(rows)) at(keyById[cid], d.day).meal = true;   // undo markers cancel
@@ -5625,7 +5731,7 @@ async function hbReport(clients: { id: string; key: string }[] | null, today: st
         const k = hbAutoShow(dd[d], h.id); if (k !== null) known[d][h.id] = k;
       }
     }
-    out[c.key] = { habits, isDefault: !habitsOf[c.key], ticks: recent, auto, answers, known, backDays: HB_TICK_BACK_DAYS, stepTarget: target, ...s };
+    out[c.key] = { habits, isDefault: !habitsOf[c.key], ticks: recent, auto, answers, known, backDays: HB_TICK_BACK_DAYS, stepTarget: target, checkinStreak: hbCheckinStreak(ciDays[c.key] ?? [], today), ...s };
   }
   return out;
 }
@@ -5638,7 +5744,7 @@ async function habitsGet(body: any) {
   const today = sydneyDate(Date.now());
   const r = (await hbReport([{ id: gate.clientId, key }], today, HB_LOOKBACK_DAYS))[key];
   if (!r) return err('read_failed');
-  return ok({ today, ...r });
+  return ok({ today, ...r, goal: (await hbGoalFor({ id: gate.clientId, key }, today)).goal });
 }
 async function habitTick(body: any) {
   const v = await verifyClientToken(body?.token, body?.storageKey);
@@ -5679,7 +5785,8 @@ async function hbCoachClient(body: any): Promise<{ id: string; key: string } | R
 async function habitsCoachGet(body: any) {
   const c = await hbCoachClient(body); if (c instanceof Response) return c;
   const today = sydneyDate(Date.now());
-  return ok({ today, storageKey: c.key, defaults: HB_DEFAULT, library: HB_LIBRARY, max: HB_MAX, ...(await hbReport([c], today, HB_LOOKBACK_DAYS))[c.key] });
+  const g = await hbGoalFor(c, today);
+  return ok({ today, storageKey: c.key, defaults: HB_DEFAULT, library: HB_LIBRARY, max: HB_MAX, ...(await hbReport([c], today, HB_LOOKBACK_DAYS))[c.key], goal: g.goal, goalSet: g.set, goalRecordTarget: g.recordTarget });
 }
 async function habitsCoachSet(body: any) {
   const c = await hbCoachClient(body); if (c instanceof Response) return c;

@@ -18,6 +18,7 @@ const INIT = (opts) => String.raw`
   var today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   window.__h.today = today;
   var H = { ok: true, today: today, isDefault: true, stepTarget: 9500, streak: 12, activeToday: false,
+    goal: { dir: 'lose', start: 95, target: 85, current: 91.8, weighedOn: today, moved: 3.2, toGo: 6.8, pct: 32, reached: false, date: '2027-02-01', daysLeft: 59 }, checkinStreak: 4,
     habits: [{ id: 'water', label: 'Drink 500 ml of water', when: 'morning' }, { id: 'weigh', label: 'Weigh in', when: 'morning' },
              { id: 'steps', label: 'Hit your step target', when: 'later' }, { id: 'protein', label: 'Hit your protein target', when: 'later' },
              { id: 'sleep', label: '7+ hours sleep last night', when: 'later' }],
@@ -106,6 +107,10 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
       return order === '|After waking,water,weigh,|Later today,steps,protein,sleep'; })()`), await page.eval(`[].slice.call(document.querySelectorAll('#lhb-today > *')).map(function (k) { return k.getAttribute('data-habit') || k.className; }).join(',')`));
     t('flame streak "12 day streak"', /🔥 12 day streak/.test(today || ''), today);
     t('"0 of 5 answered"', /0 of 5 answered/.test(today || ''));
+    const goal = await txt(page, '#lhb-goal');
+    t('goal block: "6.8 kg to go", goal 85 kg with 59 days left, start and now', /6\.8 kg to go/.test(goal || '') && /Goal 85 kg · 59 days left/.test(goal) && /Start 95 kg/.test(goal) && /Now 91\.8 kg/.test(goal), goal);
+    t('progress bar filled to 32% and styled (not a bare line of text)', await page.eval(`(function () { var b = document.querySelector('#lhb-goal .lhb-goal-bar'), i = b && b.querySelector('i'); if (!i) return false; var w = i.getBoundingClientRect().width / b.getBoundingClientRect().width; return Math.abs(w - 0.32) < 0.02 && getComputedStyle(b).borderRadius !== '0px' && b.getBoundingClientRect().height >= 6; })()`));
+    t('"4 weeks checked in a row"', /4 weeks checked in a row/.test(goal || ''));
     const score = await txt(page, '#lhb-score');
     t('score ring 63 of 100 + "▲ 6 vs last week"', /63/.test(score || '') && /of 100/.test(score) && /▲ 6 vs last week/.test(score), score);
     t('4 parts: workouts 3 of 4, meals 5 of 7 days, habits 70%, steps 8.9k / 9.5k', /3 of 4/.test(score) && /5 of 7 days/.test(score) && /70% done/.test(score) && /8\.9k \/ 9\.5k/.test(score), score);
