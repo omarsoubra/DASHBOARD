@@ -49,6 +49,7 @@ const INIT = String.raw`
     else if (b.type === 'communityDelete') { S.comments = S.comments.filter(function (c) { return c.id !== b.commentId; }); r = { ok: true, deleted: true }; }
     else if (b.type === 'clientWeekGet') r = { ok: false, error: 'not_in_test' };
     else if (b.type === 'healthSelfStatus') r = { ok: true, connected: false, days: [] };
+    else if (b.type === 'habitsGet') r = { ok: true, today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()), habits: [{ id: 'water', label: 'Drink water', when: 'morning' }], ticks: {}, auto: {}, streak: 0, score: 10, delta: 0, parts: {}, week: { days: [], rows: [] } };
     return new Promise(function (res) { setTimeout(function () { res(new Response(JSON.stringify(r), { status: 200, headers: { 'Content-Type': 'application/json' } })); }, 30); });
   };
   window.confirm = function () { return true; };
@@ -138,6 +139,9 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('Delete sends communityDelete for that comment only', (await last('communityDelete')).commentId === 100 && !(await last('communityDelete')).postId);
     await click('#lic-view .back'); await wait(300);
     t('Back closes the view and the page scrolls again', await page.eval(`document.getElementById('lic-view').hidden && document.documentElement.style.overflow === ''`));
+    const rank = await q('#lhb-rank');
+    t('Home shows a "This month" tile with the client\'s points, and tapping it opens Community', /This month/.test(rank || '') && /\d+ pts/.test(rank || ''), rank);
+    if (rank) { await click('#lhb-rank'); await wait(300); t('...the tile opens the Community view', await page.eval(`!document.getElementById('lic-view').hidden`)); await click('#lic-view .back'); await wait(200); }
     // the Community tab in the bottom bar
     const nav = await page.eval(`[].map.call(document.querySelectorAll('#cv2-nav button'), function (b) { return b.textContent.trim(); })`);
     t('bottom bar has a Community tab, sixth button, just before Coach', nav.length === 6 && nav[4] === 'Community' && nav[5] === 'Coach', nav);

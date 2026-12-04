@@ -51,17 +51,53 @@
       '.lhb-head small{display:block;font-size:12.5px;color:var(--c-muted,#5d636b);font-weight:600;margin-top:1px}',
       '.lhb-streak{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;background:var(--c-tint,#fff3ed);border:1px solid var(--c-edge,#fbd5c5);color:var(--c-ink,#b23d17);font-size:12.5px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}',
       '.lhb-streak.zero{background:var(--c-surface2,#f5f3ef);border-color:var(--c-line,#e7e2d9);color:var(--c-muted,#5d636b);font-weight:700}',
-      '.lhb-goal{margin:12px 0 4px;padding:12px 14px;border-radius:14px;background:var(--c-surface2,#f5f3ef);border:1px solid var(--c-line,#e7e2d9)}',
-      '.lhb-goal-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}',
-      '.lhb-goal-top b{font-size:17px;font-weight:800;color:var(--c-text,#16181b);font-variant-numeric:tabular-nums}',
-      '.lhb-goal-top span{font-size:12.5px;color:var(--c-muted,#5d636b);text-align:right}',
-      '.lhb-goal-bar{height:8px;border-radius:999px;background:var(--c-line,#e7e2d9);margin:10px 0 6px;overflow:hidden}',
+      '.lhb-top{display:flex;align-items:center;gap:14px}',
+      '.lhb-tring{position:relative;flex:0 0 auto;width:84px;height:84px}.lhb-tring svg{width:84px;height:84px;transform:rotate(-90deg)}',
+      '.lhb-tring b{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}',
+      '.lhb-tring b small{font-size:11px;font-weight:700;color:var(--c-muted,#5d636b);letter-spacing:0;margin-top:3px}',
+      '.lhb-top-t{flex:1 1 auto;min-width:0;display:grid;gap:3px}',
+      '.lhb-top-h{display:flex;align-items:center;justify-content:space-between;gap:8px}.lhb-top-h b{font-size:19px;font-weight:800;letter-spacing:-.02em}',
+      '.lhb-top-s{font-size:13.5px;font-weight:600;color:var(--c-muted,#5d636b);line-height:1.35}',
+      '.lhb-top-w{font-size:12.5px;font-weight:700;color:var(--c-ink,#b23d17)}.lhb-top-w.wait{color:var(--c-warn,#9a5b00)}',
+      '.lhb-go{display:block;width:100%;min-height:50px;margin:14px 0 0;padding:12px 14px;border:0;border-radius:14px;background:var(--c-accent,#e8542e)!important;color:#fff!important;font:800 16px/1.2 inherit!important;letter-spacing:-.01em;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+      '.lhb-go:active{transform:scale(.985)}',
+      '.lhb-go.done{background:var(--c-surface2,#f5f3ef)!important;color:var(--c-text,#16181c)!important;font-weight:700;min-height:44px}',
+      '.lhb-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.lhb-tiles[data-n="1"]{grid-template-columns:1fr}',
+      '.lhb-tile{display:block;min-width:0;text-align:left;padding:12px 13px;border-radius:14px;background:var(--c-surface2,#f5f3ef)!important;border:0;margin:0;font:inherit;color:var(--c-text,#16181c)!important;-webkit-appearance:none;appearance:none;box-shadow:none!important}',
+      'button.lhb-tile{cursor:pointer;-webkit-tap-highlight-color:transparent}',
+      '.lhb-tile span{display:block;font-size:12px;font-weight:600;color:var(--c-muted,#5d636b);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.lhb-tile b{display:block;font-size:18px;font-weight:800;letter-spacing:-.02em;margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.lhb-tile small{display:block;font-size:12px;font-weight:600;color:var(--c-muted,#5d636b);margin-top:6px;line-height:1.3}',
+      '.lhb-goal-bar{height:6px;border-radius:999px;background:var(--c-line,#e7e2d9);margin:8px 0 0;overflow:hidden}',
       '.lhb-goal-bar i{display:block;height:100%;border-radius:999px;background:var(--c-accent,#e8552d);min-width:4px}',
       '.lhb-goal.done .lhb-goal-bar i{background:#2e9e5b}',
-      '.lhb-goal-ends{display:flex;justify-content:space-between;font-size:12px;color:var(--c-muted,#5d636b);font-variant-numeric:tabular-nums}',
-      '.lhb-goal-ends b{color:var(--c-text,#16181b);font-weight:700}',
-      '.lhb-goal-wk{margin-top:8px;font-size:12.5px;font-weight:700;color:var(--c-ink,#b23d17)}',
-      '.lhb-goal.solo{padding:10px 14px}.lhb-goal.solo .lhb-goal-wk{margin-top:0}',
+      '.lhb-more{margin-top:12px;border-top:1px solid var(--c-line,#e7e2d9)}',
+      '.lhb-more summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none;-webkit-tap-highlight-color:transparent}.lhb-more summary::-webkit-details-marker{display:none}',
+      '.lhb-more summary b{font-size:14px;font-weight:800}.lhb-more summary span{margin-left:auto;font-size:13px;font-weight:700;color:var(--c-muted,#5d636b);font-variant-numeric:tabular-nums}',
+      '.lhb-more summary i{font-style:normal;font-size:18px;color:var(--c-dim,#8a8d93);transition:transform .15s}.lhb-more[open] summary i{transform:rotate(90deg)}',
+      '.lhb-more .lhb-card{border:0;box-shadow:none;padding:4px 0 6px;background:none}',
+      '.lhb-more .lhb-wk{border-top:0;margin-top:6px;padding-top:0}',
+      /* the check-in flow */
+      '#lhb-flow{position:fixed;inset:0;z-index:2147482300;background:var(--c-bg,#f4f1ea);color:var(--c-text,#16181c);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 12px) 18px calc(env(safe-area-inset-bottom,0px) + 14px);font-family:inherit;overflow-y:auto;-webkit-overflow-scrolling:touch}',
+      '.lhb-f-top{display:flex;align-items:center;gap:12px}',
+      '.lhb-f-x{flex:0 0 auto;width:40px;height:40px;border-radius:50%!important;border:0;background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c)!important;font:400 26px/1 inherit;padding:0;margin:0;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer}',
+      '.lhb-segs{flex:1 1 auto;display:flex;gap:4px}.lhb-segs i{flex:1 1 0;height:5px;border-radius:999px;background:var(--c-line2,#d9d2c7)}.lhb-segs i.on{background:var(--c-accent,#e8542e)}.lhb-segs i.cur{background:var(--c-text,#16181c)}',
+      '.lhb-f-n{flex:0 0 auto;font-size:13px;font-weight:700;color:var(--c-muted,#5d636b);font-variant-numeric:tabular-nums}',
+      '.lhb-f-day{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:14px;text-align:center}.lhb-f-day b{display:block;font-size:14px;font-weight:800}.lhb-f-day small{display:block;font-size:12px;font-weight:600;color:var(--c-muted,#5d636b)}',
+      '.lhb-f-body{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:18px 0;max-width:520px;width:100%;margin:0 auto}',
+      '.lhb-f-q{font-size:27px;font-weight:800;letter-spacing:-.025em;line-height:1.2}',
+      '#lhb-flow .lhb-q{padding:0;border:0}#lhb-flow .lhb-qh .lhb-lbl{display:none}',
+      '#lhb-flow .lhb-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0}#lhb-flow .lhb-opts[data-n="3"]{grid-template-columns:1fr}',
+      '#lhb-flow .lhb-opt{min-height:72px;border-radius:18px;font-size:17px;font-weight:700;padding:12px;flex:none}#lhb-flow .lhb-opts[data-n="3"] .lhb-opt{min-height:60px}',
+      '#lhb-flow .lhb-row{min-height:72px;border:1.5px solid var(--c-line2,#d9d2c7);border-radius:18px!important;background:var(--c-surface,#fff)!important;padding:12px 16px}#lhb-flow .lhb-row .lhb-lbl{font-size:17px;font-weight:700}',
+      '#lhb-flow .lhb-row.on{border-color:var(--c-ok,#0f7a48)}',
+      '#lhb-flow .lhb-num input{flex:1 1 auto;height:64px;border-radius:18px;font-size:26px;font-weight:800;padding:0 18px}#lhb-flow .lhb-unit{font-size:16px}',
+      '#lhb-flow .lhb-auto{font-size:14px;padding:6px 12px}',
+      '.lhb-f-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:520px;width:100%;margin:0 auto}.lhb-f-foot .lhb-go{margin:0;flex:1 1 auto}',
+      '.lhb-f-link{flex:0 0 auto;white-space:nowrap;min-height:44px;padding:8px 6px;border:0;background:none!important;color:var(--c-muted,#5d636b)!important;font:700 15px/1 inherit;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer}',
+      '.lhb-f-end{display:grid;justify-items:center;gap:8px;text-align:center}.lhb-f-end b{font-size:28px;font-weight:800;letter-spacing:-.025em}.lhb-f-end span{font-size:16px;font-weight:700;color:var(--c-ink,#b23d17)}.lhb-f-end small{font-size:13px;font-weight:600;color:var(--c-muted,#5d636b)}',
+      '.lhb-f-tick{width:84px;height:84px;border-radius:50%;background:var(--c-ok,#0f7a48);display:grid;place-items:center;margin-bottom:8px;animation:lhbpop .35s cubic-bezier(.2,1.4,.4,1)}.lhb-f-tick svg{width:42px;height:42px}',
+      '@keyframes lhbpop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}@media (prefers-reduced-motion:reduce){.lhb-f-tick{animation:none}}',
       '.lhb-group{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--c-muted,#5d636b);margin:12px 2px 4px}',
       '.lhb-row{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:8px 4px;border:0;border-top:1px solid var(--c-line,#e7e2d9);-webkit-appearance:none;appearance:none;background:none!important;border-radius:0!important;box-shadow:none!important;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}',
       '.lhb-group + .lhb-row{border-top:0}',
@@ -222,60 +258,147 @@
     q.appendChild(row);
     return q;
   }
-  // Goal set by the coach (kg to go, how far they have come, days left if there is a date) and weeks checked in a row.
-  function goalBlock() {
-    var g = data && data.goal, cs = Number(data && data.checkinStreak) || 0;
-    if (!g && cs < 2) return null;
+  // ── Home (2026-12-05 redesign, Omar: "not a chore"): one card that says where today stands and one button. The questions
+  // live in a full-screen flow, one per screen. The week grid and the score sit behind "This week".
+  function dayState(d) {
+    var habits = (data && data.habits) || [], ans = ansMap(d), known = knownMap(d);
+    var done = habits.filter(function (h) { return ans[h.id] != null || known[h.id] != null; }).length;
+    var ask = habits.filter(function (h) { return known[h.id] == null || ans[h.id] != null; });        // what the app cannot fill in by itself
+    return { habits: habits, ans: ans, known: known, done: done, total: habits.length, ask: ask, left: ask.filter(function (h) { return ans[h.id] == null; }).length };
+  }
+  function ringEl(n, total, size) {
+    var R = size / 2 - 7, C = 2 * Math.PI * R, f = total ? Math.max(0, Math.min(1, n / total)) : 0, all = total > 0 && n >= total;
+    var ring = svg('svg', { viewBox: '0 0 ' + size + ' ' + size, 'aria-hidden': 'true' });
+    ring.appendChild(svg('circle', { cx: size / 2, cy: size / 2, r: R, fill: 'none', stroke: 'var(--c-sunk,#ebe7e0)', 'stroke-width': 8 }));
+    if (f > 0) ring.appendChild(svg('circle', { cx: size / 2, cy: size / 2, r: R, fill: 'none', stroke: all ? 'var(--c-ok,#0f7a48)' : 'var(--c-accent,#e8542e)', 'stroke-width': 8,
+      'stroke-linecap': 'round', 'stroke-dasharray': (C * f).toFixed(1) + ' ' + C.toFixed(1) }));
+    return el('div', { class: 'lhb-tring', role: 'img', 'aria-label': n + ' of ' + total + ' done today' }, [ring, el('b', {}, [String(n), el('small', { text: 'of ' + total })])]);
+  }
+  function ordinal(n) { var v = n % 100, s = ['th', 'st', 'nd', 'rd']; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+  function tiles() {
+    var g = data && data.goal, out = [];
     var kg = function (n) { return (Math.round(Number(n) * 10) / 10) + ' kg'; };
     var stale = function (d) { return (Date.parse(today() + 'T12:00:00Z') - Date.parse(d + 'T12:00:00Z')) / 864e5 > 14; };   // a weight older than two weeks is not "now"
-    var box = el('div', { class: 'lhb-goal' + (g && g.reached ? ' done' : '') + (g ? '' : ' solo'), id: 'lhb-goal' });
     if (g) {
       var left = g.daysLeft == null ? '' : g.daysLeft === 0 ? ' · due today' : ' · ' + g.daysLeft + ' day' + (g.daysLeft === 1 ? '' : 's') + ' left';
-      box.appendChild(el('div', { class: 'lhb-goal-top' }, [
-        el('b', { text: g.reached ? 'Goal reached' : kg(g.toGo) + ' to go' }),
-        el('span', { text: 'Goal ' + kg(g.target) + left })]));
       var bar = el('div', { class: 'lhb-goal-bar', role: 'img', 'aria-label': g.pct + ' percent of the way to your goal' }), fill = el('i');
-      fill.style.width = Math.max(0, Math.min(100, Number(g.pct) || 0)) + '%';
-      bar.appendChild(fill); box.appendChild(bar);
-      box.appendChild(el('div', { class: 'lhb-goal-ends' }, [
-        el('span', { text: 'Start ' + kg(g.start) }),
-        el('b', { text: !g.weighedOn ? 'Weigh in to see your progress' : stale(g.weighedOn) ? 'Last weigh-in ' + kg(g.current) + ' · weigh in to update' : 'Now ' + kg(g.current) }),
-        el('span', { text: kg(g.target) })]));
+      fill.style.width = Math.max(0, Math.min(100, Number(g.pct) || 0)) + '%'; bar.appendChild(fill);
+      out.push(el('div', { class: 'lhb-tile lhb-goal' + (g.reached ? ' done' : ''), id: 'lhb-goal' }, [
+        el('span', { text: 'Goal ' + kg(g.target) + left }),
+        el('b', { text: g.reached ? 'Goal reached' : kg(g.toGo) + ' to go' }), bar,
+        el('small', { text: !g.weighedOn ? 'Weigh in to see your progress' : stale(g.weighedOn) ? 'Last weigh-in ' + kg(g.current) + ' · weigh in to update' : 'Start ' + kg(g.start) + ' · now ' + kg(g.current) })]));
     }
-    if (cs >= 2) box.appendChild(el('div', { class: 'lhb-goal-wk', text: cs + ' weeks checked in a row' }));
-    return box;
+    var c = null; try { c = window.LockedInCommunity && window.LockedInCommunity.summary ? window.LockedInCommunity.summary() : null; } catch (e) {}
+    if (c) {
+      var t = el('button', { type: 'button', class: 'lhb-tile lhb-rank', id: 'lhb-rank', on: { click: function () { try { window.LockedInCommunity.open(); } catch (e) {} } } }, [
+        el('span', { text: 'This month' }),
+        el('b', { text: (c.joined && c.rank ? ordinal(c.rank) + ' · ' : '') + c.points + ' pts' }),
+        el('small', { text: !c.joined ? 'Join the leaderboard ›' : c.ahead ? c.ahead.gap + ' behind ' + c.ahead.name + ' ›' : c.rank === 1 ? 'Top of the board ›' : 'See the leaderboard ›' })]);
+      out.push(t);
+    }
+    return out.length ? el('div', { class: 'lhb-tiles', 'data-n': String(out.length) }, out) : null;
   }
   function todayCard() {
-    var t = today(), back = Math.max(0, Math.min(6, Number(data && data.backDays) || 2)), first = addDays(t, -back);
-    if (!viewDay || viewDay > t || viewDay < first) viewDay = t;
-    var d = viewDay, habits = (data && data.habits) || [], ans = ansMap(d), known = knownMap(d);
-    var c = el('div', { class: 'lhb-card', id: 'lhb-today', 'data-day': d });
-    var anyToday = habits.some(function (h) { return ansMap(t)[h.id] != null || knownMap(t)[h.id] != null; });
+    var t = today(), st = dayState(t), cs = Number(data && data.checkinStreak) || 0;
+    var c = el('div', { class: 'lhb-card', id: 'lhb-today', 'data-day': t });
     var streak = Number(data && data.streak) || 0;
-    if (data && data.today === t && !data.activeToday && anyToday) streak += 1;   // the first answer of the day starts today's link
-    var dateTxt = ''; try { dateTxt = new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'short' }); } catch (e) {}
+    if (data && data.today === t && !data.activeToday && st.done) streak += 1;   // the first answer of the day starts today's link
+    var allDone = st.total > 0 && st.done >= st.total, waiting = queue().length;
+    var sub = allDone ? 'All done. Nice work.' : st.done + ' of ' + st.total + ' done' + (st.left ? ' · ' + st.left + ' quick question' + (st.left === 1 ? '' : 's') + ' left' : '');
+    c.appendChild(el('div', { class: 'lhb-top' }, [
+      ringEl(st.done, st.total, 84),
+      el('div', { class: 'lhb-top-t' }, [
+        el('div', { class: 'lhb-top-h' }, [el('b', { text: 'Today' }),
+          el('span', { class: 'lhb-streak' + (streak ? '' : ' zero'), text: streak ? '🔥 ' + streak + ' day streak' : 'No streak yet' })]),
+        el('span', { class: 'lhb-top-s', id: 'lhb-count', text: sub }),
+        cs >= 2 ? el('span', { class: 'lhb-top-w', text: cs + ' weeks checked in a row' }) : null,
+        waiting ? el('span', { class: 'lhb-top-w wait', text: 'Saving when you’re back online' }) : null])]));
+    var ro = readOnly();
+    var go = el('button', { type: 'button', class: 'lhb-go' + (allDone ? ' done' : ''), id: 'lhb-go',
+      text: ro ? 'See today’s answers' : allDone ? 'Change an answer' : st.done > st.total - st.left || st.left < st.ask.length ? 'Finish check-in · ' + st.left + ' left' : 'Start daily check-in · 20 seconds' });
+    go.addEventListener('click', function () { openFlow(t); });
+    c.appendChild(go);
+    var tl = tiles(); if (tl) c.appendChild(tl);
+    // looking back: the week grid and the 7-day score, closed until asked for
+    var wk = weekGrid(t), sc = scoreCard();
+    if (wk || sc) {
+      var d = Number(data.delta) || 0;
+      var det = el('details', { class: 'lhb-more', id: 'lhb-more' }, [el('summary', {}, [el('b', { text: 'This week' }),
+        typeof data.score === 'number' ? el('span', { text: 'Score ' + Math.round(data.score) + (d ? (d > 0 ? ' ▲ ' : ' ▼ ') + Math.abs(d) : '') }) : null, el('i', { 'aria-hidden': 'true', text: '›' })])]);
+      if (MORE_OPEN) det.setAttribute('open', '');
+      det.addEventListener('toggle', function () { MORE_OPEN = det.open; });
+      if (sc) det.appendChild(sc);
+      if (wk) det.appendChild(wk);
+      c.appendChild(det);
+    }
+    return c;
+  }
+  var MORE_OPEN = false;
+
+  // ── the daily check-in: one question per screen, tap and it moves on ──
+  var FLOW = { open: false, day: null, ids: [], i: 0, end: false, t: 0 };
+  function openFlow(d) {
+    var st = dayState(d), ids = st.ask.map(function (h) { return h.id; });
+    if (!ids.length) ids = st.habits.map(function (h) { return h.id; });
+    var first = 0; for (var k = 0; k < ids.length; k++) { if (st.ans[ids[k]] == null) { first = k; break; } }
+    FLOW = { open: true, day: d, ids: ids, i: first, end: false, t: 0 };
+    document.documentElement.style.overflow = 'hidden';
+    drawFlow();
+  }
+  function closeFlow() {
+    clearTimeout(FLOW.t); FLOW.open = false;
+    var v = document.getElementById('lhb-flow'); if (v) v.remove();
+    document.documentElement.style.overflow = '';
+    render();
+  }
+  function flowStep(n) {
+    clearTimeout(FLOW.t);
+    var i = FLOW.i + n;
+    if (i < 0) return;
+    if (i >= FLOW.ids.length) { FLOW.end = true; } else { FLOW.i = i; FLOW.end = false; }
+    drawFlow();
+  }
+  function drawFlow() {
+    if (!FLOW.open) return;
+    var t = today(), d = FLOW.day, st = dayState(d), back = Math.max(0, Math.min(6, Number(data && data.backDays) || 2)), first = addDays(t, -back), ro = readOnly();
+    var v = document.getElementById('lhb-flow');
+    if (!v) { v = el('div', { id: 'lhb-flow', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Daily check-in' }); document.body.appendChild(v); }
+    v.innerHTML = ''; v.setAttribute('data-day', d);
+    var segs = el('div', { class: 'lhb-segs', 'aria-hidden': 'true' }, FLOW.ids.map(function (id, k) { return el('i', { class: st.ans[id] != null ? 'on' : (k === FLOW.i && !FLOW.end ? 'cur' : '') }); }));
+    v.appendChild(el('div', { class: 'lhb-f-top' }, [
+      el('button', { type: 'button', class: 'lhb-f-x', id: 'lhb-flow-close', 'aria-label': 'Close', text: '×', on: { click: closeFlow } }), segs,
+      el('span', { class: 'lhb-f-n', text: FLOW.end ? 'Done' : (FLOW.i + 1) + ' of ' + FLOW.ids.length })]));
+    // which day: today, or one of the last few (answers for a past day are marked as added later)
     var prev = el('button', { type: 'button', class: 'lhb-pg', 'data-day-step': '-1', 'aria-label': 'The day before', text: '‹' });
     var next = el('button', { type: 'button', class: 'lhb-pg', 'data-day-step': '1', 'aria-label': 'The day after', text: '›' });
-    if (d <= first) prev.setAttribute('disabled', ''); else prev.addEventListener('click', function () { viewDay = addDays(d, -1); render(); });
-    if (d >= t) next.setAttribute('disabled', ''); else next.addEventListener('click', function () { viewDay = addDays(d, 1); render(); });
-    c.appendChild(el('div', { class: 'lhb-head' }, [
-      el('div', { class: 'lhb-day' }, [back ? prev : null, el('div', {}, [el('b', { text: dayName(d, t) }), el('small', { text: dateTxt })]), back ? next : null]),
-      el('span', { class: 'lhb-streak' + (streak ? '' : ' zero'), text: streak ? '🔥 ' + streak + ' day streak' : 'Log anything to start a streak' })]));
-    var gb = goalBlock(); if (gb) c.appendChild(gb);
-    if (d !== t) c.appendChild(el('div', { class: 'lhb-back', text: 'Filling in ' + dayName(d, t).toLowerCase() + '. Answers for a past day are marked as added later.' }));
-    var groups = [['morning', 'After waking'], ['later', d === t ? 'Later today' : 'Through the day']];
-    groups.forEach(function (g) {
-      var list = habits.filter(function (h) { return h.when === g[0]; }); if (!list.length) return;
-      c.appendChild(el('div', { class: 'lhb-group', text: g[1] }));
-      list.forEach(function (h) { c.appendChild(questionRow(h, d, ans, known)); });
-    });
-    var n = habits.filter(function (h) { return ans[h.id] != null || known[h.id] != null; }).length;
-    var waiting = queue().length;
-    c.appendChild(el('div', { class: 'lhb-foot' }, [
-      el('span', { text: n + ' of ' + habits.length + ' answered' + (n && n === habits.length ? ' · nice work' : '') }),
-      waiting ? el('span', { class: 'wait', text: 'Saving when you’re back online' }) : null]));
-    var wk = weekGrid(t); if (wk) c.appendChild(wk);
-    return c;
+    if (d <= first) prev.setAttribute('disabled', ''); else prev.addEventListener('click', function () { openFlow(addDays(d, -1)); });
+    if (d >= t) next.setAttribute('disabled', ''); else next.addEventListener('click', function () { openFlow(addDays(d, 1)); });
+    var dateTxt = ''; try { dateTxt = new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'short' }); } catch (e) {}
+    v.appendChild(el('div', { class: 'lhb-f-day' }, [back ? prev : null, el('div', {}, [el('b', { text: dayName(d, t) }), el('small', { text: d === t ? dateTxt : dateTxt + ' · marked as added later' })]), back ? next : null]));
+    var body = el('div', { class: 'lhb-f-body' });
+    v.appendChild(body);
+    if (FLOW.end) {
+      var mine = FLOW.ids.filter(function (id) { return st.ans[id] != null; }).length, pts = Math.min(5, Object.keys(st.ans).length);
+      var streak = Number(data && data.streak) || 0; if (data && data.today === t && !data.activeToday && st.done) streak += 1;
+      var tick = el('div', { class: 'lhb-f-tick' }); tick.innerHTML = CHECK;                // fixed markup
+      body.appendChild(el('div', { class: 'lhb-f-end', id: 'lhb-flow-end' }, [tick,
+        el('b', { text: mine >= FLOW.ids.length ? 'Done for ' + dayName(d, t).toLowerCase() : mine + ' of ' + FLOW.ids.length + ' answered' }),
+        el('span', { text: (pts ? '+' + pts + ' point' + (pts === 1 ? '' : 's') : 'No points yet') + (streak ? ' · ' + streak + ' day streak' : '') }),
+        mine < FLOW.ids.length ? el('small', { text: 'You can finish the rest any time today.' }) : null]));
+      v.appendChild(el('div', { class: 'lhb-f-foot' }, [
+        el('button', { type: 'button', class: 'lhb-f-link', text: '‹ Back', on: { click: function () { FLOW.end = false; drawFlow(); } } }),
+        el('button', { type: 'button', class: 'lhb-go', id: 'lhb-flow-done', text: 'Close', on: { click: closeFlow } })]));
+      return;
+    }
+    var h = st.habits.filter(function (x) { return x.id === FLOW.ids[FLOW.i]; })[0];
+    if (!h) { FLOW.end = true; return drawFlow(); }
+    body.appendChild(el('div', { class: 'lhb-f-q', text: h.label }));
+    body.appendChild(questionRow(h, d, st.ans, st.known));
+    if ((h.type || 'tick') === 'number' && !ro) body.appendChild(el('button', { type: 'button', class: 'lhb-go', id: 'lhb-flow-save', text: 'Save', on: { click: function () {
+      var inp = body.querySelector('input'); if (inp) { inp.dispatchEvent(new Event('change')); if (!inp.classList.contains('err') && String(inp.value || '').trim() === '') flowStep(1); } } } }));
+    v.appendChild(el('div', { class: 'lhb-f-foot' }, [
+      FLOW.i > 0 ? el('button', { type: 'button', class: 'lhb-f-link', 'data-flow': 'back', text: '‹ Back', on: { click: function () { flowStep(-1); } } }) : el('span'),
+      el('button', { type: 'button', class: 'lhb-f-link', 'data-flow': 'skip', text: st.ans[h.id] != null || ro ? 'Next ›' : 'Skip ›', on: { click: function () { flowStep(1); } } })]));
   }
   // This week, Monday to Sunday: one row per question. Filled = done, ringed in amber = answered but not done ("Off plan"),
   // empty = not answered. The last few days follow the answers on screen, so a dot fills the moment they tap.
@@ -332,10 +455,14 @@
     return c;
   }
   function render() {
+    renderHome();
+    try { if (FLOW.open) drawFlow(); } catch (e2) {}
+  }
+  function renderHome() {
     try {
       var home = document.getElementById('cv2-cv2home-page'); if (!home || !data) return;
       var box = document.getElementById('lhb-home');
-      var fresh = el('div', { id: 'lhb-home' }, [(data.habits || []).length ? todayCard() : null, scoreCard()]);
+      var fresh = el('div', { id: 'lhb-home' }, [(data.habits || []).length ? todayCard() : scoreCard()]);
       if (!fresh.firstChild) { if (box) box.remove(); return; }
       if (box) { box.replaceWith(fresh); return; }
       var after = document.getElementById('lip-weigh') || document.getElementById('liw-home'), anchor = home.querySelector('.cv2-seclabel');
@@ -352,6 +479,8 @@
     q.push({ date: d, habitId: id, done: done, value: done && value != null ? String(value) : null, at: Date.now() });
     jput('q', q); render();
     try { if (navigator.vibrate && done) navigator.vibrate(8); } catch (e) {}
+    // in the check-in flow an answer moves on by itself, after a beat so the tap is seen
+    if (FLOW.open && done && !FLOW.end && FLOW.ids[FLOW.i] === id) { clearTimeout(FLOW.t); FLOW.t = setTimeout(function () { if (FLOW.open && FLOW.ids[FLOW.i] === id) flowStep(1); }, 420); }
     retryMs = 0; flush();
   }
   function post(body) {
@@ -408,10 +537,11 @@
       var cached = jget('c', null); if (cached && cached.ok) { data = cached; render(); }
       var home = document.getElementById('cv2-cv2home-page');
       if (window.MutationObserver) new MutationObserver(function () { if (!document.getElementById('lhb-home')) render(); }).observe(home, { childList: true });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && FLOW.open) closeFlow(); });
       document.addEventListener('visibilitychange', function () { if (!document.hidden) { flush(); if (Date.now() - lastLoad > 15 * 60e3) load(); } });
       window.addEventListener('online', function () { retryMs = 0; flush(); });
       flush(); load();
     } catch (e) {}
   }
-  window.LockedInHabits = { boot: boot };
+  window.LockedInHabits = { boot: boot, refresh: function () { try { render(); } catch (e) {} } };
 })();

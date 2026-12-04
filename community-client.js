@@ -372,6 +372,7 @@
       loading = false;
       if (j && j.ok) {
         data = j; renderHome(); drawView();
+        try { if (window.LockedInHabits && window.LockedInHabits.refresh) window.LockedInHabits.refresh(); } catch (e) {}
         var v = document.getElementById('lic-view');
         if (v && !v.hidden) { put('seen', String(Date.now())); if (!j.me.asked && !UI.asked) askJoin(); }
       } else drawView();
@@ -389,5 +390,13 @@
       load();
     } catch (e) {}
   }
-  window.LockedInCommunity = { boot: boot, open: openView };
+  // for the Home card (habits-client.js): this month's points, and rank + who is just ahead once they have joined
+  function summary() {
+    if (!data || !data.me || !data.me.points) return null;
+    var rows = (data.leaderboard && data.leaderboard.d30) || [], mine = rows.filter(function (r) { return r.me; })[0] || null, ahead = null;
+    if (mine) rows.forEach(function (r) { if (!r.me && r.points > mine.points && (!ahead || r.points < ahead.points)) ahead = r; });
+    return { joined: !!data.me.optedIn, points: Number(data.me.points.d30) || 0, rank: mine ? mine.rank : null,
+      ahead: ahead ? { name: ahead.name, gap: ahead.points - mine.points } : null };
+  }
+  window.LockedInCommunity = { boot: boot, open: openView, summary: summary };
 })();

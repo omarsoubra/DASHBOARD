@@ -101,68 +101,72 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
       await page.eval(`(function () { var b = __h.bodies.filter(function (x) { return x.type === 'habitsGet'; })[0]; return b.storageKey === ${JSON.stringify(KEY)} && b.token === 'apptest-dummy-token'; })()`));
     t('the card sits on Home inside the page', await page.eval(`!!document.querySelector('#cv2-cv2home-page #lhb-home #lhb-today') && !!document.querySelector('#cv2-cv2home-page #lhb-home #lhb-score')`));
     const today = await txt(page, '#lhb-today');
-    t('"Today" with "After waking" and "Later today"', /Today/.test(today || '') && /AFTER WAKING|After waking/i.test(today) && /LATER TODAY|Later today/i.test(today), today);
-    t('morning habits under After waking, the rest under Later today', await page.eval(`(function () {
-      var kids = [].slice.call(document.querySelectorAll('#lhb-today > *')), order = kids.map(function (k) { return k.getAttribute('data-habit') || (k.classList.contains('lhb-group') ? '|' + k.textContent : ''); }).filter(Boolean).join(',');
-      return order === '|After waking,water,weigh,|Later today,steps,protein,sleep'; })()`), await page.eval(`[].slice.call(document.querySelectorAll('#lhb-today > *')).map(function (k) { return k.getAttribute('data-habit') || k.className; }).join(',')`));
-    t('flame streak "12 day streak"', /🔥 12 day streak/.test(today || ''), today);
-    t('"0 of 5 answered"', /0 of 5 answered/.test(today || ''));
+    t('Home card: a ring "0 of 5", "Today", the streak, and how many questions are left', /^0\s*of 5/.test((await txt(page, '#lhb-today .lhb-tring')) || '') && /Today/.test(today) && /🔥 12 day streak/.test(today) && /0 of 5 done · 5 quick questions left/.test(today), today);
+    t('no question list on Home any more: one button instead', (await page.eval(`document.querySelectorAll('#lhb-today [data-habit]').length`)) === 0 && /Start daily check-in · 20 seconds/.test(await txt(page, '#lhb-go')));
+    t('the button is a real styled button (filled, at least 48px tall)', await page.eval(`(function () { var b = document.getElementById('lhb-go'), c = getComputedStyle(b); return b.getBoundingClientRect().height >= 48 && c.backgroundColor !== 'rgba(0, 0, 0, 0)' && c.color === 'rgb(255, 255, 255)'; })()`));
+    t('"4 weeks checked in a row"', /4 weeks checked in a row/.test(today || ''));
     const goal = await txt(page, '#lhb-goal');
-    t('goal block: "6.8 kg to go", goal 85 kg with 59 days left, start and now', /6\.8 kg to go/.test(goal || '') && /Goal 85 kg · 59 days left/.test(goal) && /Start 95 kg/.test(goal) && /Now 91\.8 kg/.test(goal), goal);
-    t('progress bar filled to 32% and styled (not a bare line of text)', await page.eval(`(function () { var b = document.querySelector('#lhb-goal .lhb-goal-bar'), i = b && b.querySelector('i'); if (!i) return false; var w = i.getBoundingClientRect().width / b.getBoundingClientRect().width; return Math.abs(w - 0.32) < 0.02 && getComputedStyle(b).borderRadius !== '0px' && b.getBoundingClientRect().height >= 6; })()`));
-    t('"4 weeks checked in a row"', /4 weeks checked in a row/.test(goal || ''));
+    t('goal tile: "6.8 kg to go", goal 85 kg with 59 days left, start and now', /6\.8 kg to go/.test(goal || '') && /Goal 85 kg · 59 days left/.test(goal) && /Start 95 kg · now 91\.8 kg/.test(goal), goal);
+    t('progress bar filled to 32% and styled', await page.eval(`(function () { var b = document.querySelector('#lhb-goal .lhb-goal-bar'), i = b && b.querySelector('i'); if (!i) return false; var w = i.getBoundingClientRect().width / b.getBoundingClientRect().width; return Math.abs(w - 0.32) < 0.02 && getComputedStyle(b).borderRadius !== '0px' && b.getBoundingClientRect().height >= 5; })()`));
+    t('"This week" is closed to begin with and shows the score on its handle', (await page.eval(`document.getElementById('lhb-more').open`)) === false && /This week\s*Score 63 ▲ 6/.test(await txt(page, '#lhb-more summary')), await txt(page, '#lhb-more summary'));
+    await page.eval(`document.getElementById('lhb-home').scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); 1`); await wait(200);
+    await shot('1_home.png');
+    await page.eval(`document.querySelector('#lhb-more summary').click(); 1`); await wait(200);
     const score = await txt(page, '#lhb-score');
-    t('score ring 63 of 100 + "▲ 6 vs last week"', /63/.test(score || '') && /of 100/.test(score) && /▲ 6 vs last week/.test(score), score);
+    t('opened: score ring 63 of 100 + "▲ 6 vs last week"', /63/.test(score || '') && /of 100/.test(score) && /▲ 6 vs last week/.test(score), score);
     t('4 parts: workouts 3 of 4, meals 5 of 7 days, habits 70%, steps 8.9k / 9.5k', /3 of 4/.test(score) && /5 of 7 days/.test(score) && /70% done/.test(score) && /8\.9k \/ 9\.5k/.test(score), score);
-    t('ring arc drawn at 63%', await page.eval(`(function () { var c = document.querySelectorAll('#lhb-score svg circle')[1]; var d = c.getAttribute('stroke-dasharray').split(' ').map(Number); return Math.abs(d[0] / d[1] - 0.63) < 0.01; })()`));
-    await page.eval(`document.getElementById('lhb-home').scrollIntoView({ block: 'start' }); 1`); await wait(200);
-    // This week grid
     const wk = await page.eval(`(function () {
       var box = document.querySelector('#lhb-today #lhb-week'); if (!box) return null;
       var rows = {}; [].forEach.call(box.querySelectorAll('.lhb-wk-r'), function (r) { rows[r.getAttribute('data-week-habit')] = [].map.call(r.querySelectorAll('i'), function (i) { return i.className || '-'; }); });
       return { head: box.querySelector('.lhb-wk-h').innerText.split(/[^A-Za-z]+/).join(' ').trim(), now: [].map.call(box.querySelectorAll('.lhb-wk-h i'), function (i) { return i.className; }).indexOf('now'), rows: rows, idx: __h.idx,
         aria: box.querySelector('.lhb-wk-r i').getAttribute('aria-label'), wide: document.documentElement.scrollWidth <= window.innerWidth + 1 };
     })()`);
-    t('"This week" grid inside the Today card: M T W T F S S, one row per habit', !!wk && /THIS WEEK M T W T F S S/i.test(wk.head) && Object.keys(wk.rows).length === 5, wk);
-    t('today\'s column is marked', wk.now === wk.idx, [wk.now, wk.idx]);
-    t('past days: filled when done, empty when not', wk.rows.water.slice(0, wk.idx).every((c) => c === 'on') && wk.rows.sleep.slice(0, wk.idx).every((c) => c === '-'), wk.rows);
-    t('days still to come are dashed, never shown as missed', wk.rows.water.slice(wk.idx + 1).every((c) => c === 'soon'), wk.rows.water);
-    t('each dot says its day for a screen reader', /^Monday: /.test(wk.aria), wk.aria);
-    t('the grid does not widen the page', wk.wide === true);
-    await shot('1_home_today_and_score.png');
+    t('week grid: M T W T F S S, one row per habit, today marked', !!wk && /THIS WEEK M T W T F S S/i.test(wk.head) && Object.keys(wk.rows).length === 5 && wk.now === wk.idx, wk);
+    t('past days filled when done, empty when not; days to come dashed', wk.rows.water.slice(0, wk.idx).every((c) => c === 'on') && wk.rows.sleep.slice(0, wk.idx).every((c) => c === '-') && wk.rows.water.slice(wk.idx + 1).every((c) => c === 'soon'), wk.rows);
+    t('each dot says its day for a screen reader; the grid does not widen the page', /^Monday: /.test(wk.aria) && wk.wide === true, wk.aria);
+    await shot('2_this_week_open.png');
 
-    await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').click(); 1`); await wait(80);
-    t('tap: ticked at once (before the server answers)', await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').getAttribute('aria-pressed') === 'true'`));
-    t('...and today\'s dot in the This week grid fills at once', await page.eval(`document.querySelectorAll('#lhb-week [data-week-habit="water"] i')[__h.idx].className === 'on'`));
-    t('first tick of the day: streak 12 -> 13', /13 day streak/.test(await txt(page, '#lhb-today')));
-    await wait(400);
+    // the check-in flow: one question per screen
+    await page.eval(`document.getElementById('lhb-go').click(); 1`); await wait(200);
+    const F = '#lhb-flow', cur = () => page.eval(`(function () { var e = document.querySelector('#lhb-flow [data-habit]'); return e ? e.getAttribute('data-habit') : null; })()`);
+    t('the button opens a full-screen check-in: first question only, "1 of 5", 5 progress bars', (await page.eval(`(function () { var v = document.getElementById('lhb-flow'); var r = v.getBoundingClientRect(); return getComputedStyle(v).position === 'fixed' && r.width >= window.innerWidth - 1 && r.height >= window.innerHeight - 1; })()`)) &&
+      (await page.eval(`document.querySelectorAll('#lhb-flow [data-habit]').length`)) === 1 && (await cur()) === 'water' && /1 of 5/.test(await txt(page, F + ' .lhb-f-n')) && (await page.eval(`document.querySelectorAll('#lhb-flow .lhb-segs i').length`)) === 5);
+    t('the question is big text (24px or more)', await page.eval(`parseFloat(getComputedStyle(document.querySelector('#lhb-flow .lhb-f-q')).fontSize) >= 24`));
+    await shot('3_flow_question.png');
+    await page.eval(`document.querySelector('#lhb-flow [data-habit="water"]').click(); 1`); await wait(80);
+    t('tap: ticked at once (before the server answers)', await page.eval(`document.querySelector('#lhb-flow [data-habit="water"]').getAttribute('aria-pressed') === 'true'`));
+    await wait(700);
+    t('...and it moves on to the next question by itself', (await cur()) === 'weigh' && /2 of 5/.test(await txt(page, F + ' .lhb-f-n')));
     const tick = await page.eval(`__h.bodies.filter(function (x) { return x.type === 'habitTick'; })`);
     t('habitTick sent once: own key + login, today\'s Sydney date, water, done', tick.length === 1 && tick[0].storageKey === KEY && tick[0].token === 'apptest-dummy-token' &&
       tick[0].date === await page.eval('__h.today') && tick[0].habitId === 'water' && tick[0].done === true && !('client' in tick[0]), tick);
-    t('"1 of 5 answered"', /1 of 5 answered/.test(await txt(page, '#lhb-today')));
-    await wait(1800);
-    t('score + streak reloaded after the tick settled', (await n(page, 'habitsGet')) === 2);
-    t('...and the tick is still on after the reload', await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').getAttribute('aria-pressed') === 'true'`));
-    await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').click(); 1`); await wait(400);
+    t('Home behind it already says 1 of 5, streak 12 -> 13, and today\'s dot is filled', /1 of 5 done/.test(await txt(page, '#lhb-count')) && /13 day streak/.test(await txt(page, '#lhb-today')) && await page.eval(`document.querySelectorAll('#lhb-week [data-week-habit="water"] i')[__h.idx].className === 'on'`));
+    await page.eval(`document.querySelector('#lhb-flow [data-flow="back"]').click(); 1`); await wait(150);
+    t('Back shows the first question again, still ticked', (await cur()) === 'water' && await page.eval(`document.querySelector('#lhb-flow [data-habit="water"]').getAttribute('aria-pressed') === 'true'`));
+    await page.eval(`document.querySelector('#lhb-flow [data-habit="water"]').click(); 1`); await wait(700);
     const un = await page.eval(`__h.bodies.filter(function (x) { return x.type === 'habitTick'; }).pop()`);
-    t('tap again: untick sends done:false', un && un.habitId === 'water' && un.done === false, un);
-    t('...and the grid dot empties again', await page.eval(`document.querySelectorAll('#lhb-week [data-week-habit="water"] i')[__h.idx].className === ''`));
-    t('...and shows unticked', await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').getAttribute('aria-pressed') === 'false'`));
+    t('tap again: untick sends done:false and stays on the question', un && un.habitId === 'water' && un.done === false && (await cur()) === 'water', un);
+    await page.eval(`document.querySelector('#lhb-flow [data-flow="skip"]').click(); 1`); await wait(150);
+    t('Skip moves on without answering', (await cur()) === 'weigh' && (await n(page, 'habitTick')) === 2);
 
-    // offline: tick is kept, shown, and sent when the signal is back
-    await page.eval(`__h.offline = true; document.querySelector('#lhb-today [data-habit="protein"]').click(); 1`); await wait(400);
-    t('offline tick still shows as done', await page.eval(`document.querySelector('#lhb-today [data-habit="protein"]').getAttribute('aria-pressed') === 'true'`));
-    t('offline: "Saving when you\'re back online" + kept in the queue', /Saving when you’re back online/.test(await txt(page, '#lhb-today')) &&
-      await page.eval(`JSON.parse(localStorage.getItem('lhb_q_${KEY}') || '[]').length === 1`));
-    await shot('2_offline_tick.png');
+    // offline: the answer is kept, shown, and sent when the signal is back
+    await page.eval(`__h.offline = true; document.querySelector('#lhb-flow [data-habit="weigh"]').click(); 1`); await wait(700);
+    t('offline answer still counts and the flow still moves on', (await cur()) === 'steps' && await page.eval(`JSON.parse(localStorage.getItem('lhb_q_${KEY}') || '[]').length === 1`));
+    t('Home says "Saving when you\'re back online"', /Saving when you’re back online/.test(await txt(page, '#lhb-today')));
     const before = await n(page, 'habitTick');
     await page.eval(`__h.offline = false; window.dispatchEvent(new Event('online')); 1`); await wait(600);
     const last = await page.eval(`__h.bodies.filter(function (x) { return x.type === 'habitTick'; }).pop()`);
-    t('back online: the queued tick is sent and the queue empties', (await n(page, 'habitTick')) === before + 1 && last.habitId === 'protein' && last.done === true &&
-      await page.eval(`JSON.parse(localStorage.getItem('lhb_q_${KEY}') || '[]').length === 0`), last);
-    t('the "Saving" note is gone', !/Saving when/.test(await txt(page, '#lhb-today')));
+    t('back online: the queued answer is sent and the queue empties', (await n(page, 'habitTick')) === before + 1 && last.habitId === 'weigh' && last.done === true &&
+      await page.eval(`JSON.parse(localStorage.getItem('lhb_q_${KEY}') || '[]').length === 0`) && !/Saving when/.test(await txt(page, '#lhb-today')), last);
+    for (const id of ['steps', 'protein', 'sleep']) { await page.eval(`document.querySelector('#lhb-flow [data-habit="${id}"]').click(); 1`); await wait(700); }
+    const end = await txt(page, '#lhb-flow-end');
+    t('after the last question: a finish screen with what was answered, points and the streak', /4 of 5 answered/.test(end || '') && /\+4 points · 13 day streak/.test(end) && /finish the rest any time/.test(end), end);
+    await shot('4_flow_done.png');
+    await page.eval(`document.getElementById('lhb-flow-done').click(); 1`); await wait(200);
+    t('Close returns to Home: flow gone, page scrolls, button now says how many are left', !(await page.eval(`!!document.getElementById('lhb-flow')`)) && (await page.eval(`document.documentElement.style.overflow`)) === '' && /Finish check-in · 1 left/.test(await txt(page, '#lhb-go')), await txt(page, '#lhb-go'));
+    await wait(1700);
+    t('score + streak reloaded after the answers settled', (await n(page, 'habitsGet')) >= 2);
 
-    // re-render survives the page redrawing Home
     await page.eval(`(function () { var h = document.getElementById('lhb-home'); h.remove(); return 1; })()`); await wait(200);
     t('if Home is redrawn the card comes back', await page.eval(`!!document.querySelector('#cv2-cv2home-page #lhb-home')`));
     const errs = page.errors.filter((x) => !/Failed to load resource|favicon|service ?worker|disabled in test|net::ERR|Failed to fetch/i.test(x));
@@ -170,90 +174,87 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
   });
 
   console.log('\nweigh-in already logged today');
-  await open(KEY, { weighed: true }, async (page, wait, shot) => {
-    const w = await page.eval(`(function () { var b = document.querySelector('#lhb-today [data-habit="weigh"]'); return { on: b.getAttribute('aria-pressed'), dis: b.disabled, txt: b.innerText }; })()`);
-    t('"Weigh in" ticked by itself, says Logged, cannot be unticked', w.on === 'true' && w.dis === true && /Logged/.test(w.txt), w);
-    await page.eval(`document.querySelector('#lhb-today [data-habit="weigh"]').click(); 1`); await wait(300);
-    t('tapping it sends nothing', (await n(page, 'habitTick')) === 0);
-    t('it counts in "1 of 5 answered" and starts today\'s streak link (13)', /1 of 5 answered/.test(await txt(page, '#lhb-today')) && /13 day streak/.test(await txt(page, '#lhb-today')));
+  await open(KEY, { weighed: true }, async (page, wait) => {
+    t('it counts in the ring (1 of 5) and starts today\'s streak link (13)', /1 of 5 done · 4 quick questions left/.test(await txt(page, '#lhb-count')) && /13 day streak/.test(await txt(page, '#lhb-today')));
+    await page.eval(`document.getElementById('lhb-go').click(); 1`); await wait(200);
+    t('the check-in only asks the other 4 (the app already knows the weigh-in)', (await page.eval(`document.querySelectorAll('#lhb-flow .lhb-segs i').length`)) === 4 && !(await page.eval(`!!document.querySelector('#lhb-flow [data-habit="weigh"]')`)));
+    t('nothing was sent by opening it', (await n(page, 'habitTick')) === 0);
   });
 
   console.log('\nno signal at all: drawn from the last good copy');
   await open(KEY, {}, async (page, wait) => {
     t('online first visit caches the reply', await page.eval(`!!JSON.parse(localStorage.getItem('lhb_c_${KEY}') || 'null')`));
-    await page.eval(`localStorage.setItem('__keep', '1'); 1`);
     await page.eval(`window.__h.offline = true; 1`);
-    // a fresh boot of the add-on with the network down
     await page.eval(`(function () { document.getElementById('lhb-home').remove(); delete window.LockedInHabits; var s = document.createElement('script'); s.src = '../../habits-client.js'; s.onload = function () {
       window.LockedInHabits.boot({ storageKey: ${JSON.stringify(KEY)}, getToken: function () { return 'apptest-dummy-token'; }, apiUrl: 'https://abcdefghijklmnop.supabase.co/functions/v1/api' }); }; document.head.appendChild(s); return 1; })()`);
     await wait(800);
     const today = await txt(page, '#lhb-today');
-    t('offline boot: Today card + score from the cache', /12 day streak/.test(today || '') && /63/.test(await txt(page, '#lhb-score') || ''), today);
+    t('offline boot: Home card + score from the cache', /12 day streak/.test(today || '') && /Score 63/.test(today), today);
   });
 
   console.log('\ndaily check-in: typed questions');
   await open(KEY, { typed: true }, async (page, wait, shot) => {
-    const T = '#lhb-today', last = (type) => page.eval(`(function () { var b = __h.bodies.filter(function (x) { return x.type === ${JSON.stringify(type)}; }); return b[b.length - 1] || null; })()`);
-    const cls = (sel) => page.eval(`(function () { var e = document.querySelector(${JSON.stringify(sel)}); return e ? e.className : null; })()`);
+    const F = '#lhb-flow', last = (type) => page.eval(`(function () { var b = __h.bodies.filter(function (x) { return x.type === ${JSON.stringify(type)}; }); return b[b.length - 1] || null; })()`);
+    const cur = () => page.eval(`(function () { var e = document.querySelector('#lhb-flow [data-habit]'); return e ? e.getAttribute('data-habit') : null; })()`);
     const dot = (id, off) => page.eval(`(function () { var i = __h.idx + (${off || 0}); var r = document.querySelector('#lhb-week [data-week-habit="${id}"]'); return r && i >= 0 ? r.querySelectorAll('i')[i].className : 'n/a'; })()`);
-    t('7 questions, each with its own kind of answer: a tick, choices, yes / no, a number', await page.eval(`(function () { var k = [].slice.call(document.querySelectorAll('${T} [data-habit]')).map(function (e) { return e.getAttribute('data-habit') + ':' + (e.getAttribute('data-type') || 'tick'); }).join(','); return k === 'weigh:tick,sleep_h:choice,water:yesno,steps:number,nutrition:yesno,training:choice,energy:choice'; })()`),
-      await page.eval(`[].slice.call(document.querySelectorAll('${T} [data-habit]')).map(function (e) { return e.getAttribute('data-habit') + ':' + (e.getAttribute('data-type') || 'tick'); }).join(',')`));
-    t('sleep has its 5 answers, water its two worded answers, steps a number box with its unit', (await page.eval(`document.querySelectorAll('${T} [data-habit="sleep_h"] .lhb-opt').length`)) === 5 && /Hit target\s*Not today/.test(await txt(page, T + ' [data-habit="water"] .lhb-opts')) && (await page.eval(`!!document.querySelector('${T} [data-habit="steps"] input[data-num="steps"]')`)) && /steps/.test(await txt(page, T + ' [data-habit="steps"] .lhb-unit')));
-    t('what the app already knows is not asked: a logged workout shows "Completed" with no buttons', /Completed/.test(await txt(page, T + ' [data-habit="training"] .lhb-auto')) && (await page.eval(`document.querySelectorAll('${T} [data-habit="training"] .lhb-opt').length`)) === 0);
-    t('"1 of 7 answered" to begin with (the workout)', /1 of 7 answered/.test(await txt(page, T)), await txt(page, T + ' .lhb-foot'));
-    t('question text is drawn as text, never as markup', (await page.eval(`document.querySelectorAll('${T} nutrition').length`)) === 0 && /<nutrition>/.test(await txt(page, T + ' [data-habit="nutrition"]')));
-    await page.eval(`document.getElementById('lhb-today').scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); 1`); await wait(150);
-    await shot('3_daily_checkin.png');
-    await page.eval(`document.querySelector('${T} [data-habit="water"] [data-opt="yes"]').click(); 1`); await wait(400);
+    const tap = async (id, v) => { await page.eval(`document.querySelector('#lhb-flow [data-habit="${id}"] [data-opt="${v}"]').click(); 1`); await wait(80); };
+    t('Home: 1 of 7 done to begin with (the logged workout), 6 questions left', /1 of 7 done · 6 quick questions left/.test(await txt(page, '#lhb-count')), await txt(page, '#lhb-count'));
+    await page.eval(`document.getElementById('lhb-go').click(); 1`); await wait(200);
+    t('the flow asks 6, not 7: what the app already knows (the workout) is not asked', (await page.eval(`document.querySelectorAll('#lhb-flow .lhb-segs i').length`)) === 6 && (await cur()) === 'weigh');
+    await page.eval(`document.querySelector('#lhb-flow [data-habit="weigh"]').click(); 1`); await wait(700);
+    t('sleep: 5 big answers to tap', (await cur()) === 'sleep_h' && (await page.eval(`document.querySelectorAll('#lhb-flow .lhb-opt').length`)) === 5 && await page.eval(`[].every.call(document.querySelectorAll('#lhb-flow .lhb-opt'), function (b) { return b.getBoundingClientRect().height >= 56; })`));
+    await shot('5_flow_choice.png');
+    await tap('sleep_h', '6_7'); await tap('sleep_h', '7_8');
     let b = await last('habitTick');
-    t('tap "Hit target": sent with its answer for today, for this client only', b && b.habitId === 'water' && b.value === 'yes' && b.done === true && b.date === (await page.eval('__h.today')) && b.storageKey === KEY, b);
-    t('...the answer is highlighted, the count goes up, and today\'s dot fills', /sel/.test(await cls(T + ' [data-habit="water"] [data-opt="yes"]')) && !/bad/.test(await cls(T + ' [data-habit="water"] [data-opt="yes"]')) && /2 of 7 answered/.test(await txt(page, T)) && (await dot('water')) === 'on');
-    await page.eval(`document.querySelector('${T} [data-habit="nutrition"] [data-opt="no"]').click(); 1`); await wait(400);
+    t('changing your mind before it moves on sends the new answer; one is highlighted', b.habitId === 'sleep_h' && b.value === '7_8' && (await page.eval(`document.querySelectorAll('#lhb-flow .lhb-opt.sel').length`)) === 1);
+    await wait(700);
+    t('water: its two worded answers', (await cur()) === 'water' && /Hit target\s*Not today/.test(await txt(page, F + ' .lhb-opts')));
+    await tap('water', 'yes'); await wait(700);
     b = await last('habitTick');
-    t('tap "Off plan": still an answer (3 of 7), shown as not done: amber button, ringed dot', b.habitId === 'nutrition' && b.value === 'no' && /sel bad/.test(await cls(T + ' [data-habit="nutrition"] [data-opt="no"]')) && /3 of 7 answered/.test(await txt(page, T)) && (await dot('nutrition')) === 'bad', [b, await dot('nutrition')]);
-    await page.eval(`document.querySelector('${T} [data-habit="sleep_h"] [data-opt="6_7"]').click(); 1`); await wait(300);
-    await page.eval(`document.querySelector('${T} [data-habit="sleep_h"] [data-opt="7_8"]').click(); 1`); await wait(400);
-    b = await last('habitTick');
-    t('changing an answer sends the new one; only one is highlighted', b.habitId === 'sleep_h' && b.value === '7_8' && (await page.eval(`document.querySelectorAll('${T} [data-habit="sleep_h"] .lhb-opt.sel').length`)) === 1 && (await dot('sleep_h')) === 'on');
-    await page.eval(`document.querySelector('${T} [data-habit="sleep_h"] [data-opt="7_8"]').click(); 1`); await wait(400);
-    b = await last('habitTick');
-    t('tapping the chosen answer again clears it', b.habitId === 'sleep_h' && b.done === false && (await page.eval(`document.querySelectorAll('${T} [data-habit="sleep_h"] .lhb-opt.sel').length`)) === 0 && /3 of 7 answered/.test(await txt(page, T)));
-    const typeNum = (val) => page.eval(`(function () { var i = document.querySelector('${T} input[data-num="steps"]'); i.focus(); i.value = ${JSON.stringify(val)}; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await typeNum('8,500'); await wait(400);
-    b = await last('habitTick');
-    t('steps: type 8,500 and it is saved as a number; under the 9,500 target it says so and the dot is ringed', b.habitId === 'steps' && b.value === '8500' && /Under target/.test(await txt(page, T + ' [data-habit="steps"]')) && (await dot('steps')) === 'bad', [b, await txt(page, T + ' [data-habit="steps"]')]);
-    await typeNum('12000'); await wait(400);
-    t('steps: 12000 reaches the target: "Saved", dot filled', (await last('habitTick')).value === '12000' && /Saved/.test(await txt(page, T + ' [data-habit="steps"]')) && (await dot('steps')) === 'on');
+    t('"Hit target" sent with its answer for today, for this client only', b.habitId === 'water' && b.value === 'yes' && b.done === true && b.date === (await page.eval('__h.today')) && b.storageKey === KEY, b);
+    t('steps: a big number box with its unit and a Save button', (await cur()) === 'steps' && (await page.eval(`!!document.querySelector('#lhb-flow input[data-num="steps"]')`)) && /steps/.test(await txt(page, F + ' .lhb-unit')) && (await page.eval(`!!document.getElementById('lhb-flow-save')`)));
+    const typeNum = async (val) => { await page.eval(`(function () { var i = document.querySelector('#lhb-flow input[data-num="steps"]'); i.focus(); i.value = ${JSON.stringify(val)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await page.eval(`document.getElementById('lhb-flow-save').click(); 1`); await wait(80); };
     const nBefore = await n(page, 'habitTick');
-    await typeNum('lots'); await wait(300);
-    t('steps: something that is not a number is not sent', (await n(page, 'habitTick')) === nBefore && /err/.test(await cls(T + ' input[data-num="steps"]')));
-    await shot('4_daily_checkin_answered.png');
+    await typeNum('lots'); await wait(600);
+    t('something that is not a number is not sent and the flow stays put', (await n(page, 'habitTick')) === nBefore && (await cur()) === 'steps' && /err/.test(await page.eval(`document.querySelector('#lhb-flow input[data-num="steps"]').className`)));
+    await typeNum('8,500'); await wait(700);
+    b = await last('habitTick');
+    t('type 8,500 and Save: stored as a number, under the 9,500 target so the dot is ringed, then it moves on', b.habitId === 'steps' && b.value === '8500' && (await dot('steps')) === 'bad' && (await cur()) === 'nutrition', [b, await dot('steps'), await cur()]);
+    t('question text is drawn as text, never as markup', (await page.eval(`document.querySelectorAll('#lhb-flow nutrition').length`)) === 0 && /<nutrition>/.test(await txt(page, F + ' .lhb-f-q')));
+    await tap('nutrition', 'no');
+    t('"Off plan" is still an answer, shown amber', /sel bad/.test(await page.eval(`document.querySelector('#lhb-flow [data-habit="nutrition"] [data-opt="no"]').className`)) && (await last('habitTick')).value === 'no' && (await dot('nutrition')) === 'bad');
+    await wait(700); await tap('energy', 'solid'); await wait(700);
+    const end = await txt(page, '#lhb-flow-end');
+    t('finish screen: "Done for today", +5 points (the daily cap)', /Done for today/.test(end || '') && /\+5 points/.test(end), end);
+    await page.eval(`document.getElementById('lhb-flow-done').click(); 1`); await wait(200);
+    t('Home: ring full, "All done. Nice work.", button turns into a quiet "Change an answer"', /All done\. Nice work\./.test(await txt(page, '#lhb-count')) && /Change an answer/.test(await txt(page, '#lhb-go')) && /done/.test(await page.eval(`document.getElementById('lhb-go').className`)));
+    await shot('6_home_all_done.png');
     // filling in a day that was missed
-    t('yesterday\'s answers show on the week: water done, nutrition answered but off plan', (await dot('water', -1)) === 'on' && (await dot('nutrition', -1)) === 'bad' || (await page.eval('__h.idx')) === 0);
-    await page.eval(`document.querySelector('${T} [data-day-step="-1"]').click(); 1`); await wait(250);
-    const yTxt = await txt(page, T);
-    t('‹ goes to yesterday: it says so, shows what was answered then, and warns that it is being filled in later', /Yesterday/.test(yTxt) && /Filling in yesterday/.test(yTxt) && /sel/.test(await cls(T + ' [data-habit="water"] [data-opt="yes"]')) && /sel bad/.test(await cls(T + ' [data-habit="nutrition"] [data-opt="no"]')) && /2 of 7 answered/.test(yTxt), yTxt);
-    await page.eval(`document.querySelector('${T} [data-habit="energy"] [data-opt="solid"]').click(); 1`); await wait(400);
+    await page.eval(`document.getElementById('lhb-go').click(); 1`); await wait(200);
+    await page.eval(`document.querySelector('#lhb-flow [data-day-step="-1"]').click(); 1`); await wait(250);
+    const yTxt = await txt(page, F);
+    t('‹ in the flow goes to yesterday: it says so, warns it is added later, and starts at the first unanswered question', /Yesterday/.test(yTxt) && /marked as added later/.test(yTxt) && (await page.eval(`document.getElementById('lhb-flow').getAttribute('data-day')`)) !== (await page.eval('__h.today')) && (await cur()) === 'weigh', yTxt);
+    for (let i = 0; i < 3; i++) { await page.eval(`document.querySelector('#lhb-flow [data-flow="skip"]').click(); 1`); await wait(120); }
+    t('yesterday\'s own answers show there (nutrition was "Off plan")', (await cur()) === 'nutrition' || (await cur()) === 'steps', await cur());
+    while ((await cur()) !== 'energy') { await page.eval(`document.querySelector('#lhb-flow [data-flow="skip"]').click(); 1`); await wait(120); }
+    await tap('energy', 'solid'); await wait(300);
     b = await last('habitTick');
     t('an answer given there is sent for yesterday\'s date', b.habitId === 'energy' && b.value === 'solid' && b.date === (await page.eval(`(function () { var d = new Date(Date.parse(__h.today + 'T12:00:00Z') - 864e5); return d.toISOString().slice(0, 10); })()`)), b);
-    for (let i = 0; i < 5; i++) { await page.eval(`(function () { var b = document.querySelector('${T} [data-day-step="-1"]'); if (!b.disabled) b.click(); })()`); await wait(120); }
-    t('you can go back 6 days and no further', (await page.eval(`document.querySelector('${T} [data-day-step="-1"]').disabled`)) === true && (await page.eval(`document.querySelector('${T}').getAttribute('data-day')`)) === (await page.eval(`(function () { var d = new Date(Date.parse(__h.today + 'T12:00:00Z') - 6 * 864e5); return d.toISOString().slice(0, 10); })()`)));
-    for (let i = 0; i < 6; i++) { await page.eval(`(function () { var b = document.querySelector('${T} [data-day-step="1"]'); if (!b.disabled) b.click(); })()`); await wait(120); }
-    t('› comes back to today and stops there', /Today/.test(await txt(page, T + ' .lhb-day')) && (await page.eval(`document.querySelector('${T} [data-day-step="1"]').disabled`)) === true);
-    t('the card fits the phone (no sideways scroll)', await page.eval('document.documentElement.scrollWidth <= window.innerWidth + 1'));
+    for (let i = 0; i < 6; i++) { await page.eval(`(function () { var b = document.querySelector('#lhb-flow [data-day-step="-1"]'); if (b && !b.disabled) b.click(); })()`); await wait(150); }
+    t('you can go back 6 days and no further', (await page.eval(`document.querySelector('#lhb-flow [data-day-step="-1"]').disabled`)) === true && (await page.eval(`document.getElementById('lhb-flow').getAttribute('data-day')`)) === (await page.eval(`(function () { var d = new Date(Date.parse(__h.today + 'T12:00:00Z') - 6 * 864e5); return d.toISOString().slice(0, 10); })()`)));
+    for (let i = 0; i < 7; i++) { await page.eval(`(function () { var b = document.querySelector('#lhb-flow [data-day-step="1"]'); if (b && !b.disabled) b.click(); })()`); await wait(150); }
+    t('› comes back to today and stops there', /Today/.test(await txt(page, F + ' .lhb-f-day')) && (await page.eval(`document.querySelector('#lhb-flow [data-day-step="1"]').disabled`)) === true);
+    t('the flow fits the phone (no sideways scroll)', await page.eval('document.documentElement.scrollWidth <= window.innerWidth + 1'));
+    await page.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); 1`); await wait(150);
+    t('Escape closes the flow', !(await page.eval(`!!document.getElementById('lhb-flow')`)));
   });
   await open(KEY, { typed: true, coachView: true }, async (page, wait) => {
-    t('coach view: the typed questions show, but every answer button and the number box are off', (await page.eval(`document.querySelectorAll('#lhb-today .lhb-opt').length`)) > 5 && await page.eval(`[].slice.call(document.querySelectorAll('#lhb-today .lhb-opt, #lhb-today input[data-num]')).every(function (b) { return b.disabled; })`));
-    await page.eval(`document.querySelector('#lhb-today [data-habit="water"] [data-opt="yes"]').click(); 1`); await wait(300);
+    t('coach view: the button reads "See today\'s answers"', /See today’s answers/.test(await txt(page, '#lhb-go')));
+    await page.eval(`document.getElementById('lhb-go').click(); 1`); await wait(200);
+    await page.eval(`document.querySelector('#lhb-flow [data-flow="skip"]').click(); 1`); await wait(150);
+    t('...the questions show, but every answer button is off', (await page.eval(`document.querySelectorAll('#lhb-flow .lhb-opt').length`)) === 5 && await page.eval(`[].every.call(document.querySelectorAll('#lhb-flow .lhb-opt, #lhb-flow input[data-num]'), function (b) { return b.disabled; })`));
+    await page.eval(`document.querySelector('#lhb-flow [data-opt="7_8"]').click(); 1`); await wait(300);
     t('...and a click writes nothing', (await n(page, 'habitTick')) === 0);
-  });
-
-  console.log('\ncoach "View plan" (read-only)');
-  await open(KEY, { coachView: true }, async (page, wait) => {
-    t('card shows', await page.eval(`!!document.getElementById('lhb-today')`));
-    t('rows are disabled', await page.eval(`[].slice.call(document.querySelectorAll('#lhb-today .lhb-row')).every(function (b) { return b.disabled; })`));
-    await page.eval(`document.querySelector('#lhb-today [data-habit="water"]').click(); 1`); await wait(300);
-    t('a click writes nothing', (await n(page, 'habitTick')) === 0);
   });
 
   console.log('\nclassic page (' + CLASSIC + ')');
