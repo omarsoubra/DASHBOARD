@@ -18519,7 +18519,9 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
   // ── goal on the client's Home (2026-12-04): what they see, and a small form to set the weight and the date ──
   function goalLine(key, r) {
     var g = r.goal, set = r.goalSet || {}, cs = Number(r.checkinStreak) || 0, txt;
+    var pv = r.goalPreview, conf = r.goalConfirmed !== false && !!g;
     if (set.off) txt = 'Hidden from the client';
+    else if (!conf && pv) txt = 'Not showing yet. Would show: ' + (pv.reached ? 'goal reached' : pv.toGo + ' kg to go') + ' · ' + pv.start + ' → ' + pv.target + ' kg' + (pv.weighedOn ? ', now ' + pv.current : ', no weigh-in yet') + '. Press Set goal to confirm it.';
     else if (!g) txt = 'Nothing showing (no goal weight on record)';
     else txt = (g.reached ? 'Goal reached' : g.toGo + ' kg to go') + ' · ' + g.start + ' → ' + g.target + ' kg' + (g.weighedOn ? ', now ' + g.current : ', no weigh-in yet') +
       (g.daysLeft != null ? ' · ' + g.daysLeft + ' days left' : '');
@@ -18532,12 +18534,12 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     var el = document.querySelector('[data-habits-key="' + key + '"]'), r = (ONE[key] || {}).d; if (!el || !r) return;
     EDIT[key] = true;
     var set = r.goalSet || {}, rec = r.goalRecordTarget, today = r.today || '';
-    el.innerHTML = '<p class="v2-muted" style="margin:0 0 10px;font-size:12.5px">The client sees this at the top of their app Home: how many kg are left, a progress bar from their start weight, and the days left if you set a date.' +
+    el.innerHTML = '<p class="v2-muted" style="margin:0 0 10px;font-size:12.5px">The client sees this on their app Home once you press Save: how many kg are left, a progress bar from their start weight, and the days left if you set a date. Nothing shows until you save.' +
       (rec ? ' Leave the weight empty to use the goal weight on their record (' + esc(String(rec)) + ' kg).' : ' There is no goal weight on their record, so nothing shows until you set one.') + '</p>' +
       '<div class="hb-goal-form" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">' +
       '<label style="font-size:12.5px">Goal weight (kg)<br><input type="number" step="0.1" min="25" max="400" data-hb-goal-target value="' + (set.target != null ? esc(String(set.target)) : '') + '" placeholder="' + (rec ? esc(String(rec)) : 'e.g. 85') + '" style="width:110px"/></label>' +
       '<label style="font-size:12.5px">By (optional)<br><input type="date" data-hb-goal-date min="' + esc(today) + '" value="' + esc(set.date || '') + '"/></label>' +
-      '<label style="font-size:12.5px;display:flex;align-items:center;gap:6px;padding-bottom:6px"><input type="checkbox" data-hb-goal-off' + (set.off ? ' checked' : '') + '/> Hide the goal from this client</label></div>' +
+      '<label style="font-size:12.5px;display:flex;align-items:center;gap:6px;padding-bottom:6px"><input type="checkbox" data-hb-goal-off' + (set.off ? ' checked' : '') + '/> Don\'t show a goal to this client</label></div>' +
       '<div class="hb-ed-acts"><button type="button" class="cd3-btn primary" data-hb-goal-save="' + esc(key) + '">Save</button>' +
       '<button type="button" class="cd3-btn" data-hb-cancel="' + esc(key) + '">Cancel</button></div><div class="hb-ed-err"></div>';
   }

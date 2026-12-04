@@ -355,6 +355,11 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     DB.weight_logs = [{ client_key: 'amy', logged_at: dAgo(40), weight_kg: 82 }, { client_key: 'amy', logged_at: dAgo(1), weight_kg: 78.5 }];
     DB.check_ins = [{ client_key: 'amy', submitted_at: dAgo(8) }, { client_key: 'amy', submitted_at: dAgo(15) }];
     let r = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' }));
+    t('nothing is shown to the client until the coach confirms the goal', r.ok && r.goal === null, r.goal);
+    let cgp = B(await M.habitsCoachGet({ coachToken: COACH, client: 'amy' }));
+    t('...the coach sees what would show (82 -> 72, 6.5 to go) marked not confirmed', cgp.goal === null && cgp.goalConfirmed === false && cgp.goalPreview && cgp.goalPreview.toGo === 6.5 && cgp.goalRecordTarget === 72, [cgp.goalPreview, cgp.goalConfirmed]);
+    B(await M.goalCoachSet({ coachToken: COACH, client: 'amy' }));                       // Save with nothing typed = confirm the record's goal
+    r = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' }));
     t('client read: goal from the roster record (82 -> 72, now 78.5, 6.5 to go, 35%)', r.ok && r.goal && r.goal.start === 82 && r.goal.target === 72 && r.goal.current === 78.5 && r.goal.toGo === 6.5 && r.goal.pct === 35, r.goal);
     t('client read: weeks checked in a row', r.checkinStreak === 2 || r.checkinStreak === 1, r.checkinStreak);
     t('a client with no goal weight gets no goal', B(await M.habitsGet({ token: 'tok-bob', storageKey: 'bob' })).goal === null);
@@ -373,7 +378,9 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     r = B(await M.goalCoachSet({ coachToken: COACH, client: 'amy', off: true }));
     t('hidden: the client gets no goal', r.goal === null && B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' })).goal === null);
     r = B(await M.goalCoachSet({ coachToken: COACH, client: 'amy' }));
-    t('cleared: back to the goal on the record', r.goal.target === 72 && !('amy' in JSON.parse(DB.checkin_drafts[0].draft)));
+    t('saved again with nothing typed: the record goal, confirmed', r.goal.target === 72 && JSON.parse(DB.checkin_drafts[0].draft).amy.ok === true);
+    r = B(await M.goalCoachSet({ coachToken: COACH, client: 'amy', clear: true }));
+    t('clear: back to not shown, preview still there for the coach', r.goal === null && r.preview.target === 72 && !('amy' in JSON.parse(DB.checkin_drafts[0].draft)));
     t('the dispatch table routes goalCoachSet', SRC.includes("case 'goalCoachSet':"));
   }
 

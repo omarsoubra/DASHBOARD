@@ -5607,7 +5607,7 @@ function hbCheckinStreak(checkinDays: string[], today: string): number {
 // sees how far they have come and what is left. The goal weight defaults to the one on the client's record. Coach changes
 // live in the reserved coach row (checkin_drafts '_coach' / 'settings:goals'), so no new table.
 const GOAL_TS = 'settings:goals';
-type GoalSet = { target?: number; date?: string; off?: boolean };
+type GoalSet = { target?: number; date?: string; off?: boolean; ok?: boolean };
 /** Pure (tests/habits.test.js). null = nothing to show. */
 function hbGoal(o: { start: number | null; target: number | null; current: number | null; weighedOn: string | null; date: string | null; today: string }) {
   const start = Number(o.start), target = Number(o.target);
@@ -5643,9 +5643,12 @@ async function hbGoalFor(c: { id: string; key: string }, today: string) {
   const cw = (cis.data ?? []).find((r: any) => Number(r.weight_kg) > 0), wl = (last.data ?? [])[0], fw = (first.data ?? [])[0];
   const lw = cw && (!wl || String(cw.submitted_at) > String(wl.logged_at)) ? { logged_at: cw.submitted_at, weight_kg: cw.weight_kg } : wl;
   const recordTarget = num(ros.goalWeight, rec.data?.goal_weight);
-  const goal = set.off ? null : hbGoal({ start: num(ros.startWeight, rec.data?.start_weight, fw?.weight_kg), target: num(set.target, recordTarget),
+  const preview = hbGoal({ start: num(ros.startWeight, rec.data?.start_weight, fw?.weight_kg), target: num(set.target, recordTarget),
     current: num(lw?.weight_kg), weighedOn: lw?.logged_at ? sydneyDate(Date.parse(lw.logged_at)) : null, date: set.date ?? null, today });
-  return { goal, set, recordTarget };
+  // Omar 2026-12-05: the client sees a goal only once the coach has confirmed it (many goal weights on record are old
+  // intake numbers). No entry for the client = nothing shown; `preview` is what the coach would be confirming.
+  const confirmed = !!sets[c.key] && !set.off;
+  return { goal: confirmed ? preview : null, set, recordTarget, preview, confirmed };
 }
 async function goalCoachSet(body: any) {
   const c = await hbCoachClient(body); if (c instanceof Response) return c;
@@ -5654,7 +5657,7 @@ async function goalCoachSet(body: any) {
   if (body?.date != null && body.date !== '') { const d = String(body.date); if (!HB_DATE_RE.test(d) || Number.isNaN(Date.parse(d + 'T12:00:00Z')) || d < today || d > hbAddDays(today, 730)) return err('bad_date'); next.date = d; }
   if (body?.off === true) next.off = true;
   const sets = await hbGoalSets();
-  if (Object.keys(next).length) sets[c.key] = next; else delete sets[c.key];
+  if (body?.clear === true) delete sets[c.key]; else { next.ok = true; sets[c.key] = next; }      // saving = confirming; clear = back to not shown
   const { error } = await admin.from('checkin_drafts').upsert({ client_key: COACH_SETTINGS_KEY, checkin_ts: GOAL_TS, action: 'settings',
     for_coach: [], draft: JSON.stringify(sets), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'client_key,checkin_ts' });
   if (error) return err('write_failed');
@@ -5789,7 +5792,7 @@ async function habitsCoachGet(body: any) {
   const c = await hbCoachClient(body); if (c instanceof Response) return c;
   const today = sydneyDate(Date.now());
   const g = await hbGoalFor(c, today);
-  return ok({ today, storageKey: c.key, defaults: HB_DEFAULT, library: HB_LIBRARY, max: HB_MAX, ...(await hbReport([c], today, HB_LOOKBACK_DAYS))[c.key], goal: g.goal, goalSet: g.set, goalRecordTarget: g.recordTarget });
+  return ok({ today, storageKey: c.key, defaults: HB_DEFAULT, library: HB_LIBRARY, max: HB_MAX, ...(await hbReport([c], today, HB_LOOKBACK_DAYS))[c.key], goal: g.goal, goalSet: g.set, goalRecordTarget: g.recordTarget, goalPreview: g.preview, goalConfirmed: g.confirmed });
 }
 async function habitsCoachSet(body: any) {
   const c = await hbCoachClient(body); if (c instanceof Response) return c;
