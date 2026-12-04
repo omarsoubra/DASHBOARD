@@ -99,7 +99,9 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
   await open(KEY, {}, async (page, wait, shot) => {
     t('habitsGet called once with the client login', (await n(page, 'habitsGet')) === 1 &&
       await page.eval(`(function () { var b = __h.bodies.filter(function (x) { return x.type === 'habitsGet'; })[0]; return b.storageKey === ${JSON.stringify(KEY)} && b.token === 'apptest-dummy-token'; })()`));
-    t('the card sits on Home inside the page', await page.eval(`!!document.querySelector('#cv2-cv2home-page #lhb-home #lhb-today') && !!document.querySelector('#cv2-cv2home-page #lhb-home #lhb-score')`));
+    t('the card sits on Home inside the page', await page.eval(`!!document.querySelector('#cv2-cv2home-page #lhb-home #lhb-today') && !!document.querySelector('#cv2-cv2home-page #lhb-more #lhb-score')`));
+    t('one "This week" on Home: the score and daily answers open from the bottom of the page\'s own week card, not from a second section', await page.eval(`(function () { var m = document.getElementById('lhb-more'), c = m && m.closest('.cv2-card'); var lab = c && c.previousElementSibling;
+      return !!c && !document.querySelector('#lhb-today #lhb-more') && !!lab && /This week/.test(lab.textContent) && document.querySelectorAll('#lhb-more').length === 1; })()`));
     const today = await txt(page, '#lhb-today');
     t('Home card: a ring "0 of 5", "Today", the streak, and how many questions are left', /^0\s*of 5/.test((await txt(page, '#lhb-today .lhb-tring')) || '') && /Today/.test(today) && /🔥 12 day streak/.test(today) && /0 of 5 done · 5 quick questions left/.test(today), today);
     t('no question list on Home any more: one button instead', (await page.eval(`document.querySelectorAll('#lhb-today [data-habit]').length`)) === 0 && /Start daily check-in · 20 seconds/.test(await txt(page, '#lhb-go')));
@@ -108,7 +110,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     const goal = await txt(page, '#lhb-goal');
     t('goal tile: "6.8 kg to go", goal 85 kg with 59 days left, start and now', /6\.8 kg to go/.test(goal || '') && /Goal 85 kg · 59 days left/.test(goal) && /Start 95 kg · now 91\.8 kg/.test(goal), goal);
     t('progress bar filled to 32% and styled', await page.eval(`(function () { var b = document.querySelector('#lhb-goal .lhb-goal-bar'), i = b && b.querySelector('i'); if (!i) return false; var w = i.getBoundingClientRect().width / b.getBoundingClientRect().width; return Math.abs(w - 0.32) < 0.02 && getComputedStyle(b).borderRadius !== '0px' && b.getBoundingClientRect().height >= 5; })()`));
-    t('"This week" is closed to begin with and shows the score on its handle', (await page.eval(`document.getElementById('lhb-more').open`)) === false && /This week\s*Score 63 ▲ 6/.test(await txt(page, '#lhb-more summary')), await txt(page, '#lhb-more summary'));
+    t('it is closed to begin with and shows the score on its handle', (await page.eval(`document.getElementById('lhb-more').open`)) === false && /Score and daily answers\s*Score 63 ▲ 6/.test(await txt(page, '#lhb-more summary')), await txt(page, '#lhb-more summary'));
     await page.eval(`document.getElementById('lhb-home').scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); 1`); await wait(200);
     await shot('1_home.png');
     await page.eval(`document.querySelector('#lhb-more summary').click(); 1`); await wait(200);
@@ -116,7 +118,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('opened: score ring 63 of 100 + "▲ 6 vs last week"', /63/.test(score || '') && /of 100/.test(score) && /▲ 6 vs last week/.test(score), score);
     t('4 parts: workouts 3 of 4, meals 5 of 7 days, habits 70%, steps 8.9k / 9.5k', /3 of 4/.test(score) && /5 of 7 days/.test(score) && /70% done/.test(score) && /8\.9k \/ 9\.5k/.test(score), score);
     const wk = await page.eval(`(function () {
-      var box = document.querySelector('#lhb-today #lhb-week'); if (!box) return null;
+      var box = document.querySelector('#lhb-more #lhb-week'); if (!box) return null;
       var rows = {}; [].forEach.call(box.querySelectorAll('.lhb-wk-r'), function (r) { rows[r.getAttribute('data-week-habit')] = [].map.call(r.querySelectorAll('i'), function (i) { return i.className || '-'; }); });
       return { head: box.querySelector('.lhb-wk-h').innerText.split(/[^A-Za-z]+/).join(' ').trim(), now: [].map.call(box.querySelectorAll('.lhb-wk-h i'), function (i) { return i.className; }).indexOf('now'), rows: rows, idx: __h.idx,
         aria: box.querySelector('.lhb-wk-r i').getAttribute('aria-label'), wide: document.documentElement.scrollWidth <= window.innerWidth + 1 };
@@ -168,7 +170,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('score + streak reloaded after the answers settled', (await n(page, 'habitsGet')) >= 2);
 
     await page.eval(`(function () { var h = document.getElementById('lhb-home'); h.remove(); return 1; })()`); await wait(200);
-    t('if Home is redrawn the card comes back', await page.eval(`!!document.querySelector('#cv2-cv2home-page #lhb-home')`));
+    t('if Home is redrawn the card comes back, still with one score row', await page.eval(`!!document.querySelector('#cv2-cv2home-page #lhb-home') && document.querySelectorAll('#lhb-more').length === 1`));
     const errs = page.errors.filter((x) => !/Failed to load resource|favicon|service ?worker|disabled in test|net::ERR|Failed to fetch/i.test(x));
     t('no script errors', errs.length === 0, errs);
   });
@@ -189,7 +191,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
       window.LockedInHabits.boot({ storageKey: ${JSON.stringify(KEY)}, getToken: function () { return 'apptest-dummy-token'; }, apiUrl: 'https://abcdefghijklmnop.supabase.co/functions/v1/api' }); }; document.head.appendChild(s); return 1; })()`);
     await wait(800);
     const today = await txt(page, '#lhb-today');
-    t('offline boot: Home card + score from the cache', /12 day streak/.test(today || '') && /Score 63/.test(today), today);
+    t('offline boot: Home card + score from the cache', /12 day streak/.test(today || '') && /Score 63/.test((await txt(page, '#lhb-more summary')) || ''), today);
   });
 
   console.log('\ndaily check-in: typed questions');
@@ -214,9 +216,10 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('"Hit target" sent with its answer for today, for this client only', b.habitId === 'water' && b.value === 'yes' && b.done === true && b.date === (await page.eval('__h.today')) && b.storageKey === KEY, b);
     t('steps: a big number box with its unit and a Save button', (await cur()) === 'steps' && (await page.eval(`!!document.querySelector('#lhb-flow input[data-num="steps"]')`)) && /steps/.test(await txt(page, F + ' .lhb-unit')) && (await page.eval(`!!document.getElementById('lhb-flow-save')`)));
     const typeNum = async (val) => { await page.eval(`(function () { var i = document.querySelector('#lhb-flow input[data-num="steps"]'); i.focus(); i.value = ${JSON.stringify(val)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await page.eval(`document.getElementById('lhb-flow-save').click(); 1`); await wait(80); };
+    await wait(400);
     const nBefore = await n(page, 'habitTick');
     await typeNum('lots'); await wait(600);
-    t('something that is not a number is not sent and the flow stays put', (await n(page, 'habitTick')) === nBefore && (await cur()) === 'steps' && /err/.test(await page.eval(`document.querySelector('#lhb-flow input[data-num="steps"]').className`)));
+    t('something that is not a number is not sent and the flow stays put', (await n(page, 'habitTick')) === nBefore && (await cur()) === 'steps' && /err/.test(await page.eval(`document.querySelector('#lhb-flow input[data-num="steps"]').className`)), [nBefore, await n(page, 'habitTick'), await cur(), await page.eval(`(function(){ var i = document.querySelector('#lhb-flow input[data-num="steps"]'); return i ? i.className + '|' + i.value : 'no input'; })()`)]);
     await typeNum('8,500'); await wait(700);
     b = await last('habitTick');
     t('type 8,500 and Save: stored as a number, under the 9,500 target so the dot is ringed, then it moves on', b.habitId === 'steps' && b.value === '8500' && (await dot('steps')) === 'bad' && (await cur()) === 'nutrition', [b, await dot('steps'), await cur()]);
@@ -236,7 +239,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('‹ in the flow goes to yesterday: it says so, warns it is added later, and starts at the first unanswered question', /Yesterday/.test(yTxt) && /marked as added later/.test(yTxt) && (await page.eval(`document.getElementById('lhb-flow').getAttribute('data-day')`)) !== (await page.eval('__h.today')) && (await cur()) === 'weigh', yTxt);
     for (let i = 0; i < 3; i++) { await page.eval(`document.querySelector('#lhb-flow [data-flow="skip"]').click(); 1`); await wait(120); }
     t('yesterday\'s own answers show there (nutrition was "Off plan")', (await cur()) === 'nutrition' || (await cur()) === 'steps', await cur());
-    while ((await cur()) !== 'energy') { await page.eval(`document.querySelector('#lhb-flow [data-flow="skip"]').click(); 1`); await wait(120); }
+    for (let guard = 0; guard < 10 && (await cur()) !== 'energy'; guard++) { await page.eval(`document.querySelector('#lhb-flow [data-flow="skip"]').click(); 1`); await wait(120); }
     await tap('energy', 'solid'); await wait(300);
     b = await last('habitTick');
     t('an answer given there is sent for yesterday\'s date', b.habitId === 'energy' && b.value === 'solid' && b.date === (await page.eval(`(function () { var d = new Date(Date.parse(__h.today + 'T12:00:00Z') - 864e5); return d.toISOString().slice(0, 10); })()`)), b);

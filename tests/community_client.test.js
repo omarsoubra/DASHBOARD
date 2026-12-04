@@ -115,9 +115,15 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('leaderboard: dark "This month\'s leader" card with Sam L., points and the coach\'s prize line', /This month's leader/.test(lead) && /Sam L\./.test(lead) && /64 points/.test(lead) && /Top spot this month gets a shout out/.test(lead) && (await page.eval(`getComputedStyle(document.getElementById('lic-leader')).backgroundColor`)) === 'rgb(27, 29, 33)', lead);
     let board = await q('#lic-board');
     t('30 days: rank, initials and points rows; Zain not on it (not joined)', /1\s*SL\s*Sam L\.\s*64/.test(board) && /2\s*AK\s*Ali K\.\s*51/.test(board) && !/Zain/.test(board), board);
-    t('own points shown privately: "Your points: 33. Only you can see this."', /Your points: 33\. Only you can see this/.test(board), board);
+    const you = await q('#lic-you');
+    t('where you stand comes first: "Your points: 33", only you can see it, and one Join button', /Your points: 33/.test(you) && /Only you can see this until you join/.test(you) && /Join as Zain H\./.test(you) &&
+      await page.eval(`(function () { var y = document.getElementById('lic-you'), b = document.getElementById('lic-board'); return y.getBoundingClientRect().top < b.getBoundingClientRect().top; })()`), you);
+    t('the top three wear a medal colour on their rank', await page.eval(`(function () { var r = document.querySelector('#lic-board .lic-row.m1 .rk'); return !!r && getComputedStyle(r).backgroundColor !== 'rgba(0, 0, 0, 0)'; })()`));
+    t('your points this month sit in the header', /33 pts this month/.test(await q('#lic-pts')));
     await click('#lic-view .lic-seg [data-v="d7"]'); await wait(150);
-    t('7 days switch', /Your points: 12/.test(await q('#lic-board')) && !/Ali K\./.test(await q('#lic-board')));
+    t('7 days switch', /Your points: 12/.test(await q('#lic-you')) && !/Ali K\./.test(await q('#lic-board')));
+    t('How points work is folded away until tapped', (await page.eval(`document.getElementById('lic-how').open`)) === false);
+    await click('#lic-how summary'); await wait(150);
     const how = await q('#lic-how');
     t('How points work lists the four rules', /How points work/.test(how) && /Workout done\s*3 points each, up to 2 a day/.test(how) && /Meal logged\s*1 point each, up to 5 a day/.test(how) && /Weigh-in\s*1 point a day/.test(how) && /Weekly check-in\s*5 points/.test(how), how);
     t('no money and no weight figures on the board', !/\$|kg/.test((await q('#lic-body')).replace(/Top spot this month gets a shout out/, '')));
@@ -125,7 +131,8 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     await shot('4_leaderboard.png');
 
     await click('#lic-me-toggle'); await wait(500);
-    t('"Show me as Zain H." -> communityJoin optIn:true, Zain now on the board as (you)', (await last('communityJoin')).optIn === true && /Zain H\. \(you\)\s*33/.test(await q('#lic-board')), await q('#lic-board'));
+    t('"Join as Zain H." -> communityJoin optIn:true, Zain now on the board as (you)', (await last('communityJoin')).optIn === true && /Zain H\. \(you\)\s*33/.test(await q('#lic-board')), await q('#lic-board'));
+    t('...and the top card now says his place and who is just ahead', /3rd · 33 pts/.test(await q('#lic-you')) && /18 behind Ali K\./.test(await q('#lic-you')), await q('#lic-you'));
     await click('#lic-view .lic-seg [data-v="feed"]'); await wait(150);
     await click('[data-cm="2"]'); await wait(150);
     t('joined: comment box appears', await page.eval(`!!document.querySelector('[data-cmin="2"]')`));

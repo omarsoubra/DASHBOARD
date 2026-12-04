@@ -86,6 +86,12 @@
       '.lic-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--c-line,#e7e2d9)}.lic-row:last-child{border-bottom:0}',
       '.lic-row .rk{width:26px;text-align:center;font-weight:800;font-size:15px;color:var(--c-muted,#5d636b);font-variant-numeric:tabular-nums}',
       '.lic-row .nm{flex:1;min-width:0;font-weight:700;font-size:15px}.lic-row .pt{font-weight:800;font-size:15px;font-variant-numeric:tabular-nums}.lic-row .pt small{font-size:11.5px;color:var(--c-muted,#5d636b);font-weight:700;margin-left:3px}',
+      '.lic-row.m1 .rk,.lic-row.m2 .rk,.lic-row.m3 .rk{width:26px;height:26px;line-height:26px;border-radius:50%;font-size:13px;color:#fff}.lic-row.m1 .rk{background:#c9951c}.lic-row.m2 .rk{background:#8d949c}.lic-row.m3 .rk{background:#b06a3b}',
+      '.lic-pill{margin-left:auto;font-size:12.5px;font-weight:800;color:var(--c-ink,#b23d17);background:var(--c-tint,#fff3ed);border:1px solid var(--c-edge,#fbd5c5);border-radius:999px;padding:5px 10px;white-space:nowrap;font-variant-numeric:tabular-nums}',
+      '.lic-you{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 0;padding:14px 16px;border-radius:18px;background:var(--c-surface,#fff);border:1px solid var(--c-line,#e7e2d9)}.lic-you.on{background:var(--c-tint,#fff3ed);border-color:var(--c-edge,#fbd5c5)}',
+      '.lic-you > div{min-width:0}.lic-you small{display:block;font-size:12px;font-weight:700;color:var(--c-muted,#5d636b)}.lic-you b{display:block;font-size:20px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.lic-you span{display:block;font-size:13px;font-weight:600;color:var(--c-muted,#5d636b);margin-top:1px}',
+      '.lic-you .lic-btn{flex:0 0 auto;background:var(--c-accent,#e8542e)!important;color:#fff!important;min-height:44px;border-radius:14px}',
+      '.lic-how summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none;min-height:32px;-webkit-tap-highlight-color:transparent}.lic-how summary::-webkit-details-marker{display:none}.lic-how summary b{font-size:15px;font-weight:800}.lic-how summary i{font-style:normal;font-size:18px;color:var(--c-muted,#5d636b);transition:transform .15s}.lic-how[open] summary i{transform:rotate(90deg)}.lic-how[open] ul{margin-top:8px}',
       '.lic-row.me{background:var(--c-tint,#fff3ed);margin:0 -10px;padding:9px 10px;border-radius:12px}',
       '.lic-how h3,#lic-view .lic-how h3{margin:0 0 6px;font-size:15px!important;font-weight:800;color:var(--c-text,#16181c)}.lic-how ul{margin:0;padding:0;list-style:none}.lic-how li{display:flex;justify-content:space-between;font-size:14px;padding:5px 0;border-bottom:1px solid var(--c-line,#e7e2d9)}.lic-how li:last-child{border-bottom:0}.lic-how li span{color:var(--c-muted,#5d636b)}',
       // opt-in sheet
@@ -226,13 +232,13 @@
     var v = document.getElementById('lic-view'); if (!v || v.hidden) return;
     var keepY = v.scrollTop; v.innerHTML = '';
     v.appendChild(el('div', { class: 'top' }, [
-      el('div', { class: 'bar' }, [el('button', { type: 'button', class: 'back', 'aria-label': 'Back', on: { click: closeView } }, [el('span', { 'aria-hidden': 'true', text: '‹' }), 'Community'])]),
+      el('div', { class: 'bar' }, [el('button', { type: 'button', class: 'back', 'aria-label': 'Back', on: { click: closeView } }, [el('span', { 'aria-hidden': 'true', text: '‹' }), 'Community']),
+        data && data.me && data.me.points ? el('span', { class: 'lic-pill', id: 'lic-pts', text: (Number(data.me.points.d30) || 0) + ' pts this month' }) : null]),
       seg([['feed', 'Feed'], ['board', 'Leaderboard']], UI.tab, function (t) { UI.tab = t; drawView(); v.scrollTop = 0; })]));
     var body = el('div', { class: 'body', id: 'lic-body' });
     v.appendChild(body);
     if (!data) { body.appendChild(el('div', { class: 'lic-empty', text: loading ? 'Loading…' : 'Couldn\'t load the community. Check your connection.' })); return; }
-    if (UI.tab === 'feed') drawFeed(body); else drawBoard(body);
-    body.appendChild(meCard());
+    if (UI.tab === 'feed') drawFeed(body); else { drawBoard(body); if (data.me.optedIn || data.me.hiddenByCoach) body.appendChild(meCard()); }
     v.scrollTop = keepY;
   }
   function drawFeed(body) {
@@ -315,19 +321,26 @@
     }
     body.appendChild(seg([['d7', '7 days'], ['d30', '30 days'], ['all', 'All time']], UI.win, function (w) { UI.win = w; drawView(); }));
     var rows = (data.leaderboard && data.leaderboard[UI.win]) || [];
+    // where you stand, first: your points, your place and who is just ahead; or one button to join
+    var me = data.me, pts = (me.points || {})[UI.win] || 0, mineRow = rows.filter(function (r) { return r.me; })[0] || null, ahead = null;
+    if (mineRow) rows.forEach(function (r) { if (!r.me && r.points > mineRow.points && (!ahead || r.points < ahead.points)) ahead = r; });
+    var ord = function (n) { var v = n % 100, s = ['th', 'st', 'nd', 'rd']; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+    var joined = me.optedIn && !me.hiddenByCoach;
+    var you = el('div', { class: 'lic-you' + (mineRow ? ' on' : ''), id: 'lic-you' }, [
+      el('div', {}, [el('small', { text: mineRow ? 'You' : 'Not on the board yet' }),
+        el('b', { text: mineRow ? ord(mineRow.rank) + ' · ' + mineRow.points + ' pts' : 'Your points: ' + pts }),
+        el('span', { text: mineRow ? (ahead ? (ahead.points - mineRow.points) + ' behind ' + ahead.name : mineRow.rank === 1 ? 'Top of the board' : 'Level with the leader')
+          : me.hiddenByCoach ? 'Your coach has your name switched off for now.' : joined ? 'Log something to get on the board.' : 'Only you can see this until you join.' })]),
+      !me.optedIn && !me.hiddenByCoach ? el('button', { type: 'button', class: 'lic-btn', id: 'lic-me-toggle', text: 'Join as ' + me.name, on: { click: function () { join(true); } } }) : null]);
+    body.appendChild(you);
     var card = el('div', { class: 'lic-card', id: 'lic-board', style: 'margin-top:12px' });
     if (!rows.length) card.appendChild(el('div', { class: 'lic-empty', text: 'No one on the board yet. Log your workouts, meals and weigh-ins to get on it.' }));
     rows.forEach(function (r) {
-      card.appendChild(el('div', { class: 'lic-row' + (r.me ? ' me' : '') }, [el('span', { class: 'rk', text: String(r.rank) }), avatar(r, true),
+      card.appendChild(el('div', { class: 'lic-row' + (r.me ? ' me' : '') + (r.rank <= 3 ? ' m' + r.rank : '') }, [el('span', { class: 'rk', text: String(r.rank) }), avatar(r, true),
         el('span', { class: 'nm', text: r.me ? r.name + ' (you)' : r.name }), el('span', { class: 'pt' }, [String(r.points), el('small', { text: 'pts' })])]));
     });
-    var mine = data.me.points || {};
-    if (!rows.some(function (r) { return r.me; })) {
-      card.appendChild(el('p', { class: 'lic-note', id: 'lic-mypts', text: 'Your points: ' + (mine[UI.win] || 0) + '. ' +
-        (data.me.optedIn && !data.me.hiddenByCoach ? 'Keep logging to climb the board.' : 'Only you can see this. Join the community to show on the board.') }));
-    }
     body.appendChild(card);
-    var how = el('div', { class: 'lic-card lic-how', id: 'lic-how' }, [el('h3', { text: 'How points work' }), el('ul', {}, (data.pointsRules || []).map(function (r) {
+    var how = el('details', { class: 'lic-card lic-how', id: 'lic-how' }, [el('summary', {}, [el('b', { text: 'How points work' }), el('i', { 'aria-hidden': 'true', text: '›' })]), el('ul', {}, (data.pointsRules || []).map(function (r) {
       return el('li', {}, [el('b', { text: r.label }), el('span', { text: r.points + ' point' + (r.points > 1 ? 's' : '') + (r.perDay > 1 ? ' each, up to ' + r.perDay + ' a day' : r.label === 'Weekly check-in' ? '' : ' a day') })]);
     })), el('p', { class: 'lic-note', text: 'It\'s about showing up and logging, not about your weight. The board only shows people who chose to join.' })]);
     body.appendChild(how);

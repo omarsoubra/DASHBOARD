@@ -76,6 +76,7 @@
       '.lhb-more summary b{font-size:14px;font-weight:800}.lhb-more summary span{margin-left:auto;font-size:13px;font-weight:700;color:var(--c-muted,#5d636b);font-variant-numeric:tabular-nums}',
       '.lhb-more summary i{font-style:normal;font-size:18px;color:var(--c-dim,#8a8d93);transition:transform .15s}.lhb-more[open] summary i{transform:rotate(90deg)}',
       '.lhb-more .lhb-card{border:0;box-shadow:none;padding:4px 0 6px;background:none}',
+      '.lhb-more.in-week{margin-top:14px}.lhb-more.in-week summary{min-height:40px;padding-top:4px}',
       '.lhb-more .lhb-wk{border-top:0;margin-top:6px;padding-top:0}',
       /* the check-in flow */
       '#lhb-flow{position:fixed;inset:0;z-index:2147482300;background:var(--c-bg,#f4f1ea);color:var(--c-text,#16181c);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 12px) 18px calc(env(safe-area-inset-bottom,0px) + 14px);font-family:inherit;overflow-y:auto;-webkit-overflow-scrolling:touch}',
@@ -325,11 +326,12 @@
       var d = Number(data.delta) || 0;
       var det = el('details', { class: 'lhb-more', id: 'lhb-more' }, [el('summary', {}, [el('b', { text: 'This week' }),
         typeof data.score === 'number' ? el('span', { text: 'Score ' + Math.round(data.score) + (d ? (d > 0 ? ' ▲ ' : ' ▼ ') + Math.abs(d) : '') }) : null, el('i', { 'aria-hidden': 'true', text: '›' })])]);
+      det.querySelector('summary b').textContent = 'Score and daily answers';
       if (MORE_OPEN) det.setAttribute('open', '');
       det.addEventListener('toggle', function () { MORE_OPEN = det.open; });
       if (sc) det.appendChild(sc);
       if (wk) det.appendChild(wk);
-      c.appendChild(det);
+      c._more = det;                                       // renderHome puts it in the page's own "This week" card when there is one
     }
     return c;
   }
@@ -363,7 +365,13 @@
     var t = today(), d = FLOW.day, st = dayState(d), back = Math.max(0, Math.min(6, Number(data && data.backDays) || 2)), first = addDays(t, -back), ro = readOnly();
     var v = document.getElementById('lhb-flow');
     if (!v) { v = el('div', { id: 'lhb-flow', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Daily check-in' }); document.body.appendChild(v); }
-    v.innerHTML = ''; v.setAttribute('data-day', d);
+    // never redraw over a number someone is typing (a background refresh would wipe the box)
+    var key = d + '|' + (FLOW.end ? 'end' : FLOW.ids[FLOW.i]);
+    if (v.getAttribute('data-key') === key) {
+      var box0 = v.querySelector('input[data-num]');
+      if (box0) { var sv = st.ans[FLOW.ids[FLOW.i]], typed = String(box0.value || '').replace(/[, ]/g, ''); if (document.activeElement === box0 || (typed !== '' && typed !== (sv == null ? '' : String(Number(sv))))) return; }
+    }
+    v.innerHTML = ''; v.setAttribute('data-day', d); v.setAttribute('data-key', key);
     var segs = el('div', { class: 'lhb-segs', 'aria-hidden': 'true' }, FLOW.ids.map(function (id, k) { return el('i', { class: st.ans[id] != null ? 'on' : (k === FLOW.i && !FLOW.end ? 'cur' : '') }); }));
     v.appendChild(el('div', { class: 'lhb-f-top' }, [
       el('button', { type: 'button', class: 'lhb-f-x', id: 'lhb-flow-close', 'aria-label': 'Close', text: '×', on: { click: closeFlow } }), segs,
@@ -462,8 +470,16 @@
     try {
       var home = document.getElementById('cv2-cv2home-page'); if (!home || !data) return;
       var box = document.getElementById('lhb-home');
-      var fresh = el('div', { id: 'lhb-home' }, [(data.habits || []).length ? todayCard() : scoreCard()]);
+      var card = (data.habits || []).length ? todayCard() : scoreCard();
+      var fresh = el('div', { id: 'lhb-home' }, [card]);
       if (!fresh.firstChild) { if (box) box.remove(); return; }
+      // one "This week" on Home: the score and the daily-answer dots open from the bottom of the page's own week card
+      var oldMore = document.getElementById('lhb-more'); if (oldMore) oldMore.remove();
+      if (card && card._more) {
+        var wkCard = null;
+        [].forEach.call(home.querySelectorAll('.cv2-seclabel'), function (l) { var h = l.querySelector('h2'); if (!wkCard && h && /^this week$/i.test(h.textContent.trim()) && l.nextElementSibling && /cv2-card/.test(l.nextElementSibling.className)) wkCard = l.nextElementSibling; });
+        if (wkCard) { card._more.classList.add('in-week'); wkCard.appendChild(card._more); } else card.appendChild(card._more);
+      }
       if (box) { box.replaceWith(fresh); return; }
       var after = document.getElementById('lip-weigh') || document.getElementById('liw-home'), anchor = home.querySelector('.cv2-seclabel');
       if (after && after.parentNode === home) home.insertBefore(fresh, after.nextSibling);
@@ -536,7 +552,7 @@
       o = opts; css();
       var cached = jget('c', null); if (cached && cached.ok) { data = cached; render(); }
       var home = document.getElementById('cv2-cv2home-page');
-      if (window.MutationObserver) new MutationObserver(function () { if (!document.getElementById('lhb-home')) render(); }).observe(home, { childList: true });
+      if (window.MutationObserver) new MutationObserver(function () { if (!document.getElementById('lhb-home') || (data && !document.getElementById('lhb-more') && typeof data.score === 'number')) render(); }).observe(home, { childList: true });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && FLOW.open) closeFlow(); });
       document.addEventListener('visibilitychange', function () { if (!document.hidden) { flush(); if (Date.now() - lastLoad > 15 * 60e3) load(); } });
       window.addEventListener('online', function () { retryMs = 0; flush(); });
