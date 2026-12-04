@@ -227,6 +227,7 @@
     var g = data && data.goal, cs = Number(data && data.checkinStreak) || 0;
     if (!g && cs < 2) return null;
     var kg = function (n) { return (Math.round(Number(n) * 10) / 10) + ' kg'; };
+    var stale = function (d) { return (Date.parse(today() + 'T12:00:00Z') - Date.parse(d + 'T12:00:00Z')) / 864e5 > 14; };   // a weight older than two weeks is not "now"
     var box = el('div', { class: 'lhb-goal' + (g && g.reached ? ' done' : '') + (g ? '' : ' solo'), id: 'lhb-goal' });
     if (g) {
       var left = g.daysLeft == null ? '' : g.daysLeft === 0 ? ' · due today' : ' · ' + g.daysLeft + ' day' + (g.daysLeft === 1 ? '' : 's') + ' left';
@@ -238,7 +239,7 @@
       bar.appendChild(fill); box.appendChild(bar);
       box.appendChild(el('div', { class: 'lhb-goal-ends' }, [
         el('span', { text: 'Start ' + kg(g.start) }),
-        el('b', { text: g.weighedOn ? 'Now ' + kg(g.current) : 'Weigh in to see your progress' }),
+        el('b', { text: !g.weighedOn ? 'Weigh in to see your progress' : stale(g.weighedOn) ? 'Last weigh-in ' + kg(g.current) + ' · weigh in to update' : 'Now ' + kg(g.current) }),
         el('span', { text: kg(g.target) })]));
     }
     if (cs >= 2) box.appendChild(el('div', { class: 'lhb-goal-wk', text: cs + ' weeks checked in a row' }));

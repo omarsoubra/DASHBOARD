@@ -5628,17 +5628,20 @@ async function hbGoalSets(): Promise<Record<string, GoalSet>> {
 }
 /** The goal card for one client: coach setting first, then the client's record (roster, then the clients table). */
 async function hbGoalFor(c: { id: string; key: string }, today: string) {
-  const [sets, rec, snap, last, first] = await Promise.all([
+  const [sets, rec, snap, last, first, cis] = await Promise.all([
     hbGoalSets(),
     admin.from('clients').select('start_weight, goal_weight').eq('id', c.id).maybeSingle(),
     admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1).maybeSingle(),
     admin.from('weight_logs').select('logged_at, weight_kg').eq('client_key', c.key).order('logged_at', { ascending: false }).limit(1),
     admin.from('weight_logs').select('logged_at, weight_kg').eq('client_key', c.key).order('logged_at', { ascending: true }).limit(1),
+    admin.from('check_ins').select('submitted_at, weight_kg').eq('client_key', c.key).order('submitted_at', { ascending: false }).limit(8),
   ]);
   const set: GoalSet = sets[c.key] ?? {};
   const ros = (Array.isArray(snap.data?.roster_json) ? snap.data.roster_json : []).find((x: any) => String(x?.storageKey ?? '').toLowerCase() === c.key) ?? {};
   const num = (...v: unknown[]) => { for (const x of v) { const n = Number(x); if (n > 0) return n; } return null; };
-  const lw = (last.data ?? [])[0], fw = (first.data ?? [])[0];
+  // the newest weight they gave us: a weigh-in, or the weight on a weekly check-in
+  const cw = (cis.data ?? []).find((r: any) => Number(r.weight_kg) > 0), wl = (last.data ?? [])[0], fw = (first.data ?? [])[0];
+  const lw = cw && (!wl || String(cw.submitted_at) > String(wl.logged_at)) ? { logged_at: cw.submitted_at, weight_kg: cw.weight_kg } : wl;
   const recordTarget = num(ros.goalWeight, rec.data?.goal_weight);
   const goal = set.off ? null : hbGoal({ start: num(ros.startWeight, rec.data?.start_weight, fw?.weight_kg), target: num(set.target, recordTarget),
     current: num(lw?.weight_kg), weighedOn: lw?.logged_at ? sydneyDate(Date.parse(lw.logged_at)) : null, date: set.date ?? null, today });
