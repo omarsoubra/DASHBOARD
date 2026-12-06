@@ -10379,19 +10379,17 @@ function _coachViewUrl(c) {
 }
 // COACH PREVIEW (Omar 2026-12-06): the client page opened by "View plan" cannot call the client API, so this window reads
 // the client's Home + Community (coachClientPreview, read only) and the page picks them up from here (same origin,
-// habits-client.js / community-client.js ask window.opener.LockedInPreview). The tab opens at once; the data follows.
+// habits-client.js / community-client.js ask window.opener.LockedInPreview). The link opens the tab; the data follows.
 var _COACH_PREVIEW = {};
 window.LockedInPreview = function (key) { return _COACH_PREVIEW[String(key || '')] || null; };
 function _coachViewOpen(a, key) {
-  try {
-    var w = window.open(a.href, '_blank');
-    if (!w) return true;                                   // pop-up blocked: let the plain link open it
+  try {                                                    // the link itself opens the tab (rel="opener", never pop-up blocked)
     _COACH_PREVIEW[key] = null;
     coachFetch('coachClientPreview', { client: key }).then(function (j) {
       _COACH_PREVIEW[key] = j && j.ok ? { habits: j.habits, community: j.community, at: Date.now() } : { failed: true };
     }).catch(function () { _COACH_PREVIEW[key] = { failed: true }; });
-    return false;
-  } catch (e) { return true; }
+  } catch (e) {}
+  return true;
 }
 function _cd3ToggleMore(btn) {
   const wrap = btn.closest('.cd3-more-wrap');
@@ -14800,7 +14798,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
         '<div class="v2-cd-name"><h1>' + esc(c.displayName || key) + '</h1><div class="cd3-chips">' + _cd3LifecycleChip(c) + _cd3WeekBadge(c) + _cd3AccessChip(c) + '</div></div>' +
         '<div class="v2-cd-meta">' + _cd3MetaRow(c, sum) + '</div></div>' +
         '<div class="v2-cd-actions">' +
-          (canOpen ? '<a class="v2-btn" href="' + esc(_coachViewUrl(c)) + '" target="_blank" onclick="return _coachViewOpen(this,\'' + k + '\')" title="Read only: every phase open, their Home and Community as they see them, nothing is saved or sent to the client">View plan ↗</a>'
+          (canOpen ? '<a class="v2-btn" href="' + esc(_coachViewUrl(c)) + '" target="_blank" rel="opener" onclick="return _coachViewOpen(this,\'' + k + '\')" title="Read only: every phase open, their Home and Community as they see them, nothing is saved or sent to the client">View plan ↗</a>'
                    : '<button class="v2-btn" disabled title="Program pending">Open program</button>') +
           '<button class="v2-btn primary" type="button" onclick="_cd3OpenCompose(\'' + k + '\',\'\')">Draft response</button>' +
           '<div class="cd3-more-wrap"><button class="v2-btn cd3-more-btn" type="button" onclick="_cd3ToggleMore(this)" aria-label="More">⋮</button>' +
