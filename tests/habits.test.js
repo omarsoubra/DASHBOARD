@@ -47,6 +47,8 @@ const snippet = [
   grab(/function healthStepTarget/, '\n}'),
   grab(/async function healthTargetsFor/, '\n}'),
   SRC.slice(SRC.indexOf('const HB_ID_RE')),
+  // the community block sits above this slice: stand-ins for the coach preview
+  "async function commClients() { return [{ storage_key: 'amy', display_name: 'Amy' }]; }\nasync function commFeedPayload(key) { return { me: { name: key }, posts: [] }; }",
 ].join('\n').replace(/^type Resolved[\s\S]*?\n};\n/m, '');
 const js = ts.transpileModule(snippet, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 
@@ -109,7 +111,7 @@ const logEfError = () => {};
 const COACH = 'coach-token-for-tests';
 const verifyCoachToken = (t) => t === COACH;
 const M = new Function('admin', 'json', 'ok', 'err', 'logEfError', 'verifyCoachToken', 'crypto',
-  js + '\nreturn { hbStats, hbClean, hbAddDays, hbMonday, hbReport, habitsGet, habitTick, habitsCoachGet, habitsCoachSet, habitScoresGet, goalCoachSet, hbGoal, hbCheckinStreak, HB_DEFAULT, HB_LIBRARY, hbValue, hbGood, hbShow, hbAnswered, hbAutoShow, sydneyDate };')(
+  js + '\nreturn { hbStats, hbClean, hbAddDays, hbMonday, hbReport, habitsGet, habitTick, habitsCoachGet, habitsCoachSet, habitScoresGet, goalCoachSet, coachClientPreview, hbGoal, hbCheckinStreak, HB_DEFAULT, HB_LIBRARY, hbValue, hbGood, hbShow, hbAnswered, hbAutoShow, sydneyDate };')(
   admin, json, ok, err, logEfError, verifyCoachToken, nodeCrypto.webcrypto);
 const B = (r) => r && r.__body;
 
@@ -353,9 +355,16 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     DB.client_sessions = [{ storage_key: 'amy', salt: 's1', token_hash: sha('tok-amy' + 's1'), access_status: 'active' }, { storage_key: 'bob', salt: 's2', token_hash: sha('tok-bob' + 's2'), access_status: 'active' }];
     DB.roster_snapshots = [{ snapshot_ts: '2026-11-20T00:00:00Z', roster_json: [{ storageKey: 'amy', startWeight: 82, goalWeight: 72 }] }];
     DB.weight_logs = [{ client_key: 'amy', logged_at: dAgo(40), weight_kg: 82 }, { client_key: 'amy', logged_at: dAgo(1), weight_kg: 78.5 }];
-    DB.check_ins = [{ client_key: 'amy', submitted_at: dAgo(8) }, { client_key: 'amy', submitted_at: dAgo(15) }];
+    DB.check_ins = [{ client_key: 'amy', submitted_at: dAgo(7) }, { client_key: 'amy', submitted_at: dAgo(14) }];
     let r = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' }));
     t('nothing is shown to the client until the coach confirms the goal', r.ok && r.goal === null, r.goal);
+    { // COACH PREVIEW (2026-12-06): the coach's "View plan" gets the same Home payload the client's app does
+      const pv = B(await M.coachClientPreview({ coachToken: COACH, client: 'amy' })), own = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' }));
+      t('coachClientPreview: same Home payload as the client\'s own habitsGet', pv.ok && pv.habits && pv.habits.ok === true && JSON.stringify({ ...pv.habits, ok: undefined }) === JSON.stringify({ ...own, ok: undefined }), Object.keys(pv.habits || {}));
+      t('coachClientPreview: carries their Community feed too', pv.community && pv.community.ok === true && pv.community.me.name === 'amy');
+      t('coachClientPreview: needs the coach token', B(await M.coachClientPreview({ coachToken: 'x', client: 'amy' })).error === 'unauthorized');
+      t('coachClientPreview: unknown client refused', B(await M.coachClientPreview({ coachToken: COACH, client: 'nobody' })).error === 'unknown_client');
+    }
     let cgp = B(await M.habitsCoachGet({ coachToken: COACH, client: 'amy' }));
     t('...the coach sees what would show (82 -> 72, 6.5 to go) marked not confirmed', cgp.goal === null && cgp.goalConfirmed === false && cgp.goalPreview && cgp.goalPreview.toGo === 6.5 && cgp.goalRecordTarget === 72, [cgp.goalPreview, cgp.goalConfirmed]);
     B(await M.goalCoachSet({ coachToken: COACH, client: 'amy' }));                       // Save with nothing typed = confirm the record's goal

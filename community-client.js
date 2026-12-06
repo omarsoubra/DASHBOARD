@@ -117,15 +117,29 @@
     var n = el('div', { class: 'lic-toast', role: 'status', text: msg }); document.body.appendChild(n);
     setTimeout(function () { if (n.parentNode) n.remove(); }, 2600);
   }
+  var readOnly = function () { return window.__COACH_VIEW === true; };
+  // coach's "View plan": the dashboard that opened this page hands over this client's feed (see habits-client.js)
+  function fromCoach() {
+    return new Promise(function (res) {
+      (function wait(n) {
+        var p = null;
+        try { p = window.opener && window.opener.LockedInPreview && window.opener.LockedInPreview(o.storageKey); } catch (e) {}
+        if (p && p.community && p.community.ok) return res(p.community);
+        if (n >= 40 || (p && p.failed)) return res(null);
+        setTimeout(function () { wait(n + 1); }, 500);
+      })(0);
+    });
+  }
   function api(type, extra) {
     var tok = null; try { tok = o.getToken(); } catch (e) {}
     if (!tok) return Promise.reject(new Error('no_login'));
+    if (readOnly()) return type === 'communityFeed' ? fromCoach() : Promise.resolve({ ok: false, error: 'read_only' });
     var b = { type: type, storageKey: o.storageKey, token: tok };
     Object.keys(extra || {}).forEach(function (k) { b[k] = extra[k]; });
     return fetch(o.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(b) })
       .then(function (r) { return r.json(); });
   }
-  var WHY = { not_joined: 'Join the community first.', posting_off: 'Posting is switched off right now.', too_long: 'That\'s a bit long. Make it shorter.',
+  var WHY = { read_only: 'Read only. This is the coach view.', not_joined: 'Join the community first.', posting_off: 'Posting is switched off right now.', too_long: 'That\'s a bit long. Make it shorter.',
               empty: 'Write something first.', slow_down: 'That\'s plenty for today. Try again tomorrow.', not_found: 'That post is gone.', not_yours: 'You can only delete your own.' };
   function fail(j) { toast((j && WHY[j.error]) || 'Couldn\'t do that. Check your connection and try again.'); }
   function avatar(a, sm) { return el('span', { class: 'lic-av' + (a.coach ? ' coach' : '') + (sm ? ' sm' : ''), 'aria-hidden': 'true', text: a.initials || '?' }); }
@@ -387,7 +401,7 @@
         data = j; renderHome(); drawView();
         try { if (window.LockedInHabits && window.LockedInHabits.refresh) window.LockedInHabits.refresh(); } catch (e) {}
         var v = document.getElementById('lic-view');
-        if (v && !v.hidden) { put('seen', String(Date.now())); if (!j.me.asked && !UI.asked) askJoin(); }
+        if (v && !v.hidden) { put('seen', String(Date.now())); if (!j.me.asked && !UI.asked && !readOnly()) askJoin(); }
       } else drawView();
     }, function () { loading = false; drawView(); });
   }

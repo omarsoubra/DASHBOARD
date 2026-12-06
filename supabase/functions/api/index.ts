@@ -712,6 +712,7 @@ Deno.serve(async (req) => {
       case 'habitsGet':          return habitsGet(body);        // HABITS (2026-11-27): client, own key only
       case 'habitTick':          return habitTick(body);        // HABITS: client tick/untick, own key only
       case 'habitsCoachGet':     return habitsCoachGet(body);
+      case 'coachClientPreview': return coachClientPreview(body);   // COACH PREVIEW (2026-12-06): coach token, read only
       case 'habitsCoachSet':     return habitsCoachSet(body);
       case 'goalCoachSet':       return goalCoachSet(body);
       case 'habitScoresGet':     return habitScoresGet(body);
@@ -5212,15 +5213,19 @@ async function commRecentCount(table: string, key: string): Promise<number> {
 // ── client actions ──
 async function communityFeed(body: any) {
   const c = await commClient(body); if (c instanceof Response) return c;
+  return ok(await commFeedPayload(c.key, c.client, c.clients, body?.filter));
+}
+async function commFeedPayload(key: string, client: any, clients: any[], filterIn: unknown) {
+  const c = { key, client, clients };
   const [settings, members] = await Promise.all([commSettings(), commMemberMap()]);
   const shown = commShownKeys(c.clients, members);
-  const filter = ['announcement', 'win'].includes(body?.filter) ? body.filter : 'all';
+  const filter = ['announcement', 'win'].includes(filterIn as string) ? filterIn as string : 'all';
   const posts = await commFeed(c.key, shown, members, settings, filter, COMM_FEED_LIMIT);
   const board = await commBoard(c.clients, members);
   const m = members[c.key];
   const joined = m?.opted_in === true && m?.visible !== false;
   const leader = board.d30[0] ? { name: board.d30[0].name, initials: board.d30[0].initials, points: board.d30[0].points, me: board.d30[0].key === c.key } : null;
-  return ok({
+  return ({
     me: { asked: !!m, optedIn: m?.opted_in === true, hiddenByCoach: m?.visible === false, name: commDisplayName(c.client.display_name),
           canComment: joined, canPost: joined && settings.clientsCanPost, points: await commMyPoints(c.key, c.clients, board) },
     settings: { clientsCanPost: settings.clientsCanPost, prizeText: settings.prizeText, coachName: settings.coachName },
@@ -5748,9 +5753,26 @@ async function habitsGet(body: any) {
   const gate = await requireCapability(key, 'view_progress');
   if (!gate.ok || !gate.clientId) return capabilityDenied(gate.reason);
   const today = sydneyDate(Date.now());
-  const r = (await hbReport([{ id: gate.clientId, key }], today, HB_LOOKBACK_DAYS))[key];
-  if (!r) return err('read_failed');
-  return ok({ today, ...r, goal: (await hbGoalFor({ id: gate.clientId, key }, today)).goal });
+  const p = await hbClientPayload({ id: gate.clientId, key }, today);
+  if (!p) return err('read_failed');
+  return ok(p);
+}
+/** What the client's own Home is drawn from (habitsGet, and the coach's read-only preview). */
+async function hbClientPayload(c: { id: string; key: string }, today: string) {
+  const r = (await hbReport([c], today, HB_LOOKBACK_DAYS))[c.key];
+  if (!r) return null;
+  return { today, ...r, goal: (await hbGoalFor(c, today)).goal };
+}
+// COACH PREVIEW (Omar 2026-12-06): the coach's "View plan" shows the client's Home and Community exactly as the client
+// gets them. Coach token, read only, nothing written: the same two payloads the client's app reads (habitsGet,
+// communityFeed), for one client.
+async function coachClientPreview(body: any) {
+  const c = await hbCoachClient(body); if (c instanceof Response) return c;
+  const today = sydneyDate(Date.now());
+  const clients = await commClients();
+  const client = clients.find((x: any) => x.storage_key === c.key);
+  const [habits, community] = await Promise.all([hbClientPayload(c, today), client ? commFeedPayload(c.key, client, clients, 'all') : Promise.resolve(null)]);
+  return ok({ storageKey: c.key, habits: habits ? { ok: true, ...habits } : null, community: community ? { ok: true, ...community } : null });
 }
 async function habitTick(body: any) {
   const v = await verifyClientToken(body?.token, body?.storageKey);

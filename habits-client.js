@@ -539,10 +539,19 @@
   }
   function scheduleReload() { clearTimeout(reloadT); reloadT = setTimeout(load, 1500); }   // score + streak after ticks settle
 
+  // coach's "View plan": nothing reaches the client API from that page, so the dashboard that opened it hands over
+  // what this client's Home is drawn from (same origin; LockedInPreview in coach_dashboard.html). Waits up to 20 s.
+  function fromCoach(tries) {
+    var p = null;
+    try { p = window.opener && window.opener.LockedInPreview && window.opener.LockedInPreview(o.storageKey); } catch (e) {}
+    if (p && p.habits && p.habits.ok) { data = p.habits; render(); return; }
+    if (tries < 40 && !(p && p.failed)) setTimeout(function () { fromCoach(tries + 1); }, 500);
+  }
   function load() {
     var tok = null; try { tok = o.getToken(); } catch (e) {}
     if (!tok) return;
     lastLoad = Date.now();
+    if (readOnly()) return fromCoach(0);
     post({ type: 'habitsGet' }).then(function (j) { if (j && j.ok) { data = j; jput('c', j); render(); } }).catch(function () {});
   }
   function boot(opts) {

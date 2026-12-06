@@ -54,6 +54,11 @@ const INIT = (opts) => String.raw`
     H.week.rows = H.habits.map(function (h) { return { id: h.id, done: H.week.days.map(function (d) { return d > today ? null : (H.ticks[d] || []).indexOf(h.id) >= 0 || (H.auto[d] || []).indexOf(h.id) >= 0; }) }; }); })();
   window.__h.good = function (id, v) { var h = H.habits.filter(function (x) { return x.id === id; })[0]; if (h.type === 'yesno') return v !== 'no'; if (h.type === 'choice') { var o = h.options.filter(function (x) { return x.v === v; })[0]; return !o || o.good !== false; } if (h.type === 'number') return Number(v) >= 9500; return true; };
   ` : ''}
+  // coach's "View plan": the dashboard window that opened the page hands over the client's Home + Community
+  ${opts.coachView ? `try { window.opener = { LockedInPreview: function (k) { window.__h.asked = (window.__h.asked || 0) + 1; return { habits: H,
+    community: { ok: true, me: { asked: true, optedIn: true, hiddenByCoach: false, name: 'Zain H.', canComment: true, canPost: false, points: { d7: 9, d30: 21, all: 80 } },
+      settings: { clientsCanPost: false, prizeText: 'Top of the board wins 2 weeks free', coachName: 'Omar' }, posts: [], leader: { name: 'Sam L.', initials: 'SL', points: 64, me: false },
+      leaderboard: { d7: [], d30: [{ rank: 1, name: 'Sam L.', initials: 'SL', points: 64, me: false }, { rank: 2, name: 'Zain H.', initials: 'ZH', points: 21, me: true }], all: [] }, pointsRules: [] } }; } }; } catch (e) {}` : ''}
   var real = window.fetch.bind(window);
   window.fetch = function (u, o) {
     u = String((u && u.url) || u);
@@ -258,6 +263,14 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('...the questions show, but every answer button is off', (await page.eval(`document.querySelectorAll('#lhb-flow .lhb-opt').length`)) === 5 && await page.eval(`[].every.call(document.querySelectorAll('#lhb-flow .lhb-opt, #lhb-flow input[data-num]'), function (b) { return b.disabled; })`));
     await page.eval(`document.querySelector('#lhb-flow [data-opt="7_8"]').click(); 1`); await wait(300);
     t('...and a click writes nothing', (await n(page, 'habitTick')) === 0);
+    t('coach view: Home came from the dashboard window, the client API was never asked', (await page.eval('window.__h.asked > 0')) && (await n(page, 'habitsGet')) === 0 && (await n(page, 'communityFeed')) === 0);
+    await page.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); 1`); await wait(600);
+    const crank = await txt(page, '#lhb-rank');
+    t('coach view: the leaderboard tile shows this client\'s place and points', /2nd/.test(crank || '') && /21 pts/.test(crank || ''), crank);
+    await page.eval(`document.getElementById('lic-tab').click(); 1`); await wait(400);
+    t('coach view: the Community tab opens their leaderboard, with no join prompt', await page.eval(`!document.getElementById('lic-view').hidden && !document.querySelector('.lic-bd')`));
+    await page.eval(`var b = document.getElementById('lic-me-toggle'); if (b) b.click(); 1`); await wait(300);
+    t('coach view: nothing in Community is written', (await n(page, 'communityJoin')) === 0 && (await n(page, 'communityReact')) === 0 && (await n(page, 'communityPost')) === 0);
   });
 
   console.log('\nclassic page (' + CLASSIC + ')');
