@@ -1616,7 +1616,7 @@ const knownBug = (name, holds, detail) => {
         { // CLIENT SURVEY (2026-12-09)
           await go('#/today', 500);
           const svc = ((await txt('#v2-sv-today')) || '').replace(/\s+/g, ' ');
-          t('survey: Today shows a card for the unhappy client only, note escaped', /Unhappy in the survey/i.test(svc) && /Rated coaching 2 \/ 5 · recommend 4 \/ 10/.test(svc) && (await count('#v2-sv-today [data-sv-low]')) === 1 && (await count('#v2-sv-today b b')) === 0, svc);
+          t('survey: Today shows a card for the unhappy client only, note escaped', /Unhappy in the survey/i.test(svc) && /Rated coaching 2 \/ 5 · recommend 4 \/ 10/.test(svc) && !/priya_n/.test(svc) && (await count('#v2-sv-today [data-sv-low]')) === 1 && (await count('#v2-sv-today b b')) === 0, svc);
           await go('#/scorecard', 600);
           const svt = ((await txt('#v2-survey')) || '').replace(/\s+/g, ' ');
           t('survey: a section under the scorecard says it is Off and what switching it on does', /Client survey/.test(svt) && /Off\. Switch it on/.test(svt) && /Switch on/.test(svt), svt.slice(0, 200));

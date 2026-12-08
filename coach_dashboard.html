@@ -18865,7 +18865,8 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
   var SV = { data: null, busy: false };
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
-  var nameOf = function (k) { var c = ((window.COACH && COACH.clients) || []).filter(function (x) { return x.storageKey === k; })[0]; return (c && c.displayName) || k; };
+  var roster = function () { try { return (typeof COACH !== 'undefined' && COACH && COACH.clients) || []; } catch (e) { return []; } };
+  var nameOf = function (k) { var c = roster().filter(function (x) { return x.storageKey === k; })[0]; return (c && c.displayName) || k; };
   var day = function (iso) { try { return new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }); } catch (e) { return ''; } };
   var css = document.createElement('style');
   css.textContent = '.v2-sv{margin-top:28px}.v2-sv h2{font:700 16px Inter,sans-serif;margin:0 0 4px}.v2-sv-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}' +
@@ -18924,7 +18925,7 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     coachFetch('surveyCoachSet', { on: on }).then(function (j) { SV.busy = false; if (j && j.ok) SV.data.on = j.on; draw(); }).catch(function () { SV.busy = false; draw(); });
   });
   window.addEventListener('hashchange', function () { if (/^#\/(scorecard|today)?$/.test(location.hash || '#/')) { draw(); if (/scorecard/.test(location.hash)) load(); } });
-  var tries = 0, t = setInterval(function () { if ((window.COACH && COACH.clients && COACH.clients.length) || ++tries > 40) { clearInterval(t); load(); } }, 500);
+  var tries = 0, t = setInterval(function () { if (roster().length || ++tries > 40) { clearInterval(t); load(); } }, 500);
 })();
 </script>
 </body>
