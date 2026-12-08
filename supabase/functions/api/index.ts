@@ -670,6 +670,14 @@ Deno.serve(async (req) => {
       case 'workoutCompleteUndo':   return workoutCompleteUndo(body);
       case 'workoutCompletionsGet': return workoutCompletionsGet(body);
       case 'photoUpload':        return clientWrite('photoUpload', body);
+      // Coach adds a client's photos (e.g. sent on WhatsApp). Same validated
+      // write path as the client's own upload; only the coach may name the client.
+      case 'coachPhotoUpload': {
+        if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+        const ck = String(body?.client ?? '').toLowerCase();
+        if (!/^[a-z0-9_-]{1,64}$/.test(ck)) return err('bad_client');
+        return doWrite('photoUpload', { ...body, client: ck });
+      }
       case 'intake':             return intakeSubmit(body);   // legacy alias — same safe handler
       case 'intakeSubmit':       return intakeSubmit(body);
       case 'intakeList':         return intakeList(body);
