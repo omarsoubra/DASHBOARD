@@ -111,7 +111,7 @@ const logEfError = () => {};
 const COACH = 'coach-token-for-tests';
 const verifyCoachToken = (t) => t === COACH;
 const M = new Function('admin', 'json', 'ok', 'err', 'logEfError', 'verifyCoachToken', 'crypto',
-  js + '\nreturn { hbStats, hbClean, hbAddDays, hbMonday, hbReport, habitsGet, habitTick, habitsCoachGet, habitsCoachSet, habitScoresGet, goalCoachSet, coachClientPreview, hbGoal, hbCheckinStreak, HB_DEFAULT, HB_LIBRARY, hbValue, hbGood, hbShow, hbAnswered, hbAutoShow, sydneyDate };')(
+  js + '\nreturn { hbStats, hbClean, hbAddDays, hbMonday, hbReport, habitsGet, habitTick, habitsCoachGet, habitsCoachSet, habitScoresGet, goalCoachSet, coachClientPreview, svDue, svSummary, surveyAnswer, surveyCoachGet, surveyCoachSet, hbGoal, hbCheckinStreak, HB_DEFAULT, HB_LIBRARY, hbValue, hbGood, hbShow, hbAnswered, hbAutoShow, sydneyDate };')(
   admin, json, ok, err, logEfError, verifyCoachToken, nodeCrypto.webcrypto);
 const B = (r) => r && r.__body;
 
@@ -358,6 +358,28 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     DB.check_ins = [{ client_key: 'amy', submitted_at: dAgo(7) }, { client_key: 'amy', submitted_at: dAgo(14) }];
     let r = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' }));
     t('nothing is shown to the client until the coach confirms the goal', r.ok && r.goal === null, r.goal);
+    { // CLIENT SURVEY (2026-12-09)
+      const T = '2026-12-09', ans = (d, sat, rec, note) => ({ at: d + 'T01:00:00Z', sat, rec, note });
+      t('survey: off = never asked', M.svDue({ answers: {} }, 'amy', '2026-01-01', T) === false);
+      t('survey: on, two weeks in, never answered = asked', M.svDue({ on: true }, 'amy', '2026-11-25', T) === true);
+      t('survey: not asked in the first two weeks', M.svDue({ on: true }, 'amy', '2026-11-26', T) === false);
+      t('survey: no start date on record = asked', M.svDue({ on: true }, 'amy', null, T) === true);
+      t('survey: answered 27 days ago = not yet; 28 days ago = asked again', M.svDue({ on: true, answers: { amy: [ans('2026-11-12', 4, 8)] } }, 'amy', null, T) === false && M.svDue({ on: true, answers: { amy: [ans('2026-11-11', 4, 8)] } }, 'amy', null, T) === true);
+      const sm = M.svSummary({ answers: { amy: [ans('2026-10-01', 1, 0), ans('2026-12-01', 5, 10)], bob: [ans('2026-12-02', 2, 6, 'too much food')], cat: [ans('2026-12-03', 4, 9)], dan: [ans('2026-12-04', 4, 5)] } });
+      t('survey summary: newest answer per client, average out of 5, recommend score, who is unhappy', sm.responses === 4 && sm.avg === 3.8 && sm.nps === 0 && sm.latest[0].key === 'dan' && JSON.stringify(sm.low.sort()) === JSON.stringify(['bob', 'dan']), sm);
+      t('survey: client cannot answer while it is off', B(await M.surveyAnswer({ token: 'tok-amy', storageKey: 'amy', sat: 4, rec: 9 })).error === 'survey_off');
+      t('survey: only the coach can switch it on', B(await M.surveyCoachSet({ coachToken: 'x', on: true })).error === 'unauthorized' && B(await M.surveyCoachSet({ coachToken: COACH, on: true })).on === true);
+      t('survey: now the client\'s Home payload says it is due', B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' })).survey?.due === true);
+      t('survey: bad answers refused', B(await M.surveyAnswer({ token: 'tok-amy', storageKey: 'amy', sat: 6 })).error === 'bad_value' && B(await M.surveyAnswer({ token: 'tok-amy', storageKey: 'amy', sat: 3, rec: 11 })).error === 'bad_value' && B(await M.surveyAnswer({ token: 'tok-amy', storageKey: 'amy', sat: 3, note: 'x'.repeat(501) })).error === 'too_long');
+      t('survey: another client\'s login cannot answer for amy', B(await M.surveyAnswer({ token: 'tok-bob', storageKey: 'amy', sat: 1 })).ok === false);
+      t('survey: a good answer saves', B(await M.surveyAnswer({ token: 'tok-amy', storageKey: 'amy', sat: 2, rec: 4, note: '  meals are   boring ' })).saved === true);
+      t('survey: ...and is not asked again, and a second answer in the same round is not stored', B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' })).survey === null && B(await M.surveyAnswer({ token: 'tok-amy', storageKey: 'amy', sat: 5 })).already === true);
+      const cg2 = B(await M.surveyCoachGet({ coachToken: COACH }));
+      t('survey: the coach reads it (1 answer, 2 / 5, note tidied, flagged unhappy)', cg2.on === true && cg2.responses === 1 && cg2.latest[0].key === 'amy' && cg2.latest[0].sat === 2 && cg2.latest[0].note === 'meals are boring' && cg2.low[0] === 'amy', cg2);
+      t('survey: coach read needs the coach token', B(await M.surveyCoachGet({ coachToken: 'nope' })).error === 'unauthorized');
+      B(await M.surveyCoachSet({ coachToken: COACH, on: false }));
+      DB.checkin_drafts = (DB.checkin_drafts || []).filter((d) => d.checkin_ts !== 'settings:survey');   // leave the coach row as the goal tests expect
+    }
     { // COACH PREVIEW (2026-12-06): the coach's "View plan" gets the same Home payload the client's app does
       const pv = B(await M.coachClientPreview({ coachToken: COACH, client: 'amy' })), own = B(await M.habitsGet({ token: 'tok-amy', storageKey: 'amy' }));
       t('coachClientPreview: same Home payload as the client\'s own habitsGet', pv.ok && pv.habits && pv.habits.ok === true && JSON.stringify({ ...pv.habits, ok: undefined }) === JSON.stringify({ ...own, ok: undefined }), Object.keys(pv.habits || {}));

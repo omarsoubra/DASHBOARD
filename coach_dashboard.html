@@ -2878,6 +2878,7 @@ body.ui-v2 .v2-chip.lc, body.ui-v2 .lc-chip { text-transform: capitalize; }
         <header class="v2-pagehead"><div><h1>Scorecard</h1><p>Your business week by week: clients, churn, check-ins and who is on track.</p></div>
           <div class="v2-head-actions"><button class="v2-btn" type="button" data-sc-act="refresh">Refresh</button></div></header>
         <div id="v2-scorecard"></div>
+        <div id="v2-survey"></div>
       </section>
 
       <!-- TESTIMONIALS (Omar 2026-10-16): private link per client, answers + consent, story images -->
@@ -18852,6 +18853,78 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
   page.addEventListener('focusout', function (ev) { var inp = ev.target.closest && ev.target.closest('.sc-goal-in'); if (inp && SC.edit) saveGoal(inp); });
   UIV2.renderScorecard = function () { try { render(); load(false); } catch (e) { console.warn('[ui-v2] Scorecard render failed', e); } };
   if (UIV2.route === 'scorecard') UIV2.renderScorecard();
+})();
+
+// ─── CLIENT SURVEY (Omar 2026-12-09, CoachVault parity) ─────────────────────────────────────────────────────────────
+// Every 4 weeks each client's Home asks how coaching is going (1-5) and whether they would recommend it (0-10), with an
+// optional line. This block: a section under the Scorecard (switch, average, recommend score, every answer) and a card
+// on Today for anyone unhappy. One coach read (surveyCoachGet); the only write is the on/off switch (surveyCoachSet).
+// Self-contained: class prefix v2-sv, nothing else on the page is touched. Nothing here is sent to a client.
+(function () {
+  'use strict';
+  var SV = { data: null, busy: false };
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+  var nameOf = function (k) { var c = ((window.COACH && COACH.clients) || []).filter(function (x) { return x.storageKey === k; })[0]; return (c && c.displayName) || k; };
+  var day = function (iso) { try { return new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }); } catch (e) { return ''; } };
+  var css = document.createElement('style');
+  css.textContent = '.v2-sv{margin-top:28px}.v2-sv h2{font:700 16px Inter,sans-serif;margin:0 0 4px}.v2-sv-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}' +
+    '.v2-sv-note{color:var(--v2-muted,#6b7280);font-size:13px;margin:0 0 12px;max-width:62ch}.v2-sv-stats{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 14px}' +
+    '.v2-sv-stat{border:1px solid var(--v2-line,#e5e7eb);border-radius:12px;padding:10px 14px;min-width:120px;background:var(--v2-card,#fff)}.v2-sv-stat b{display:block;font:800 22px Inter,sans-serif}.v2-sv-stat span{font-size:12px;color:var(--v2-muted,#6b7280)}' +
+    '.v2-sv-list{list-style:none;margin:0;padding:0;border:1px solid var(--v2-line,#e5e7eb);border-radius:12px;background:var(--v2-card,#fff)}.v2-sv-list li{display:grid;grid-template-columns:minmax(120px,1.2fr) auto auto 3fr auto;gap:12px;align-items:baseline;padding:10px 14px;border-top:1px solid var(--v2-line,#e5e7eb);font-size:13.5px}' +
+    '.v2-sv-list li:first-child{border-top:0}.v2-sv-list a{font-weight:600;color:inherit}.v2-sv-list .n{color:var(--v2-muted,#6b7280)}.v2-sv-list .low{color:var(--v2-red,#b3261e);font-weight:700}.v2-sv-list .d{color:var(--v2-muted,#6b7280);font-size:12px;white-space:nowrap}' +
+    '.v2-sv-today .v2-tq-win{border-color:#f2c9c5;box-shadow:inset 3px 0 0 var(--v2-red,#b3261e)}.v2-sv-today .v2-tq-win .wt .v{color:var(--v2-red,#b3261e)}' +
+    '@media (max-width:720px){.v2-sv-list li{grid-template-columns:1fr auto auto}.v2-sv-list .n{grid-column:1/-1}.v2-sv-list .d{display:none}}';
+  document.head.appendChild(css);
+  var low = function (a) { return a.sat <= 2 || (typeof a.rec === 'number' && a.rec <= 5); };
+  function renderPage() {
+    var box = $('v2-survey'); if (!box) return;
+    var d = SV.data;
+    if (!d) { box.innerHTML = ''; return; }
+    var stat = function (v, l) { return '<div class="v2-sv-stat"><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>'; };
+    var rows = d.latest.map(function (a) {
+      return '<li data-sv-row="' + esc(a.key) + '"><a href="#/clients/' + encodeURIComponent(a.key) + '">' + esc(nameOf(a.key)) + '</a>' +
+        '<span class="' + (a.sat <= 2 ? 'low' : '') + '">' + (+a.sat) + ' / 5</span>' +
+        '<span class="' + (typeof a.rec === 'number' && a.rec <= 5 ? 'low' : '') + '">' + (typeof a.rec === 'number' ? 'Recommend ' + (+a.rec) + ' / 10' : '') + '</span>' +
+        '<span class="n">' + (a.note ? '“' + esc(a.note) + '”' : '') + '</span><span class="d">' + esc(day(a.at)) + '</span></li>';
+    }).join('');
+    box.innerHTML = '<section class="v2-sv" aria-labelledby="v2-sv-h"><div class="v2-sv-top"><div><h2 id="v2-sv-h">Client survey</h2>' +
+      '<p class="v2-sv-note">' + (d.on ? 'On. Every ' + (+d.everyDays / 7) + ' weeks each client is asked on their Home how coaching is going and whether they would recommend you. New clients are asked after their first two weeks. Only you see the answers.'
+        : 'Off. Switch it on and each client is asked on their Home, every ' + (+d.everyDays / 7) + ' weeks, how coaching is going and whether they would recommend you. Only you see the answers.') + '</p></div>' +
+      '<button type="button" class="v2-btn' + (d.on ? '' : ' primary') + '" data-sv-act="toggle"' + (SV.busy ? ' disabled' : '') + '>' + (d.on ? 'Switch off' : 'Switch on') + '</button></div>' +
+      (d.responses ? '<div class="v2-sv-stats">' + stat(d.avg == null ? '–' : d.avg.toFixed(1) + ' / 5', 'Average, latest answers') + stat(d.nps == null ? '–' : (d.nps > 0 ? '+' : '') + d.nps, 'Recommend score (−100 to +100)') + stat(d.responses, d.responses === 1 ? 'client answered' : 'clients answered') + '</div>' +
+        '<ul class="v2-sv-list">' + rows + '</ul>' : (d.on ? '<p class="v2-sv-note">No answers yet.</p>' : '')) + '</section>';
+  }
+  function renderToday() {
+    var page = $('v2-page-today'); if (!page) return;
+    var sec = $('v2-sv-today');
+    var list = SV.data ? SV.data.latest.filter(low).filter(function (a) { return Date.now() - Date.parse(a.at) < 14 * 864e5; }) : [];
+    if (!list.length) { if (sec) { sec.hidden = true; sec.innerHTML = ''; } return; }
+    if (!sec) {
+      sec = document.createElement('section'); sec.className = 'v2-tq-sec v2-sv-today'; sec.id = 'v2-sv-today'; sec.setAttribute('aria-labelledby', 'v2-sv-today-h');
+      var anchor = $('v2-tq-cards');
+      if (anchor && anchor.parentNode === page) page.insertBefore(sec, anchor); else page.appendChild(sec);
+    }
+    sec.hidden = false;
+    sec.innerHTML = '<div class="v2-tq-qhead"><h2 id="v2-sv-today-h">Unhappy in the survey</h2><span>call them</span></div><div class="v2-tq-wins">' + list.map(function (a) {
+      return '<div class="v2-tq-win" data-sv-low="' + esc(a.key) + '"><div class="wt"><b>' + esc(nameOf(a.key)) + '</b>Rated coaching ' + (+a.sat) + ' / 5' + (typeof a.rec === 'number' ? ' · recommend ' + (+a.rec) + ' / 10' : '') +
+        (a.note ? '<br><span class="v">“' + esc(a.note) + '”</span>' : '') + '<br>' + esc(day(a.at)) + '</div><a class="v2-btn sm" href="#/clients/' + encodeURIComponent(a.key) + '">Open client</a></div>';
+    }).join('') + '</div>';
+  }
+  function draw() { try { renderPage(); renderToday(); } catch (e) { console.warn('[ui-v2] survey render failed', e); } }
+  function load() {
+    if (typeof coachFetch !== 'function') return;
+    coachFetch('surveyCoachGet', {}).then(function (j) { if (j && j.ok) { SV.data = j; draw(); } }).catch(function () {});
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-sv-act="toggle"]'); if (!b || !SV.data || SV.busy) return;
+    var on = !SV.data.on;
+    if (on && !window.confirm('Switch the survey on? Every client who is two weeks in will see it on their Home the next time they open the app.')) return;
+    SV.busy = true; draw();
+    coachFetch('surveyCoachSet', { on: on }).then(function (j) { SV.busy = false; if (j && j.ok) SV.data.on = j.on; draw(); }).catch(function () { SV.busy = false; draw(); });
+  });
+  window.addEventListener('hashchange', function () { if (/^#\/(scorecard|today)?$/.test(location.hash || '#/')) { draw(); if (/scorecard/.test(location.hash)) load(); } });
+  var tries = 0, t = setInterval(function () { if ((window.COACH && COACH.clients && COACH.clients.length) || ++tries > 40) { clearInterval(t); load(); } }, 500);
 })();
 </script>
 </body>

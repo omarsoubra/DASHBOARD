@@ -720,6 +720,9 @@ Deno.serve(async (req) => {
       case 'habitsGet':          return habitsGet(body);        // HABITS (2026-11-27): client, own key only
       case 'habitTick':          return habitTick(body);        // HABITS: client tick/untick, own key only
       case 'habitsCoachGet':     return habitsCoachGet(body);
+      case 'surveyAnswer':       return surveyAnswer(body);     // CLIENT SURVEY (2026-12-09): client, own key only
+      case 'surveyCoachGet':     return surveyCoachGet(body);   // coach token
+      case 'surveyCoachSet':     return surveyCoachSet(body);
       case 'coachClientPreview': return coachClientPreview(body);   // COACH PREVIEW (2026-12-06): coach token, read only
       case 'habitsCoachSet':     return habitsCoachSet(body);
       case 'goalCoachSet':       return goalCoachSet(body);
@@ -5676,6 +5679,77 @@ async function goalCoachSet(body: any) {
   if (error) return err('write_failed');
   return ok({ storageKey: c.key, ...(await hbGoalFor(c, today)) });
 }
+// ── CLIENT SURVEY (Omar 2026-12-09, CoachVault parity): every 4 weeks the client's Home asks two things: how coaching is
+// going (1-5) and whether they would recommend it (0-10), with room for a line of feedback. Answers go to the coach
+// only (scorecard + a card on Today when someone is unhappy). Kept in the reserved coach row (checkin_drafts '_coach' /
+// 'settings:survey'), so no new table. OFF until the coach switches it on.
+const SV_TS = 'settings:survey';
+const SV_EVERY_DAYS = 28, SV_AFTER_START_DAYS = 14, SV_KEEP = 12, SV_NOTE_MAX = 500;
+type SvAnswer = { at: string; sat: number; rec?: number | null; note?: string };
+type SvState = { on?: boolean; answers?: Record<string, SvAnswer[]> };
+async function svState(): Promise<SvState> {
+  const { data } = await admin.from('checkin_drafts').select('draft').eq('client_key', COACH_SETTINGS_KEY).eq('checkin_ts', SV_TS).maybeSingle();
+  try { const o = JSON.parse(data?.draft || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
+}
+async function svSave(st: SvState): Promise<boolean> {
+  const { error } = await admin.from('checkin_drafts').upsert({ client_key: COACH_SETTINGS_KEY, checkin_ts: SV_TS, action: 'settings',
+    for_coach: [], draft: JSON.stringify(st), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'client_key,checkin_ts' });
+  return !error;
+}
+/** Pure (tests/habits.test.js). Asked when it is on, the client is at least two weeks in, and four weeks have passed since their last answer. */
+function svDue(st: SvState, key: string, startDate: string | null, today: string): boolean {
+  if (st?.on !== true) return false;
+  if (startDate && HB_DATE_RE.test(startDate) && hbAddDays(startDate, SV_AFTER_START_DAYS) > today) return false;
+  const list = (st.answers ?? {})[key] ?? [], last = list.length ? list[list.length - 1] : null;
+  return !last || hbAddDays(String(last.at).slice(0, 10), SV_EVERY_DAYS) <= today;
+}
+/** Pure. Each client's newest answer -> average out of 5, recommend score (% 9-10 minus % 0-6), and who is unhappy. */
+function svSummary(st: SvState) {
+  const latest: (SvAnswer & { key: string })[] = [];
+  for (const [key, list] of Object.entries(st?.answers ?? {})) if (Array.isArray(list) && list.length) latest.push({ key, ...list[list.length - 1] });
+  latest.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const sats = latest.map((a) => a.sat).filter((n) => Number.isFinite(n)), recs = latest.map((a) => a.rec).filter((n) => typeof n === 'number') as number[];
+  const avg = sats.length ? Math.round((sats.reduce((x, y) => x + y, 0) / sats.length) * 10) / 10 : null;
+  const nps = recs.length ? Math.round((recs.filter((n) => n >= 9).length - recs.filter((n) => n <= 6).length) / recs.length * 100) : null;
+  return { responses: latest.length, avg, nps, latest, low: latest.filter((a) => a.sat <= 2 || (typeof a.rec === 'number' && a.rec <= 5)).map((a) => a.key) };
+}
+async function svStartDate(key: string): Promise<string | null> {
+  const { data } = await admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1).maybeSingle();
+  const c = (Array.isArray(data?.roster_json) ? data.roster_json : []).find((x: any) => String(x?.storageKey ?? '').toLowerCase() === key);
+  return c?.startDate ? String(c.startDate).slice(0, 10) : null;
+}
+async function surveyAnswer(body: any) {
+  const v = await verifyClientToken(body?.token, body?.storageKey);
+  if (!v.ok) return err(v.reason ?? 'unauthorized');
+  const key = String(v.storageKey).toLowerCase();
+  const gate = await requireCapability(key, 'view_progress');
+  if (!gate.ok || !gate.clientId) return capabilityDenied(gate.reason);
+  const sat = Number(body?.sat), rec = body?.rec == null || body.rec === '' ? null : Number(body.rec);
+  if (!Number.isInteger(sat) || sat < 1 || sat > 5) return err('bad_value');
+  if (rec !== null && (!Number.isInteger(rec) || rec < 0 || rec > 10)) return err('bad_value');
+  const note = String(body?.note ?? '').replace(/\s+/g, ' ').trim();
+  if (note.length > SV_NOTE_MAX) return err('too_long');
+  const today = sydneyDate(Date.now()), st = await svState();
+  if (st.on !== true) return err('survey_off');
+  const list = ((st.answers ??= {})[key] ??= []);
+  if (list.length && hbAddDays(String(list[list.length - 1].at).slice(0, 10), SV_EVERY_DAYS) > today) return ok({ saved: false, already: true });   // one answer per round
+  list.push({ at: new Date().toISOString(), sat, rec, ...(note ? { note } : {}) });
+  st.answers[key] = list.slice(-SV_KEEP);
+  if (!(await svSave(st))) return err('write_failed');
+  return ok({ saved: true });
+}
+async function surveyCoachGet(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const st = await svState();
+  return ok({ on: st.on === true, everyDays: SV_EVERY_DAYS, ...svSummary(st), history: st.answers ?? {} });
+}
+async function surveyCoachSet(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  if (typeof body?.on !== 'boolean') return err('bad_request');
+  const st = await svState(); st.on = body.on;
+  if (!(await svSave(st))) return err('write_failed');
+  return ok({ on: st.on });
+}
 async function hbPlanned(): Promise<Record<string, number>> {
   const { data } = await admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1).maybeSingle();
   const out: Record<string, number> = {};
@@ -5769,7 +5843,8 @@ async function habitsGet(body: any) {
 async function hbClientPayload(c: { id: string; key: string }, today: string) {
   const r = (await hbReport([c], today, HB_LOOKBACK_DAYS))[c.key];
   if (!r) return null;
-  return { today, ...r, goal: (await hbGoalFor(c, today)).goal };
+  const [goal, sv, start] = await Promise.all([hbGoalFor(c, today), svState(), svStartDate(c.key)]);
+  return { today, ...r, goal: goal.goal, survey: svDue(sv, c.key, start, today) ? { due: true } : null };
 }
 // COACH PREVIEW (Omar 2026-12-06): the coach's "View plan" shows the client's Home and Community exactly as the client
 // gets them. Coach token, read only, nothing written: the same two payloads the client's app reads (habitsGet,

@@ -34,6 +34,7 @@ const INIT = (opts) => String.raw`
     window.__h.week = H.week.days; window.__h.idx = H.week.days.indexOf(today);
   })();
   H.ticks[today] = []; H.auto[today] = ${opts.weighed ? "['weigh']" : '[]'};
+  ${opts.survey ? 'H.survey = { due: true };' : ''}
   // the api also sends the two days before today (what was ticked then), matching the week rows above
   (function () { var add = function (d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
     [1, 2].forEach(function (n) { var d = add(today, -n), i = H.week.days.indexOf(d); H.auto[d] = []; H.ticks[d] = i < 0 ? [] : H.week.rows.filter(function (r) { return r.done[i] === true; }).map(function (r) { return r.id; }); }); })();
@@ -69,6 +70,7 @@ const INIT = (opts) => String.raw`
     var r = b.type === 'habitsGet' ? H : b.type === 'habitTick' ? { ok: true, date: b.date, habitId: b.habitId, done: b.done !== false }
           : b.type === 'clientWeekGet' ? { ok: true, week: { from: '2026-11-16', to: '2026-11-22' }, sessions: 0, prs: [], feedback: [] }
           : b.type === 'healthSelfStatus' ? { ok: true, connected: false, days: [] } : { ok: true };
+    if (b.type === 'surveyAnswer') { if (__h.svFail) r = { ok: false, error: 'write_failed' }; else { H.survey = null; r = { ok: true, saved: true }; } }
     if (b.type === 'habitTick') { var l = H.ticks[b.date] = (H.ticks[b.date] || []).filter(function (x) { return x !== b.habitId; });
       if (H.answers) { H.answers[b.date] = H.answers[b.date] || {}; if (b.done !== false) H.answers[b.date][b.habitId] = b.value == null ? 'yes' : String(b.value); else delete H.answers[b.date][b.habitId]; }
       if (b.done !== false && (!__h.good || !H.answers || __h.good(b.habitId, b.value == null ? 'yes' : String(b.value)))) l.push(b.habitId); H.activeToday = true; }
@@ -271,6 +273,44 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('coach view: the Community tab opens their leaderboard, with no join prompt', await page.eval(`!document.getElementById('lic-view').hidden && !document.querySelector('.lic-bd')`));
     await page.eval(`var b = document.getElementById('lic-me-toggle'); if (b) b.click(); 1`); await wait(300);
     t('coach view: nothing in Community is written', (await n(page, 'communityJoin')) === 0 && (await n(page, 'communityReact')) === 0 && (await n(page, 'communityPost')) === 0);
+  });
+
+  console.log('\nsurvey (every 4 weeks)');
+  await open(KEY, {}, async (page) => { t('no survey card unless it is due', !(await page.eval(`!!document.getElementById('lhb-survey')`))); });
+  await open(KEY, { survey: true }, async (page, wait, shot) => {
+    const q1 = await txt(page, '#lhb-survey');
+    t('due: a card above Today asks how coaching is going, 1 to 5, with Not now', /How.s coaching going/.test(q1 || '') && (await page.eval(`document.querySelectorAll('#lhb-survey .lhb-sv-b').length`)) === 5 && /Not now/.test(q1 || '') &&
+      await page.eval(`document.getElementById('lhb-home').firstElementChild.id === 'lhb-survey'`), q1);
+    t('the card fits the phone', await page.eval('document.documentElement.scrollWidth <= window.innerWidth + 1'));
+    await page.eval(`document.getElementById('lhb-survey').scrollIntoView({ block: 'center' }); 1`); await shot('survey_1.png');
+    await page.eval(`document.querySelector('#lhb-survey [data-sv="4"]').click(); 1`); await wait(150);
+    t('one tap moves to "recommend to a mate", 0 to 10', /recommend it to a mate/.test(await txt(page, '#lhb-survey')) && (await page.eval(`document.querySelectorAll('#lhb-survey .lhb-sv-b').length`)) === 11 && (await n(page, 'surveyAnswer')) === 0);
+    t('...all eleven buttons fit, none narrower than a thumb', await page.eval(`[].every.call(document.querySelectorAll('#lhb-survey .lhb-sv-b'), function (b) { var r = b.getBoundingClientRect(); return r.width >= 40 && r.height >= 44 && r.right <= window.innerWidth; })`));
+    await page.eval(`document.getElementById('lhb-survey').scrollIntoView({ block: 'center' }); 1`); await shot('survey_2.png');
+    await page.eval(`document.querySelector('#lhb-survey [data-sv="9"]').click(); 1`); await wait(150);
+    t('then an optional line and Send', /Anything I could do better/.test(await txt(page, '#lhb-survey')) && await page.eval(`!!document.getElementById('lhb-sv-note') && !!document.getElementById('lhb-sv-send')`));
+    await page.eval(`var ta = document.getElementById('lhb-sv-note'); ta.focus(); ta.value = 'More <b>chicken</b> swaps'; ta.dispatchEvent(new Event('input', { bubbles: true })); 1`);
+    await page.eval(`window.LockedInHabits.refresh(); 1`); await wait(100);
+    t('a background redraw does not wipe the note being typed', (await page.eval(`document.getElementById('lhb-sv-note').value`)) === 'More <b>chicken</b> swaps' && await page.eval(`document.activeElement.id === 'lhb-sv-note'`));
+    await page.eval(`document.getElementById('lhb-survey').scrollIntoView({ block: 'center' }); 1`); await shot('survey_3.png');
+    await page.eval(`__h.svFail = true; document.getElementById('lhb-sv-send').click(); 1`); await wait(300);
+    t('a failed send says so and keeps the answer', /Couldn.t send/.test(await txt(page, '#lhb-survey')) && (await page.eval(`document.getElementById('lhb-sv-note').value`)) === 'More <b>chicken</b> swaps');
+    await page.eval(`__h.svFail = false; document.getElementById('lhb-sv-send').click(); 1`); await wait(300);
+    const sent = await page.eval(`__h.bodies.filter(function (x) { return x.type === 'surveyAnswer'; }).pop()`);
+    t('Send posts the three answers for this client only', sent && sent.sat === 4 && sent.rec === 9 && sent.note === 'More <b>chicken</b> swaps' && sent.storageKey === KEY && sent.token === 'apptest-dummy-token', sent);
+    t('...then a thank you', /Thanks\. I read every one/.test(await txt(page, '#lhb-survey')));
+    await wait(4300);
+    t('...and the card goes away', !(await page.eval(`!!document.getElementById('lhb-survey')`)) && await page.eval(`!!document.getElementById('lhb-today')`));
+  });
+  await open(KEY, { survey: true }, async (page, wait) => {
+    await page.eval(`document.getElementById('lhb-sv-later').click(); 1`); await wait(150);
+    t('"Not now" hides the card and sends nothing', !(await page.eval(`!!document.getElementById('lhb-survey')`)) && (await n(page, 'surveyAnswer')) === 0);
+    t('...for 3 days on this phone', await page.eval(`(function () { var v = Number(JSON.parse(localStorage.getItem('lhb_svz_${KEY}'))); return v > Date.now() + 2.9 * 864e5 && v < Date.now() + 3.1 * 864e5; })()`));
+  });
+  await open(KEY, { survey: true, coachView: true }, async (page, wait) => {
+    t('coach view: the survey shows with every button off', (await page.eval(`document.querySelectorAll('#lhb-survey .lhb-sv-b').length`)) === 5 && await page.eval(`[].every.call(document.querySelectorAll('#lhb-survey .lhb-sv-b'), function (b) { return b.disabled; })`));
+    await page.eval(`document.getElementById('lhb-sv-later').click(); 1`); await wait(150);
+    t('...and Not now does nothing there', await page.eval(`!!document.getElementById('lhb-survey')`));
   });
 
   console.log('\nclassic page (' + CLASSIC + ')');

@@ -52,6 +52,7 @@ const READ_TYPES = ['dashboard', 'rosterGet', 'checkinDraftsGet', 'healthGet', '
   'coachClientHistory', 'entitlementsGet', 'intakeGet', 'legacyQueueGet', 'coachMediaList', 'coachPayments', 'communityCoachGet'];
 READ_TYPES.push('habitsCoachGet', 'habitScoresGet');   // HABITS + SCORE (2026-11-27)
 READ_TYPES.push('checkinWeekGet');                     // CHECK-IN REVIEW: week at a glance (2026-12-02)
+READ_TYPES.push('surveyCoachGet');                     // CLIENT SURVEY (2026-12-09)
 READ_TYPES.push('coachScorecard');                     // COACH SCORECARD: the business week by week (2026-12-02)
 
 // Static third-party assets coach_dashboard.html links in <head>; served from local stubs, never fetched.
@@ -203,6 +204,12 @@ const INIT = String.raw`
       }
       case 'habitScoresGet': { var sc = {}; Object.keys(HB).forEach(function (k) { sc[k] = { score: HB[k].score, delta: HB[k].delta, streak: HB[k].streak, parts: HB[k].parts }; }); return { ok: true, scores: sc }; }
       case 'habitsCoachGet': return hbGet(String(b.client || ''));
+      case 'surveyCoachGet': {                                      // CLIENT SURVEY: two answers, one unhappy with a note that must be escaped
+        var svNow = new Date().toISOString();
+        var svL = [{ key: 'priya_n', at: svNow, sat: 2, rec: 4, note: 'Meals are <b>boring</b>' }, { key: 'sam_t', at: svNow, sat: 5, rec: 10 }];
+        return { ok: true, on: window.__svOn === true, everyDays: 28, responses: 2, avg: 3.5, nps: 0, latest: svL, low: ['priya_n'], history: {} };
+      }
+      case 'surveyCoachSet': window.__svOn = b.on === true; return { ok: true, on: window.__svOn };
       case 'checkinWeekGet': {                                      // the 7 days up to a check-in (Priya has a full week, others nothing)
         if (window.__cwFail) return { ok: false, error: 'unknown_type' };
         var cwAdd = function (d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
@@ -1606,6 +1613,20 @@ const knownBug = (name, holds, detail) => {
           t('this week\'s names: who is off track with their trend and goal, who is on track, who has too few weigh-ins, who has no goal weight (escaped)', /Off track · 2 Tess <i>W<\/i> \+0\.18 kg a week, wants to lose Sam T −0\.05 kg a week, wants to gain/i.test(dt) && /On track · 3 Leila H −0\.42 kg a week Jo P at goal weight/i.test(dt) && /Not enough weigh-ins · 2 Marcus B Nina R/i.test(dt) && /No goal weight set · 1 Omar K/i.test(dt) && (await count('#v2-scorecard .sc-det i')) === 0, dt);
           t('the note explains the rule in plain words, with the line in kg a week', /On track for their goal uses each client's weigh-ins over the 4 weeks/.test(await txt('#v2-scorecard .sc-foot')) && /\(0\.15 kg a week\)/.test(await txt('#v2-scorecard .sc-foot'))); }
         t('the scorecard still fits a desktop screen without sideways scrolling', await ev(`(function(){ var w = document.querySelector('#v2-scorecard .sc-wrap'); return window.innerWidth < 1000 || w.scrollWidth <= w.clientWidth + 1; })()`), await ev(`(function(){ var w = document.querySelector('#v2-scorecard .sc-wrap'); return [w.scrollWidth, w.clientWidth]; })()`));
+        { // CLIENT SURVEY (2026-12-09)
+          await go('#/today', 500);
+          const svc = ((await txt('#v2-sv-today')) || '').replace(/\s+/g, ' ');
+          t('survey: Today shows a card for the unhappy client only, note escaped', /Unhappy in the survey/i.test(svc) && /Rated coaching 2 \/ 5 · recommend 4 \/ 10/.test(svc) && (await count('#v2-sv-today [data-sv-low]')) === 1 && (await count('#v2-sv-today b b')) === 0, svc);
+          await go('#/scorecard', 600);
+          const svt = ((await txt('#v2-survey')) || '').replace(/\s+/g, ' ');
+          t('survey: a section under the scorecard says it is Off and what switching it on does', /Client survey/.test(svt) && /Off\. Switch it on/.test(svt) && /Switch on/.test(svt), svt.slice(0, 200));
+          t('survey: average, recommend score and how many answered', /3\.5 \/ 5/.test(svt) && /2\s*clients answered/.test(svt), svt);
+          t('survey: each answer with its note, escaped', (await count('#v2-survey [data-sv-row]')) === 2 && /Meals are <b>boring<\/b>/.test(svt) && (await count('#v2-survey [data-sv-row] b')) === 0);
+          t('survey: the unhappy answer is marked', (await count('#v2-survey [data-sv-row="priya_n"] .low')) === 2 && (await count('#v2-survey [data-sv-row="sam_t"] .low')) === 0);
+          const before = (await ev('__ui.dialogs.length'));
+          await click('#v2-survey [data-sv-act="toggle"]'); await idle(300);
+          t('survey: switching on asks first, and saying no writes nothing', (await ev('__ui.dialogs.length')) === before + 1 && /Every client who is two weeks in/.test(await ev('__ui.dialogs[__ui.dialogs.length - 1]')) && (await ev('window.__svOn')) !== true);
+        }
         t('12 rows in plain words', (await count('#v2-scorecard tr[data-sc-row]')) === 12 && /Clients on the books/.test(await txt('#v2-scorecard tr[data-sc-row="active"] th')) && /Logged nothing/.test(await txt('#v2-scorecard tr[data-sc-row="quiet"] th')));
         t('summary sentence: clients now + the last 4 weeks', /45 clients on the books\. Over the last 4 weeks: 4 new, 1 lost \(2\.4% churn\)/.test(await txt('#v2-scorecard .sc-sum')), await txt('#v2-scorecard .sc-sum'));
         const cells = (row) => ev(`Array.prototype.map.call(document.querySelectorAll('#v2-scorecard tr[data-sc-row="${row}"] td:not(.sc-g)'), function (td) { return [td.className.trim(), td.innerText.replace(/\\s+/g, ' ').trim()]; })`);

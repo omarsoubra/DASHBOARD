@@ -63,6 +63,16 @@
       '.lhb-go:active{transform:scale(.985)}',
       '.lhb-go.done{background:var(--c-surface2,#f5f3ef)!important;color:var(--c-text,#16181c)!important;font-weight:700;min-height:44px}',
       '.lhb-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.lhb-tiles[data-n="1"]{grid-template-columns:1fr}',
+      // survey card (2026-12-09)
+      '#lhb-survey .lhb-sv-q{font-size:17px;font-weight:800;letter-spacing:-.01em;margin:2px 0 4px}#lhb-survey .lhb-sv-s{font-size:13px;font-weight:600;color:var(--c-muted,#5d636b);margin:0 0 12px;line-height:1.35}',
+      '.lhb-sv-row{display:grid;gap:6px}.lhb-sv-row[data-n="5"]{grid-template-columns:repeat(5,1fr)}.lhb-sv-row[data-n="11"]{grid-template-columns:repeat(6,1fr)}',
+      '.lhb-sv-b{min-height:46px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c)!important;font:800 16px/1 inherit;margin:0;padding:0;-webkit-appearance:none;appearance:none;cursor:pointer;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}',
+      '.lhb-sv-b:disabled{opacity:.55;cursor:default}.lhb-sv-ends{display:flex;justify-content:space-between;font-size:11.5px;font-weight:600;color:var(--c-muted,#5d636b);margin-top:6px}',
+      '#lhb-survey textarea{display:block;width:100%;box-sizing:border-box;min-height:84px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff);color:var(--c-text,#16181c);font:500 16px/1.4 inherit;padding:10px 12px;margin:0 0 10px;resize:vertical}',
+      '.lhb-sv-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px}',
+      '.lhb-sv-link{background:none!important;border:0;padding:6px 0;margin:0;font:600 13px inherit;color:var(--c-muted,#5d636b)!important;text-decoration:underline;cursor:pointer;-webkit-appearance:none;appearance:none}',
+      '.lhb-sv-send{min-height:44px;padding:0 20px;border-radius:12px;border:0;background:var(--c-text,#16181c)!important;color:var(--c-surface,#fff)!important;font:800 15px inherit;margin:0;cursor:pointer;-webkit-appearance:none;appearance:none}.lhb-sv-send:disabled{opacity:.6}',
+      '.lhb-sv-err{font-size:13px;font-weight:600;color:#b3261e;margin:8px 0 0}',
       '.lhb-tile{display:block;min-width:0;text-align:left;padding:12px 13px;border-radius:14px;background:var(--c-surface2,#f5f3ef)!important;border:0;margin:0;font:inherit;color:var(--c-text,#16181c)!important;-webkit-appearance:none;appearance:none;box-shadow:none!important}',
       'button.lhb-tile{cursor:pointer;-webkit-tap-highlight-color:transparent}',
       '.lhb-tile span{display:block;font-size:12px;font-weight:600;color:var(--c-muted,#5d636b);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
@@ -466,12 +476,69 @@
     renderHome();
     try { if (FLOW.open) drawFlow(); } catch (e2) {}
   }
+  // ── SURVEY (2026-12-09): every 4 weeks, two taps and an optional line. Only the coach sees the answers. ─────────────
+  var SV = { step: 0, sat: null, rec: null, note: '', busy: false, err: false, done: false };
+  function svShow() {
+    if (!data || !data.survey || !data.survey.due) return SV.done;
+    if (SV.done) return true;
+    return !(Number(jget('svz', 0)) > Date.now());
+  }
+  function svSend() {
+    if (readOnly() || SV.busy) return;
+    SV.busy = true; SV.err = false; renderHome();
+    post({ type: 'surveyAnswer', sat: SV.sat, rec: SV.rec, note: SV.note }).then(function (j) {
+      SV.busy = false;
+      if (j && j.ok) { SV.done = true; if (data) { data.survey = null; jput('c', data); } setTimeout(function () { SV.done = false; renderHome(); }, 4000); }
+      else SV.err = true;
+      renderHome();
+    }).catch(function () { SV.busy = false; SV.err = true; renderHome(); });
+  }
+  function surveyCard() {
+    if (!svShow()) return null;
+    var ro = readOnly(), card = el('div', { class: 'lhb-card', id: 'lhb-survey' });
+    if (SV.done) { card.appendChild(el('div', { class: 'lhb-sv-q', text: 'Thanks. I read every one.' })); return card; }
+    var row = function (from, to, pick) {
+      var r = el('div', { class: 'lhb-sv-row', 'data-n': String(to - from + 1) });
+      for (var i = from; i <= to; i++) (function (n) {
+        var b = el('button', { type: 'button', class: 'lhb-sv-b', 'data-sv': String(n), text: String(n), on: { click: function () { if (!ro) { pick(n); renderHome(); } } } });
+        if (ro) b.disabled = true; r.appendChild(b);
+      })(i);
+      return r;
+    };
+    var ends = function (a, b) { return el('div', { class: 'lhb-sv-ends' }, [el('span', { text: a }), el('span', { text: b })]); };
+    if (SV.step === 0) {
+      card.appendChild(el('div', { class: 'lhb-sv-q', text: 'Quick one. How\'s coaching going for you?' }));
+      card.appendChild(el('p', { class: 'lhb-sv-s', text: 'Two taps. Only your coach sees it.' }));
+      card.appendChild(row(1, 5, function (n) { SV.sat = n; SV.step = 1; }));
+      card.appendChild(ends('Not good', 'Loving it'));
+      var later = el('button', { type: 'button', class: 'lhb-sv-link', id: 'lhb-sv-later', text: 'Not now', on: { click: function () { if (ro) return; jput('svz', Date.now() + 3 * 864e5); renderHome(); } } });
+      card.appendChild(el('div', { class: 'lhb-sv-foot' }, [later]));
+    } else if (SV.step === 1) {
+      card.appendChild(el('div', { class: 'lhb-sv-q', text: 'Would you recommend it to a mate?' }));
+      card.appendChild(el('p', { class: 'lhb-sv-s', text: '0 is no chance, 10 is already have.' }));
+      card.appendChild(row(0, 10, function (n) { SV.rec = n; SV.step = 2; }));
+    } else {
+      card.appendChild(el('div', { class: 'lhb-sv-q', text: SV.sat <= 3 ? 'What should I change?' : 'Anything I could do better?' }));
+      card.appendChild(el('p', { class: 'lhb-sv-s', text: 'Optional. Leave it blank and hit Send if not.' }));
+      var ta = el('textarea', { id: 'lhb-sv-note', maxlength: '500', 'aria-label': 'Your feedback' }); ta.value = SV.note;
+      ta.addEventListener('input', function () { SV.note = ta.value; });
+      card.appendChild(ta);
+      var send = el('button', { type: 'button', class: 'lhb-sv-send', id: 'lhb-sv-send', text: SV.busy ? 'Sending…' : 'Send', on: { click: svSend } });
+      if (SV.busy || ro) send.disabled = true;
+      card.appendChild(el('div', { class: 'lhb-sv-foot' }, [el('span'), send]));
+      if (SV.err) card.appendChild(el('p', { class: 'lhb-sv-err', text: 'Couldn\'t send. Check your connection and try again.' }));
+    }
+    return card;
+  }
+
   function renderHome() {
     try {
       var home = document.getElementById('cv2-cv2home-page'); if (!home || !data) return;
       var box = document.getElementById('lhb-home');
       var card = (data.habits || []).length ? todayCard() : scoreCard();
-      var fresh = el('div', { id: 'lhb-home' }, [card]);
+      // a typed note keeps its focus: no redraw of the survey card while the box is in use
+      if (document.activeElement && document.activeElement.id === 'lhb-sv-note' && SV.step === 2 && !SV.busy && !SV.err && document.getElementById('lhb-home')) return;
+      var fresh = el('div', { id: 'lhb-home' }, [surveyCard(), card]);
       if (!fresh.firstChild) { if (box) box.remove(); return; }
       // one "This week" on Home: the score and the daily-answer dots open from the bottom of the page's own week card
       var oldMore = document.getElementById('lhb-more'); if (oldMore) oldMore.remove();
