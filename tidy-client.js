@@ -7,7 +7,8 @@
      5. Notifications: opened from the profile menu in a sheet, no longer parked at the bottom of Progress.
      6. The floating green INSTALL APP button is hidden; "Install the app" is a row in the profile menu.
      7. Dead-end lines removed ("another phone", "in-app messaging isn't available yet").
-     8. A renewed client's new block starts clean: meal ticks from before its start date are moved aside (kept, not sent).
+     8. A new block starts clean: meal ticks from before its start are moved aside (kept, not sent); past the last
+        program week each calendar week starts clean; a workout left unfinished in an old block is closed, not reopened.
    Everything is re-applied after the page re-draws a screen, and every step is safe to run twice. */
 (function () {
   'use strict';
@@ -162,26 +163,53 @@
   // old block: it is moved aside (kept under <key>_meal_log_prev, never deleted) and the screen is redrawn. Nothing is
   // sent anywhere, and what the coach already received is untouched. Before the start date nothing is moved.
   function oldBlockTicks(key) {
+    var moved = 0;
     try {
       var cfg = (typeof CLIENT_CONFIG !== 'undefined' && CLIENT_CONFIG && CLIENT_CONFIG.client) || {};
-      var start = String(cfg.startDate || ''), k = String(key || cfg.storageKey || '');
-      if (!k || !/^\d{4}-\d{2}-\d{2}$/.test(start)) return 0;
-      var cut = Date.parse(start + 'T00:00:00Z') - 14 * 3600e3;          // 9 or 10 pm the night before, Sydney time
-      if (!isFinite(cut) || Date.now() < cut) return 0;
+      var k = String(key || cfg.storageKey || ''); if (!k) return 0;
+      // where this block starts: the date written into the page, else the day this phone first opened the page
+      // (that is what a page with no start date counts its weeks from)
+      var start = String(cfg.startDate || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) { try { start = String(localStorage.getItem(k + '_start') || ''); } catch (e) { start = ''; } }
+      var hasStart = /^\d{4}-\d{2}-\d{2}$/.test(start), startMs = hasStart ? Date.parse(start + 'T00:00:00Z') : NaN;
+      var cut = hasStart ? startMs - 14 * 3600e3 : NaN;               // 9 or 10 pm the night before, Sydney time
+      var began = hasStart && Date.now() >= cut;
+      // past the last week of the program the page stays on that last week, so each new calendar week must start clean
+      var total = Number(cfg.durationWeeks) || 12, over = began && Math.floor((Date.now() - startMs) / (7 * 864e5)) + 1 > total;
+      var mon = new Date(); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7)); var monMs = mon.getTime();
+
+      // meal ticks
       var logs = JSON.parse(localStorage.getItem(k + '_meal_log') || '{}') || {}, old = {}, n = 0;
       Object.keys(logs).forEach(function (id) {
-        var t = logs[id] && Date.parse(logs[id].ts);
-        if (isFinite(t) && t < cut) { old[id + '@' + logs[id].ts] = logs[id]; delete logs[id]; n++; }
+        var e = logs[id], t = e && Date.parse(e.ts); if (!isFinite(t)) return;
+        var stale = (began && t < cut) || (over && Number(e.week) >= total && t < monMs);
+        if (stale) { old[id + '@' + e.ts] = e; delete logs[id]; n++; }
       });
-      if (!n) return 0;
-      var prev = {}; try { prev = JSON.parse(localStorage.getItem(k + '_meal_log_prev') || '{}') || {}; } catch (e) { prev = {}; }
-      Object.keys(old).forEach(function (id) { prev[id] = old[id]; });
-      localStorage.setItem(k + '_meal_log_prev', JSON.stringify(prev));
-      localStorage.setItem(k + '_meal_log', JSON.stringify(logs));
-      try { if (typeof renderNutritionDay === 'function') renderNutritionDay(); } catch (e) {}
-      try { if (window.CV2 && typeof window.CV2.refresh === 'function') window.CV2.refresh(); } catch (e) {}
-      return n;
-    } catch (e) { return 0; }
+      if (n) {
+        var prev = {}; try { prev = JSON.parse(localStorage.getItem(k + '_meal_log_prev') || '{}') || {}; } catch (e) { prev = {}; }
+        Object.keys(old).forEach(function (id) { prev[id] = old[id]; });
+        localStorage.setItem(k + '_meal_log_prev', JSON.stringify(prev));
+        localStorage.setItem(k + '_meal_log', JSON.stringify(logs));
+        moved += n;
+        try { if (typeof renderNutritionDay === 'function') renderNutritionDay(); } catch (e) {}
+      }
+
+      // a workout left unfinished in the old block (or more than two weeks ago) must not reopen as today's session:
+      // it is closed as abandoned, which keeps it in the history exactly as it was logged
+      var led = JSON.parse(localStorage.getItem(k + '_workout_sessions') || '{}') || {}, closed = 0, old14 = Date.now() - 14 * 864e5;
+      Object.keys(led).forEach(function (dk) {
+        (Array.isArray(led[dk]) ? led[dk] : []).forEach(function (ss) {
+          if (!ss || ss.status !== 'open') return;
+          var t = Date.parse(ss.startedAt); if (!isFinite(t)) return;
+          if ((began && t < cut) || t < old14) { ss.status = 'abandoned'; ss.closedBy = 'new_block'; closed++; }
+        });
+      });
+      if (closed) {
+        localStorage.setItem(k + '_workout_sessions', JSON.stringify(led));
+        moved += closed;
+        try { if (typeof window.tv2Refresh === 'function') window.tv2Refresh(); } catch (e) {}
+      }
+    } catch (e) {}
+    return moved;
   }
 
   function boot(opts) {

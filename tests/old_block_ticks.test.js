@@ -65,6 +65,34 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     const again = { 'w1.d0.m0': { week: 1, dayIdx: 0, mealIdx: 0, mealName: 'Older still', status: 'ate', cal: 1, p: 1, c: 1, f: 1, ts: new Date(Date.parse(oldTs) - 5 * 864e5).toISOString() } };
     await page.eval(`localStorage.setItem(${JSON.stringify(KEY + '_meal_log')}, ${JSON.stringify(JSON.stringify(again))}); 1`); await open();
     t('a later clean-up adds to the kept pile', Object.keys(await store('_meal_log_prev')).length === 113);
+    // an unfinished workout from the old block must not come back as today's session
+    const sess = { 'p1.d0': [{ sid: 1, startedAt: oldTs, completedAt: null, status: 'open', exs: [], entries: { 'Old lift': { setLog: [{ w: '50kg', r: '8', ts: oldTs }] } } },
+                             { sid: 2, startedAt: oldTs, completedAt: oldTs, status: 'complete', exs: [], entries: {} }],
+                   'p1.d1': [{ sid: 1, startedAt: newTs, completedAt: null, status: 'open', exs: [], entries: {} }] };
+    await page.eval(`localStorage.setItem(${JSON.stringify(KEY + '_workout_sessions')}, ${JSON.stringify(JSON.stringify(sess))}); 1`); await open();
+    const led = await store('_workout_sessions');
+    t('a workout left open in the old block is closed as abandoned, with its sets kept', led['p1.d0'][0].status === 'abandoned' && led['p1.d0'][0].entries['Old lift'].setLog.length === 1, led['p1.d0'][0]);
+    t('a finished old workout and one started today are untouched', led['p1.d0'][1].status === 'complete' && led['p1.d1'][0].status === 'open');
+
+    // a page with no start date in it: weeks count from the day the phone first opened it
+    const OLDPAGE = 'mayank';
+    if (fs.existsSync(path.join(ROOT, 'clients', OLDPAGE, 'index.html')) && !/startDate:\s*'\d{4}/.test(fs.readFileSync(path.join(ROOT, 'clients', OLDPAGE, 'index.html'), 'utf8'))) {
+      console.log('page with no start date (' + OLDPAGE + '), client past the last program week');
+      const day = (n) => new Date(Date.now() - n * 864e5).toISOString();
+      const first = new Date(Date.now() - 200 * 864e5).toISOString().slice(0, 10);
+      const L = { 'w12.d0.m0': { week: 12, dayIdx: 0, mealIdx: 0, mealName: 'Last week', status: 'ate', cal: 1, p: 1, c: 1, f: 1, ts: day(8) },
+                  'w12.d1.m0': { week: 12, dayIdx: 1, mealIdx: 0, mealName: 'Ten days ago', status: 'ate', cal: 1, p: 1, c: 1, f: 1, ts: day(10) },
+                  'w12.d2.m1': { week: 12, dayIdx: 2, mealIdx: 1, mealName: 'Just now', status: 'ate', cal: 1, p: 1, c: 1, f: 1, ts: new Date().toISOString() },
+                  'w5.d3.m0': { week: 5, dayIdx: 3, mealIdx: 0, mealName: 'Week 5 history', status: 'ate', cal: 1, p: 1, c: 1, f: 1, ts: day(160) } };
+      await page.goto(base + '/__blank');
+      await page.eval(`localStorage.clear(); localStorage.setItem('${OLDPAGE}_start', '${first}'); localStorage.setItem('${OLDPAGE}_meal_log', ${JSON.stringify(JSON.stringify(L))}); 1`);
+      await page.goto(`${base}/clients/${OLDPAGE}/index.html?t=apptest-dummy-token`); await wait(3200);
+      const now2 = await page.eval(`JSON.parse(localStorage.getItem('${OLDPAGE}_meal_log') || '{}')`), prev2 = await page.eval(`JSON.parse(localStorage.getItem('${OLDPAGE}_meal_log_prev') || '{}')`);
+      t('past the last week: ticks from earlier calendar weeks no longer show as eaten', !now2['w12.d0.m0'] && !now2['w12.d1.m0'], Object.keys(now2));
+      t('...a tick made just now stays, and so does the history of earlier program weeks', !!now2['w12.d2.m1'] && !!now2['w5.d3.m0']);
+      t('...and the moved ticks are kept aside', Object.keys(prev2).length === 2);
+      t('the phone\'s own start date is not changed', (await page.eval(`localStorage.getItem('${OLDPAGE}_start')`)) === first);
+    }
     const errs = page.errors.filter((x) => !/Failed to load resource|favicon|service ?worker|disabled in test|net::ERR/i.test(x));
     t('no script errors', errs.length === 0, errs);
   } finally { close(); srv.close(); }
