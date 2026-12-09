@@ -14,10 +14,11 @@ const INIT = String.raw`
   window.__c = { calls: [], bodies: [] };
   var hAgo = function (h) { return new Date(Date.now() - h * 3600e3).toISOString(); };
   var S = { optIn: null, liked: {}, comments: [] };
+  try { if (localStorage.getItem('__joined') === '1') S.optIn = true; if (localStorage.getItem('__canPost') === '1') window.__canPost = true; } catch (e) {}
   var POSTS = [
     { id: 3, kind: 'win', author: { name: 'Sam L.', initials: 'SL', coach: false, me: false }, body: 'Hit 100 kg on squat today', createdAt: hAgo(2), likes: 4, liked: false, comments: [
       { id: 11, author: { name: 'Omar', initials: 'O', coach: true, me: false }, body: 'Proud of you Sam', createdAt: hAgo(1) }] },
-    { id: 2, kind: 'announcement', author: { name: 'Omar', initials: 'O', coach: true, me: false }, body: 'New month starts Monday.\nLog every meal this week.', createdAt: hAgo(30), likes: 1, liked: false, comments: [] },
+    { id: 2, kind: 'announcement', author: { name: 'Omar', initials: 'O', coach: true, me: false }, body: 'New month starts Monday.\nLog every meal this week.', createdAt: hAgo(30), likes: 1, liked: false, comments: [], pinned: true, image: location.origin + '/brand/lockedin-icon-v1-192.png' },
     { id: 1, kind: 'win', author: { name: 'Omar', initials: 'O', coach: true, me: false }, body: 'Shout out to everyone who trained 4x', createdAt: hAgo(80), likes: 0, liked: false, comments: [] },
   ];
   function feed() {
@@ -29,7 +30,7 @@ const INIT = String.raw`
     });
     var board = [{ rank: 1, name: 'Sam L.', initials: 'SL', points: 64, me: false }, { rank: 2, name: 'Ali K.', initials: 'AK', points: 51, me: false }];
     if (joined) board.push({ rank: 3, name: 'Zain H.', initials: 'ZH', points: 33, me: true });
-    return { ok: true, me: { asked: S.optIn !== null, optedIn: joined, hiddenByCoach: false, name: 'Zain H.', canComment: joined, canPost: false, points: { d7: 12, d30: 33, all: 140 } },
+    return { ok: true, me: { asked: S.optIn !== null, optedIn: joined, hiddenByCoach: false, name: 'Zain H.', canComment: joined, canPost: joined && window.__canPost === true, points: { d7: 12, d30: 33, all: 140 } },
       settings: { clientsCanPost: false, prizeText: 'Top spot this month gets a shout out', coachName: 'Omar' }, posts: posts,
       leader: { name: 'Sam L.', initials: 'SL', points: 64, me: false },
       leaderboard: { d7: board.slice(0, 1), d30: board, all: board },
@@ -43,6 +44,7 @@ const INIT = String.raw`
     __c.calls.push(b.type); __c.bodies.push(b);
     var r = { ok: true };
     if (b.type === 'communityFeed') r = feed();
+    else if (b.type === 'communityPost') { POSTS.unshift({ id: 50, kind: 'win', author: { name: 'Zain H.', initials: 'ZH', coach: false, me: true }, body: b.body, createdAt: new Date().toISOString(), likes: 0, liked: false, comments: [], image: b.image ? location.origin + '/brand/lockedin-icon-v1-180.png' : null }); r = { ok: true, id: 50, photo: b.image ? true : undefined }; }
     else if (b.type === 'communityJoin') { S.optIn = b.optIn; r = { ok: true, optedIn: b.optIn, name: 'Zain H.' }; }
     else if (b.type === 'communityReact') { S.liked[b.postId] = b.like !== false; var p = POSTS.filter(function (x) { return x.id === b.postId; })[0]; r = { ok: true, likes: p.likes + (S.liked[b.postId] ? 1 : 0), liked: S.liked[b.postId] }; }
     else if (b.type === 'communityComment') { if (S.optIn !== true) r = { ok: false, error: 'not_joined' }; else { S.comments.push({ id: 100 + S.comments.length, postId: b.postId, body: b.body }); r = { ok: true, id: 100 }; } }
@@ -161,6 +163,32 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     await page.eval(`document.querySelector('#cv2-nav button[data-id="cv2home"], #cv2-nav button').click(); 1`); await wait(400);
     t('tapping another tab closes Community and that tab is the marked one', await page.eval(`(function(){ var c = document.querySelectorAll('#cv2-nav [aria-current="page"]'); return document.getElementById('lic-view').hidden && c.length === 1 && c[0].id !== 'lic-tab'; })()`));
     t('reading never sent a write the client did not tap', (await calls('communityPost')) === 0);
+    // COMMUNITY EXTRAS (2026-12-09): photos, a pinned post, and the client's own win with a photo
+    await click('#lic-tab'); await wait(500);
+    t('the pinned post is marked "Pinned"', /Pinned/.test(await q('.lic-post[data-post="2"] .lic-pin')) && await page.eval(`document.querySelector('.lic-post[data-post="2"]').classList.contains('pinned')`));
+    t('a post with a photo shows it, sized to the card', await page.eval(`(function () { var im = document.querySelector('.lic-post[data-post="2"] .lic-img'); if (!im) return false; var r = im.getBoundingClientRect(), c = im.parentNode.getBoundingClientRect(); return im.naturalWidth > 0 && r.width > 100 && r.right <= c.right + 1; })()`));
+    t('posts without a photo have none', (await page.eval(`document.querySelectorAll('.lic-post .lic-img').length`)) === 1);
+    await page.eval(`document.querySelector('.lic-post[data-post="2"] .lic-img').click(); 1`); await wait(150);
+    t('tapping the photo opens it full screen; tapping again closes it', await page.eval(`!!document.querySelector('.lic-zoom img')`) && await page.eval(`(function () { document.querySelector('.lic-zoom').click(); return !document.querySelector('.lic-zoom'); })()`));
+    await shot('7_photo_pinned.png');
+    t('no "Share a win" box while clients cannot post', !(await page.eval(`!!document.getElementById('lic-win-go')`)));
+    await page.eval(`localStorage.setItem('__joined', '1'); localStorage.setItem('__canPost', '1'); location.reload(); 1`); await wait(3000);
+    await click('#lic-tab'); await wait(500);
+    const hasBox = await page.eval(`!!document.getElementById('lic-win-go') && !!document.getElementById('lic-win-photo')`);
+    t('with posting on, a joined client gets "Share a win" with Add photo and Post', hasBox);
+    if (hasBox) {
+      await page.eval(`(async function () { var cv = document.createElement('canvas'); cv.width = 2400; cv.height = 1800; var g = cv.getContext('2d'); g.fillStyle = '#e8542e'; g.fillRect(0, 0, 2400, 1800);
+        var blob = await new Promise(function (r) { cv.toBlob(r, 'image/png'); }); var dt = new DataTransfer(); dt.items.add(new File([blob], 'pb.png', { type: 'image/png' }));
+        var f = document.getElementById('lic-win-file'); f.files = dt.files; f.dispatchEvent(new Event('change', { bubbles: true })); })()`); await wait(600);
+      t('choosing a photo shows a preview with a remove button', await page.eval(`!!document.querySelector('#lic-win-prev img') && !!document.querySelector('#lic-win-prev .lic-prev-x')`));
+      await shot('8_compose_photo.png');
+      await page.eval(`document.getElementById('lic-win-go').click(); 1`); await wait(500);
+      const pb = await last('communityPost');
+      const dim = await page.eval(`(async function () { var b = ${'__c'}.bodies.filter(function (x) { return x.type === 'communityPost'; }).pop(); var im = new Image(); im.src = b.image; await new Promise(function (r) { im.onload = r; im.onerror = r; }); return [im.naturalWidth, im.naturalHeight, b.image.length]; })()`);
+      t('Post sends a photo-only win: a JPEG shrunk to 1280 px wide, well under the size limit', pb && pb.body === '' && /^data:image\/jpeg;base64,/.test(pb.image) && dim[0] === 1280 && dim[1] === 960 && dim[2] < 1500000, dim);
+      t('...and it shows in the feed as the client\'s own post with its photo', await page.eval(`!!document.querySelector('.lic-post[data-post="50"] .lic-img')`) && /You/.test(await q('.lic-post[data-post="50"]')));
+      t('...the box is cleared for the next one', await page.eval(`!document.querySelector('#lic-win-prev img') && document.getElementById('lic-win-in').value === ''`));
+    }
     const errs = page.errors.filter((x) => !/Failed to load resource|favicon|service ?worker|disabled in test|net::ERR/i.test(x));
     t('no script errors', errs.length === 0, errs);
   } finally { close(); }

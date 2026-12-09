@@ -24,6 +24,7 @@ const DB = {
     { id: 'u-new', storage_key: 'new_guy', display_name: 'Newton', is_internal: false },            // never asked
   ],
   community_members: [], community_posts: [], community_comments: [], community_reactions: [],
+  checkin_drafts: [],
   community_settings: [{ id: 1, clients_can_post: false, prize_text: '', coach_name: 'Omar' }],
   workout_completions: [], meal_logs: [], weight_logs: [], check_ins: [], habit_ticks: [], health_daily: [],
 };
@@ -70,7 +71,13 @@ function table(name) {
   };
   return q;
 }
-const admin = { from: table };
+// COMMUNITY EXTRAS (2026-12-09): the photo bucket, in memory
+const STORE = {};
+const admin = { from: table, storage: { from: (bucket) => ({
+  upload: async (path, bytes, opt) => { if (STORE.__fail) return { error: { message: 'down' } }; STORE[path] = { bucket, size: bytes.length, mime: opt && opt.contentType }; return { error: null }; },
+  createSignedUrls: async (paths) => ({ data: paths.filter((p) => STORE[p]).map((p) => ({ path: p, signedUrl: 'https://signed.test/' + p + '?t=1' })), error: null }),
+  remove: async (paths) => { paths.forEach((p) => { delete STORE[p]; }); return { error: null }; },
+}) } };
 const json = (o) => Object.assign(new Response(JSON.stringify(o)), { __body: o });   // a real Response, like the handlers' own helper
 const ok = (e = {}) => json({ ok: true, ...e });
 const err = (r, e = {}) => json({ ok: false, error: r, ...e });
@@ -82,11 +89,14 @@ const capabilityDenied = (r) => err(r || 'forbidden_tier');
 async function pagedRows(build, page = 1000) { const out = []; for (let f = 0; f < 50 * page; f += page) { const { data } = await build().range(f, f + page - 1); out.push(...(data || [])); if (!data || data.length < page) break; } return { data: out, error: null }; }
 const M = {};
 const NAMES = ['communityFeed', 'communityJoin', 'communityReact', 'communityComment', 'communityPost', 'communityDelete', 'communityCoachGet', 'communityCoachPost',
-  'communityCoachComment', 'communityModDelete', 'communitySettingsPut', 'communityMemberSet', 'communityReviewMark', 'commPoints', 'commRank', 'commDisplayName', 'commText', 'COMM_POINTS'];
+  'communityCoachComment', 'communityModDelete', 'communityPin', 'communitySettingsPut', 'communityMemberSet', 'communityReviewMark', 'commPoints', 'commRank', 'commDisplayName', 'commText', 'COMM_POINTS'];
 // the real step-target maths (it lives above the community block)
 const hs = SRC.indexOf('const STEP_TARGET'), he = SRC.indexOf('async function healthTargetsFor');
 if (hs < 0 || he < hs) throw new Error('locate healthStepTarget');
-const stepJs = ts.transpileModule(SRC.slice(hs, he), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+const is0 = SRC.indexOf('type Sniff ='), is1 = SRC.indexOf('async function sha256Bytes');
+if (is0 < 0 || is1 < is0) throw new Error('locate decodeImageDataUrl');
+const stepJs = ts.transpileModule("const PHOTO_BUCKET = 'client-photos', SIGNED_URL_TTL_SEC = 900, COACH_SETTINGS_KEY = '_coach', MAX_IMAGE_BYTES = 3 * 1024 * 1024; const logEfError = () => {};\n" +
+  SRC.slice(is0, is1) + SRC.slice(hs, he), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 new Function('admin', 'ok', 'err', 'verifyCoachToken', 'verifyClientToken', 'requireCapability', 'capabilityDenied', 'pagedRows', 'sydneyDate', 'exports',
   stepJs + js + '\nObject.assign(exports, { ' + NAMES.join(', ') + ' });')(admin, ok, err, verifyCoachToken, verifyClientToken, requireCapability, capabilityDenied, pagedRows, sydneyDate, M);
 
@@ -261,9 +271,52 @@ const NOTHING_PRIVATE = (o, keys) => { const s = JSON.stringify(o); return keys.
   f = B(await M.communityFeed(as('sam_lee')));
   t('Ali opts out later: gone from every board for others', ['d7', 'd30', 'all'].every((w) => !f.leaderboard[w].some((r) => r.name === 'Ali K.')));
 
+  console.log('community: photos and a pinned post');
+  {
+    // a real 1x1 PNG, and something that only claims to be a picture
+    const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    const FAKE = 'data:image/png;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64');
+    await M.communitySettingsPut({ coachToken: 'COACH', clientsCanPost: true });
+    await M.communityJoin({ token: 'tok-sam', storageKey: 'sam_lee', optIn: true });
+    let r = B(await M.communityCoachPost({ coachToken: 'COACH', kind: 'announcement', body: 'Week 1 challenge', image: PNG }));
+    const annId = r.id;
+    t('coach post with a photo: saved, photo stored in the private bucket under community/', r.ok && r.photo === true && STORE['community/' + annId + '.png'] && STORE['community/' + annId + '.png'].bucket === 'client-photos', [r, Object.keys(STORE)]);
+    let fd = B(await M.communityFeed({ token: 'tok-sam', storageKey: 'sam_lee' }));
+    let pp = fd.posts.find((p) => p.id === annId);
+    t('clients get it as a short-lived signed link, never the storage path', pp && /^https:\/\/signed\.test\/community\//.test(pp.image) && pp.pinned === false, pp);
+    t('a post without a photo has image null', fd.posts.filter((p) => p.id !== annId).every((p) => p.image === null));
+    t('a file that is not a real picture is refused and nothing is posted', B(await M.communityCoachPost({ coachToken: 'COACH', kind: 'announcement', body: 'x', image: FAKE })).error === 'bad_image' && B(await M.communityPost({ token: 'tok-sam', storageKey: 'sam_lee', body: 'x', image: 'hello' })).error === 'bad_image');
+    r = B(await M.communityPost({ token: 'tok-sam', storageKey: 'sam_lee', body: '', image: PNG }));
+    const winId = r.id;
+    fd = B(await M.communityFeed({ token: 'tok-sam', storageKey: 'sam_lee' }));
+    t('a client can post a photo with no words; it shows with an empty body and its photo', r.ok && r.photo === true && fd.posts.find((p) => p.id === winId).body === '' && !!fd.posts.find((p) => p.id === winId).image, fd.posts.find((p) => p.id === winId));
+    t('no words and no photo is still refused', B(await M.communityPost({ token: 'tok-sam', storageKey: 'sam_lee', body: '  ' })).error === 'empty');
+    STORE.__fail = true;
+    r = B(await M.communityCoachPost({ coachToken: 'COACH', kind: 'win', body: 'Photo upload down', image: PNG }));
+    STORE.__fail = false;
+    t('if the photo cannot be stored the post still goes up and says the photo failed', r.ok && r.photo === false && B(await M.communityFeed({ token: 'tok-sam', storageKey: 'sam_lee' })).posts.find((p) => p.id === r.id).image === null, r);
+    // pin
+    t('only the coach can pin', B(await M.communityPin({ coachToken: 'tok-sam', postId: annId })).error === 'unauthorized' && B(await M.communityPin({ coachToken: 'COACH', postId: 99999 })).error === 'not_found');
+    t('coach pins the older announcement', B(await M.communityPin({ coachToken: 'COACH', postId: annId })).pinned === annId);
+    fd = B(await M.communityFeed({ token: 'tok-sam', storageKey: 'sam_lee' }));
+    t('the pinned post leads every feed, marked pinned, and appears once', fd.posts[0].id === annId && fd.posts[0].pinned === true && fd.posts.filter((p) => p.id === annId).length === 1 && fd.posts.filter((p) => p.pinned).length === 1, fd.posts.map((p) => [p.id, p.pinned]));
+    t('in the Wins filter the pinned announcement does not appear', !B(await M.communityFeed({ token: 'tok-sam', storageKey: 'sam_lee', filter: 'win' })).posts.some((p) => p.id === annId));
+    t('the coach list shows it pinned too', B(await M.communityCoachGet({ coachToken: 'COACH' })).posts[0].pinned === true);
+    r = B(await M.communityCoachPost({ coachToken: 'COACH', kind: 'announcement', body: 'New pinned news', pin: true }));
+    t('"pin" on a new post moves the pin to it (one pin at a time)', B(await M.communityFeed({ token: 'tok-sam', storageKey: 'sam_lee' })).posts[0].id === r.id);
+    await M.communityPin({ coachToken: 'COACH', postId: annId });
+    await M.communityModDelete({ coachToken: 'COACH', postId: annId });
+    fd = B(await M.communityFeed({ token: 'tok-sam', storageKey: 'sam_lee' }));
+    t('deleting a post removes its photo file and its pin', !STORE['community/' + annId + '.png'] && !fd.posts.some((p) => p.pinned) && !fd.posts.some((p) => p.id === annId), Object.keys(STORE));
+    await M.communityDelete({ token: 'tok-sam', storageKey: 'sam_lee', postId: winId });
+    t('a client deleting their own post removes their photo file too', !STORE['community/' + winId + '.png']);
+    t('unpin with nothing pinned is fine', B(await M.communityPin({ coachToken: 'COACH', postId: null })).pinned === null);
+    await M.communitySettingsPut({ coachToken: 'COACH', clientsCanPost: false });
+  }
+
   console.log('community: wiring');
   const cases = ['communityFeed', 'communityJoin', 'communityReact', 'communityComment', 'communityPost', 'communityDelete', 'communityCoachGet', 'communityCoachPost', 'communityCoachComment', 'communityModDelete', 'communitySettingsPut', 'communityMemberSet', 'communityReviewMark'];
-  t('the dispatch table routes all 13 actions', cases.every((a) => SRC.includes("case '" + a + "':")));
+  t('communityPin is routed and starts with the coach check', SRC.includes("case 'communityPin':") && /async function communityPin\(body: any\) \{\n  if \(!verifyCoachToken/.test(SRC)); t('the dispatch table routes all 13 actions', cases.every((a) => SRC.includes("case '" + a + "':")));
   const body = (n) => { const s = SRC.indexOf('async function ' + n + '('); return SRC.slice(s, SRC.indexOf('\n}\n', s)); };
   t('every coach action starts with verifyCoachToken', cases.filter((n) => /Coach|Mod|SettingsPut|MemberSet|ReviewMark/.test(n)).every((n) => /^async function \w+\(body: any\) \{\n  if \(!verifyCoachToken\(body\?\.coachToken\)\) return err\('unauthorized'\);/.test(body(n))));
   t('every client action goes through commClient (token + entitlement)', ['communityFeed', 'communityJoin', 'communityReact', 'communityComment', 'communityPost', 'communityDelete'].every((n) => body(n).includes('await commClient(body)')));

@@ -174,7 +174,8 @@ const INIT = String.raw`
         return { ok: true, email: b.email, client: b.client, events: 2 };
       }
       case 'communityCoachGet': return cmxGet();
-      case 'communityCoachPost': CMX.posts.unshift({ id: ++CMX.n, kind: b.kind, author: { name: 'Omar', initials: 'O', coach: true, me: false }, body: b.body, createdAt: new Date().toISOString(), likes: 0, liked: false, reviewed: true, comments: [] }); return { ok: true, id: CMX.n };
+      case 'communityPin': CMX.posts.forEach(function (x) { x.pinned = b.postId != null && x.id === b.postId; }); return { ok: true, pinned: b.postId == null ? null : b.postId };
+      case 'communityCoachPost': window.__cmLast = b; CMX.posts.unshift({ id: ++CMX.n, pinned: b.pin === true, image: b.image ? location.origin + '/brand/lockedin-icon-v1-192.png' : null, kind: b.kind, author: { name: 'Omar', initials: 'O', coach: true, me: false }, body: b.body, createdAt: new Date().toISOString(), likes: 0, liked: false, reviewed: true, comments: [] }); return { ok: true, id: CMX.n };
       case 'communityCoachComment': CMX.posts.forEach(function (p) { if (p.id === b.postId) p.comments.push({ id: ++CMX.n, author: { name: 'Omar', initials: 'O', coach: true, me: false }, body: b.body, createdAt: new Date().toISOString(), reviewed: true }); }); return { ok: true };
       case 'communityReviewMark': CMX.posts.forEach(function (p) { if ((b.postIds || []).indexOf(p.id) >= 0) p.reviewed = true; p.comments.forEach(function (c) { if ((b.commentIds || []).indexOf(c.id) >= 0) c.reviewed = true; }); }); return { ok: true };
       case 'communityModDelete': if (b.postId) CMX.posts = CMX.posts.filter(function (p) { return p.id !== b.postId; }); else CMX.posts.forEach(function (p) { p.comments = p.comments.filter(function (c) { return c.id !== b.commentId; }); }); return { ok: true, deleted: true };
@@ -915,7 +916,23 @@ const knownBug = (name, holds, detail) => {
         await click('[data-cm-mem="kwame_a"] [data-cm-act="vis"]'); await idle(500);
         t('Hide marks Kwame "Hidden by you" with a Show button', /Hidden by you/.test(await txt('[data-cm-mem="kwame_a"]')) && /Show/.test(await txt('[data-cm-mem="kwame_a"] [data-cm-act="vis"]')));
         await ev(`window.confirm = function (m) { __ui.dialogs.push('confirm: ' + m); return false; }; 1`);
-      }, { writes: ['communityCoachPost', 'communityCoachComment', 'communityReviewMark', 'communityModDelete', 'communitySettingsPut', 'communityMemberSet'] });
+        { // COMMUNITY EXTRAS (2026-12-09): a photo on a post, pin to top
+          t('composer: Add photo and "Pin to the top", and no "No pictures yet" note', (await count('#v2-cm-compose [data-cm-act="photo"]')) === 1 && (await count('#v2-cm-pin')) === 1 && !/No pictures yet/.test(await txt('#v2-cm-compose')));
+          await ev(`(async function () { var cv = document.createElement('canvas'); cv.width = 2000; cv.height = 1000; cv.getContext('2d').fillRect(0, 0, 2000, 1000);
+            var blob = await new Promise(function (r) { cv.toBlob(r, 'image/png'); }); var dt = new DataTransfer(); dt.items.add(new File([blob], 'a.png', { type: 'image/png' }));
+            document.getElementById('v2-cm-text').value = 'Typed before the photo';
+            var f = document.getElementById('v2-cm-file'); f.files = dt.files; f.dispatchEvent(new Event('change', { bubbles: true })); })()`); await idle(500);
+          t('choosing a photo shows a preview and keeps what was typed', (await count('#v2-cm-compose .v2-cm-prev img')) === 1 && (await ev(`document.getElementById('v2-cm-text').value`)) === 'Typed before the photo');
+          await ev(`document.getElementById('v2-cm-pin').click(); 1`);
+          await click('#v2-cm-compose [data-cm-act="post"]'); await idle(500);
+          const sentP = await ev('window.__cmLast');
+          t('Post sends the words, a shrunk JPEG and the pin', sentP && sentP.body === 'Typed before the photo' && /^data:image\/jpeg;base64,/.test(sentP.image) && sentP.pin === true && sentP.image.length < 1500000, sentP && [sentP.body, sentP.pin, String(sentP.image).slice(0, 30)]);
+          t('the new post shows its photo and a Pinned chip, with an Unpin button', (await count('#v2-cm-feed .v2-cm-post:first-child .v2-cm-img')) === 1 && (await count('#v2-cm-feed .v2-cm-post:first-child [data-cm-pinned]')) === 1 && /Unpin/.test(await txt('#v2-cm-feed .v2-cm-post:first-child [data-cm-act="pin"]')));
+          t('the composer is cleared: no photo, pin unticked', (await count('#v2-cm-compose .v2-cm-prev')) === 0 && !(await ev(`document.getElementById('v2-cm-pin').checked`)));
+          await click('#v2-cm-feed .v2-cm-post:first-child [data-cm-act="pin"]'); await idle(400);
+          t('Unpin takes the chip off; other posts offer "Pin to top"', (await count('#v2-cm-feed [data-cm-pinned]')) === 0 && /Pin to top/.test(await txt('#v2-cm-feed .v2-cm-post:first-child [data-cm-act="pin"]')));
+        }
+      }, { writes: ['communityCoachPost', 'communityCoachComment', 'communityReviewMark', 'communityModDelete', 'communitySettingsPut', 'communityMemberSet', 'communityPin'] });
 
       // ── CLIENTS list ──
       await step('Clients', async () => {

@@ -715,6 +715,7 @@ Deno.serve(async (req) => {
       case 'communityCoachComment': return communityCoachComment(body);
       case 'communityModDelete':   return communityModDelete(body);
       case 'communitySettingsPut': return communitySettingsPut(body);
+      case 'communityPin':         return communityPin(body);          // COMMUNITY EXTRAS (2026-12-09): coach token
       case 'communityMemberSet':   return communityMemberSet(body);
       case 'communityReviewMark':  return communityReviewMark(body);
       case 'habitsGet':          return habitsGet(body);        // HABITS (2026-11-27): client, own key only
@@ -5169,13 +5170,60 @@ function commPublicRows(rows: any[], me: string | null, limit = 20) {
   return out;
 }
 /** Posts + comments + like counts. viewer = a client key (hides authors who are not shown) or null for the coach. */
+// ── COMMUNITY EXTRAS (Omar 2026-12-09): a photo on a post, and one pinned post. Kept in the reserved coach row
+// (checkin_drafts '_coach' / 'settings:community_x') so no table changes: { pinned: postId | null, images: { postId: path } }.
+// The file sits in the private photo bucket under community/; the feed hands out short-lived signed links.
+const COMM_X_TS = 'settings:community_x';
+type CommX = { pinned?: number | null; images?: Record<string, string> };
+async function commX(): Promise<CommX> {
+  const { data } = await admin.from('checkin_drafts').select('draft').eq('client_key', COACH_SETTINGS_KEY).eq('checkin_ts', COMM_X_TS).maybeSingle();
+  try { const o = JSON.parse(data?.draft || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
+}
+async function commXSave(x: CommX): Promise<boolean> {
+  const { error } = await admin.from('checkin_drafts').upsert({ client_key: COACH_SETTINGS_KEY, checkin_ts: COMM_X_TS, action: 'settings',
+    for_coach: [], draft: JSON.stringify(x), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'client_key,checkin_ts' });
+  return !error;
+}
+/** Store the photo for a post that was just written. false = the post stands without its photo. */
+async function commImagePut(postId: number, img: { bytes: Uint8Array; ext: string; mime: string }): Promise<boolean> {
+  const path = 'community/' + postId + '.' + img.ext;
+  const { error } = await admin.storage.from(PHOTO_BUCKET).upload(path, img.bytes, { contentType: img.mime, upsert: true });
+  if (error) { logEfError('community', null, 'image_upload_failed', error.message); return false; }
+  const x = await commX(); (x.images ??= {})[String(postId)] = path;
+  return await commXSave(x);
+}
+/** A deleted post takes its photo and its pin with it. */
+async function commPostGone(postId: number) {
+  const x = await commX(), path = (x.images ?? {})[String(postId)];
+  if (!path && x.pinned !== postId) return;
+  if (path) { try { await admin.storage.from(PHOTO_BUCKET).remove([path]); } catch (_) { /* the row is what hides it */ } delete x.images![String(postId)]; }
+  if (x.pinned === postId) x.pinned = null;
+  await commXSave(x);
+}
+/** Optional photo on a post: undefined = none sent, a Decoded = use it, a string = why it was refused. */
+function commImageIn(raw: unknown) {
+  if (raw == null || raw === '') return undefined;
+  const d = decodeImageDataUrl(raw);
+  return d.ok ? d : 'bad_image';
+}
 async function commFeed(viewer: string | null, shown: Set<string>, members: Record<string, any>, settings: any, filter: string, limit: number) {
   let q = admin.from('community_posts').select('id, author_kind, client_key, kind, body, created_at, reviewed_at').is('deleted_at', null);
   if (filter === 'announcement' || filter === 'win') q = q.eq('kind', filter);
   const { data: raw } = await q.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit * 3);   // id breaks same-instant ties
   const can = (r: any) => r.author_kind === 'coach' || viewer === null || r.client_key === viewer || shown.has(r.client_key);
-  const posts = (raw ?? []).filter(can).slice(0, limit);
+  let posts = (raw ?? []).filter(can).slice(0, limit);
+  const x = await commX(), pin = Number(x.pinned) || 0;
+  if (pin) {                                                        // the pinned post leads, even when it is an old one
+    let pp = posts.find((p: any) => p.id === pin);
+    if (!pp) { const { data: one } = await admin.from('community_posts').select('id, author_kind, client_key, kind, body, created_at, reviewed_at').eq('id', pin).is('deleted_at', null).maybeSingle(); if (one && can(one) && (filter === 'all' || one.kind === filter)) pp = one; }
+    if (pp) posts = [pp, ...posts.filter((p: any) => p.id !== pin)];
+  }
   const ids = posts.map((p: any) => p.id);
+  const imgPaths = ids.map((id: number) => (x.images ?? {})[String(id)]).filter(Boolean) as string[], imgUrl: Record<string, string> = {};
+  if (imgPaths.length) {
+    const { data: signed } = await admin.storage.from(PHOTO_BUCKET).createSignedUrls(imgPaths, SIGNED_URL_TTL_SEC);
+    for (const sg of signed ?? []) if (sg?.path && sg?.signedUrl) imgUrl[sg.path] = sg.signedUrl;
+  }
   const [{ data: cm }, { data: rx }] = ids.length ? await Promise.all([
     admin.from('community_comments').select('id, post_id, author_kind, client_key, body, created_at, reviewed_at').in('post_id', ids).is('deleted_at', null).order('created_at', { ascending: true }),
     admin.from('community_reactions').select('post_id, client_key').in('post_id', ids),
@@ -5191,7 +5239,8 @@ async function commFeed(viewer: string | null, shown: Set<string>, members: Reco
     const likes = (rx ?? []).filter((x: any) => x.post_id === p.id);
     const comments = (cm ?? []).filter((c: any) => c.post_id === p.id && can(c)).slice(-50)
       .map((c: any) => ({ id: c.id, author: author(c), body: c.body, createdAt: c.created_at, ...(viewer === null ? { reviewed: !!c.reviewed_at || c.author_kind === 'coach' } : {}) }));
-    return { id: p.id, kind: p.kind, author: author(p), body: p.body, createdAt: p.created_at, likes: likes.length,
+    return { id: p.id, kind: p.kind, author: author(p), body: String(p.body ?? '').trim(), createdAt: p.created_at, likes: likes.length,   // a photo-only post is stored as one space
+             pinned: p.id === pin, image: imgUrl[(x.images ?? {})[String(p.id)] ?? ''] ?? null,
              liked: viewer !== null && likes.some((x: any) => x.client_key === viewer), comments,
              ...(viewer === null ? { reviewed: !!p.reviewed_at || p.author_kind === 'coach' } : {}) };
   });
@@ -5291,11 +5340,14 @@ async function communityPost(body: any) {
   if (!(m?.opted_in === true && m?.visible !== false)) return err('not_joined');
   const text = commText(body?.body, COMM_POST_MAX);
   if (text === null) return err('too_long');
-  if (!text) return err('empty');
+  const img = commImageIn(body?.image);
+  if (typeof img === 'string') return err(img);
+  if (!text && !img) return err('empty');
   if (await commRecentCount('community_posts', c.key) >= COMM_DAY_LIMIT.post) return err('slow_down');
-  const { data, error } = await admin.from('community_posts').insert({ author_kind: 'client', client_key: c.key, kind: 'win', body: text }).select('id').single();
-  if (error) return err('write_failed');
-  return ok({ id: data?.id ?? null });
+  const { data, error } = await admin.from('community_posts').insert({ author_kind: 'client', client_key: c.key, kind: 'win', body: text || ' ' }).select('id').single();
+  if (error || !data?.id) return err('write_failed');
+  const photo = img ? await commImagePut(data.id, img) : null;
+  return ok({ id: data.id, ...(img ? { photo } : {}) });
 }
 /** A client takes back their OWN post or comment. Anyone else's is refused. */
 async function communityDelete(body: any) {
@@ -5308,6 +5360,7 @@ async function communityDelete(body: any) {
   if (r.author_kind !== 'client' || r.client_key !== c.key) return err('not_yours');
   const { error } = await admin.from(table).update({ deleted_at: new Date().toISOString(), deleted_by: 'author' }).eq('id', id);
   if (error) return err('write_failed');
+  if (table === 'community_posts') await commPostGone(id);
   COMM_BOARD = null;   // a deleted post or comment takes its points with it straight away
   return ok({ deleted: true });
 }
@@ -5343,10 +5396,29 @@ async function communityCoachPost(body: any) {
   if (!kind) return err('bad_kind');
   const text = commText(body?.body, COMM_POST_MAX);
   if (text === null) return err('too_long');
-  if (!text) return err('empty');
-  const { data, error } = await admin.from('community_posts').insert({ author_kind: 'coach', client_key: null, kind, body: text }).select('id').single();
-  if (error) return err('write_failed');
-  return ok({ id: data?.id ?? null });
+  const img = commImageIn(body?.image);
+  if (typeof img === 'string') return err(img);
+  if (!text && !img) return err('empty');
+  const { data, error } = await admin.from('community_posts').insert({ author_kind: 'coach', client_key: null, kind, body: text || ' ' }).select('id').single();
+  if (error || !data?.id) return err('write_failed');
+  const photo = img ? await commImagePut(data.id, img) : null;
+  if (body?.pin === true) { const x = await commX(); x.pinned = data.id; await commXSave(x); }
+  return ok({ id: data.id, ...(img ? { photo } : {}) });
+}
+/** Coach pins one post to the top of everyone's feed (postId), or unpins (postId: null). */
+async function communityPin(body: any) {
+  if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
+  const x = await commX();
+  if (body?.postId == null) x.pinned = null;
+  else {
+    const id = Number(body.postId);
+    if (!Number.isInteger(id) || id <= 0) return err('bad_request');
+    const { data: p } = await admin.from('community_posts').select('id, deleted_at').eq('id', id).maybeSingle();
+    if (!p || p.deleted_at) return err('not_found');
+    x.pinned = id;
+  }
+  if (!(await commXSave(x))) return err('write_failed');
+  return ok({ pinned: x.pinned ?? null });
 }
 async function communityCoachComment(body: any) {
   if (!verifyCoachToken(body?.coachToken)) return err('unauthorized');
@@ -5369,6 +5441,7 @@ async function communityModDelete(body: any) {
   if (!r) return err('not_found');
   const { error } = await admin.from(table).update({ deleted_at: new Date().toISOString(), deleted_by: 'coach' }).eq('id', id);
   if (error) return err('write_failed');
+  if (table === 'community_posts') await commPostGone(id);
   COMM_BOARD = null;   // a deleted post or comment takes its points with it straight away
   return ok({ deleted: true });
 }

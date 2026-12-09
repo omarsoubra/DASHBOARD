@@ -16,7 +16,7 @@
   'use strict';
   if (window.LockedInCommunity) return;
   var o = null, data = null, lastLoad = 0, loading = false;
-  var UI = { tab: 'feed', filter: 'all', win: 'd30', open: {}, asked: false, busy: false };
+  var UI = { tab: 'feed', filter: 'all', win: 'd30', open: {}, asked: false, busy: false, draft: '', photo: null };
   var LS = function (k) { return 'lic_' + k + '_' + (o ? o.storageKey : ''); };
   var get = function (k) { try { return localStorage.getItem(LS(k)); } catch (e) { return null; } };
   var put = function (k, v) { try { localStorage.setItem(LS(k), v); } catch (e) {} };
@@ -73,6 +73,13 @@
       '.lic-cm{display:flex;gap:8px;padding:6px 0}.lic-cm div{min-width:0;flex:1}.lic-cm b{font-size:13px;font-weight:800}.lic-cm p{margin:1px 0 0;font-size:14px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--c-text,#16181c)}',
       '.lic-cm small{font-size:11.5px;color:var(--c-dim,#8a8d93);margin-left:6px;font-weight:600}.lic-cm .del{border:0;background:none;font:inherit;font-size:12px;color:var(--c-dim,#8a8d93);cursor:pointer;padding:0 0 0 6px}',
       '.lic-write{display:flex;gap:6px;margin-top:8px}',
+      // photos + pin (2026-12-09)
+      '.lic-write-row{display:flex;justify-content:space-between;gap:8px;margin-top:8px}.lic-btn.ghost{background:var(--c-surface2,#f5f3ef)!important;color:var(--c-text,#16181c)!important}',
+      '.lic-prev{position:relative;margin-top:8px}.lic-prev:empty{display:none}.lic-prev img{display:block;max-width:100%;max-height:220px;border-radius:12px}',
+      '.lic-prev-x{position:absolute;top:6px;left:6px;width:32px;height:32px;border-radius:50%;border:0;background:rgba(22,24,28,.75)!important;color:#fff!important;font:700 18px/1 inherit;cursor:pointer;padding:0;margin:0}',
+      '#lic-win-in{display:block;width:100%;box-sizing:border-box}','.lic-img{display:block;width:100%;height:auto;max-height:520px;object-fit:contain;border-radius:12px;margin-top:10px;background:var(--c-surface2,#f5f3ef);cursor:zoom-in}',
+      '.lic-pin{font-size:12px;font-weight:800;color:var(--c-ink,#b23d17);margin-bottom:8px}.lic-post.pinned{border-color:var(--c-edge,#fbd5c5)}',
+      '.lic-zoom{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.9);display:flex;align-items:center;justify-content:center;cursor:zoom-out}.lic-zoom img{max-width:100%;max-height:100%}',
       '.lic-in{flex:1;min-width:0;border:1px solid var(--c-line2,#d9d2c7);border-radius:12px;padding:9px 12px;font:inherit;font-size:16px;background:var(--c-surface,#fff);color:var(--c-text,#16181c);resize:vertical}',
       '.lic-btn{border:0;border-radius:12px;padding:9px 14px;font:inherit;font-size:14px;font-weight:800;background:var(--c-text,#16181c);color:#fff;cursor:pointer}',
       '.lic-btn.ghost{background:var(--c-surface2,#f5f3ef);color:var(--c-text,#16181c)}.lic-btn:disabled{opacity:.5}',
@@ -139,7 +146,7 @@
     return fetch(o.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(b) })
       .then(function (r) { return r.json(); });
   }
-  var WHY = { read_only: 'Read only. This is the coach view.', not_joined: 'Join the community first.', posting_off: 'Posting is switched off right now.', too_long: 'That\'s a bit long. Make it shorter.',
+  var WHY = { bad_image: 'That photo didn\'t work. Try another one.', read_only: 'Read only. This is the coach view.', not_joined: 'Join the community first.', posting_off: 'Posting is switched off right now.', too_long: 'That\'s a bit long. Make it shorter.',
               empty: 'Write something first.', slow_down: 'That\'s plenty for today. Try again tomorrow.', not_found: 'That post is gone.', not_yours: 'You can only delete your own.' };
   function fail(j) { toast((j && WHY[j.error]) || 'Couldn\'t do that. Check your connection and try again.'); }
   function avatar(a, sm) { return el('span', { class: 'lic-av' + (a.coach ? ' coach' : '') + (sm ? ' sm' : ''), 'aria-hidden': 'true', text: a.initials || '?' }); }
@@ -265,18 +272,64 @@
     if (!posts.length) body.appendChild(el('div', { class: 'lic-empty', text: UI.filter === 'win' ? 'No wins yet. They\'ll show here.' : UI.filter === 'announcement' ? 'No announcements yet.' : 'Nothing here yet. News from Omar and wins from the team will show here. The Leaderboard tab shows how points work.' }));
     posts.forEach(function (p) { body.appendChild(postCard(p)); });
   }
+  // a phone photo is several MB: shrink to 1280 px on the long side and re-save as JPEG before it is sent
+  function shrink(file) {
+    return new Promise(function (res, rej) {
+      if (!file || !/^image\//.test(file.type || '')) return rej(new Error('not_image'));
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        try {
+          var k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+          var cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(img, 0, 0, w, h);
+          URL.revokeObjectURL(url); res(cv.toDataURL('image/jpeg', 0.82));
+        } catch (e) { URL.revokeObjectURL(url); rej(e); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('bad_image')); };
+      img.src = url;
+    });
+  }
   function composer() {
     var ta = el('textarea', { class: 'lic-in', id: 'lic-win-in', rows: '2', maxlength: '1000', placeholder: 'Share a win: a PB, a week you nailed, anything you\'re proud of', 'aria-label': 'Share a win' });
+    ta.value = UI.draft || ''; ta.addEventListener('input', function () { UI.draft = ta.value; });
+    var file = el('input', { type: 'file', accept: 'image/*', id: 'lic-win-file', hidden: '' });
+    var prev = el('div', { class: 'lic-prev', id: 'lic-win-prev' });
+    var drawPrev = function () {
+      prev.textContent = '';
+      if (!UI.photo) return;
+      var im = el('img', { alt: 'Your photo' }); im.src = UI.photo;
+      prev.appendChild(im);
+      prev.appendChild(el('button', { type: 'button', class: 'lic-prev-x', 'aria-label': 'Remove photo', text: '×', on: { click: function () { UI.photo = null; file.value = ''; drawPrev(); } } }));
+    };
+    file.addEventListener('change', function () {
+      var f = file.files && file.files[0]; if (!f) return;
+      shrink(f).then(function (d) { UI.photo = d; drawPrev(); }, function () { toast('That file isn\'t a photo I can use.'); file.value = ''; });
+    });
+    var pick = el('button', { type: 'button', class: 'lic-btn ghost', id: 'lic-win-photo', text: 'Add photo', on: { click: function () { file.click(); } } });
     var btn = el('button', { type: 'button', class: 'lic-btn', id: 'lic-win-go', text: 'Post', on: { click: function () {
-      var txt = ta.value.trim(); if (!txt || UI.busy) return;
-      UI.busy = true; btn.disabled = true;
-      api('communityPost', { body: txt }).then(function (j) {
-        UI.busy = false; btn.disabled = false;
+      var txt = ta.value.trim(); if ((!txt && !UI.photo) || UI.busy) return;
+      UI.busy = true; btn.disabled = true; btn.textContent = 'Posting…';
+      var b = { body: txt }; if (UI.photo) b.image = UI.photo;
+      api('communityPost', b).then(function (j) {
+        UI.busy = false; btn.disabled = false; btn.textContent = 'Post';
         if (!j || !j.ok) return fail(j);
-        ta.value = ''; toast('Posted'); UI.filter = 'all'; load();
-      }, function () { UI.busy = false; btn.disabled = false; fail(); });
+        UI.draft = ''; UI.photo = null; toast(j.photo === false ? 'Posted, but the photo didn\'t upload' : 'Posted'); UI.filter = 'all'; load();
+      }, function () { UI.busy = false; btn.disabled = false; btn.textContent = 'Post'; fail(); });
     } } });
-    return el('div', { class: 'lic-card' }, [el('div', { class: 'lic-who' }, [el('b', { text: 'Share a win' })]), el('div', { class: 'lic-write' }, [ta, btn])]);
+    drawPrev();
+    return el('div', { class: 'lic-card' }, [el('div', { class: 'lic-who' }, [el('b', { text: 'Share a win' })]), ta, prev, file, el('div', { class: 'lic-write-row' }, [pick, btn])]);
+  }
+  // the photo link is short-lived: a photo that no longer loads (an old cached feed) is dropped, never shown broken
+  function postImg(p) {
+    if (!p.image || !/^https?:\/\//.test(p.image)) return null;
+    var im = el('img', { class: 'lic-img', alt: 'Photo from ' + (p.author.me ? 'you' : p.author.name), loading: 'lazy' });
+    im.addEventListener('error', function () { if (im.parentNode) im.parentNode.removeChild(im); });
+    im.addEventListener('click', function () { zoom(p.image); });
+    im.src = p.image;
+    return im;
+  }
+  function zoom(src) {
+    var bd = el('div', { class: 'lic-zoom', role: 'dialog', 'aria-label': 'Photo', on: { click: function () { bd.remove(); } } }, [el('img', { alt: '' })]);
+    bd.firstChild.src = src; document.body.appendChild(bd);
   }
   function postCard(p) {
     var open = !!UI.open[p.id];
@@ -288,7 +341,8 @@
     var acts = el('div', { class: 'lic-acts' }, [like, cmBtn, p.author.me ? el('button', { type: 'button', class: 'del', text: 'Delete', on: { click: function () { remove({ postId: p.id }, 'Delete your post?'); } } }) : null]);
     var card = el('div', { class: 'lic-card lic-post', 'data-post': String(p.id) }, [
       el('div', { class: 'lic-who' }, [avatar(p.author), el('div', {}, [el('b', {}, [whoName(p.author), p.author.coach ? el('span', { class: 'lic-tag', text: 'Coach' }) : null, tag]), el('small', { text: ago(p.createdAt) })])]),
-      el('p', { class: 'lic-text', text: p.body }), acts]);
+      p.body ? el('p', { class: 'lic-text', text: p.body }) : null, postImg(p), acts]);
+    if (p.pinned) { card.classList.add('pinned'); card.insertBefore(el('div', { class: 'lic-pin', text: '📌 Pinned' }), card.firstChild); }
     if (open) card.appendChild(comments(p));
     return card;
   }
