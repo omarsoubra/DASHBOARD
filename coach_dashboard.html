@@ -4074,6 +4074,13 @@ body.ui-v2 .v2-chip.lc, body.ui-v2 .lc-chip { text-transform: capitalize; }
             <div class="cf-hint" id="cf-account-hint">Send the link yourself (WhatsApp). The client opens it, chooses their email + password, and logs in at the app from then on. Links work once; invites expire after 7 days, reset links after 24 hours. Revoking access above also logs them out on every device.</div>
           </div>
 
+          <!-- REFERRALS (Omar 2026-12-09): who sent this client. The referrer is owed 2 weeks free once this client has signed up. -->
+          <div class="cf-field">
+            <label for="cf-ref">Referred by <span class="cf-hint" style="display:inline;">(optional)</span></label>
+            <select id="cf-ref"><option value="">Nobody</option></select>
+            <div class="cf-hint">Pick the client who sent them. That client then shows on Today as owed 2 weeks free until you mark it given.</div>
+          </div>
+
           <div class="cf-field">
             <label for="cf-notes">Coach notes <span class="cf-hint" style="display:inline;">(optional)</span></label>
             <textarea id="cf-notes" rows="3" placeholder="Anything worth remembering about this client…"></textarea>
@@ -5027,6 +5034,7 @@ function loadClients() {
 function saveClients(list) {
   localStorage.setItem(LS_CLIENTS, JSON.stringify(list));
   localStorage.setItem(LS_CLIENTS_TS, String(Date.now()));
+  try { if (window.LockedInReferrals) setTimeout(window.LockedInReferrals.draw, 0); } catch (e) {}   // REFERRALS (2026-12-09): cards follow the roster
 }
 
 /**
@@ -5354,6 +5362,14 @@ function _phoneLooksValid(s) {
   return /^\+?[0-9\s\-()]{6,}$/.test(s);
 }
 
+// REFERRALS (2026-12-09): the "Referred by" list = every other client, by name.
+function _cfRefFill(selfKey, current) {
+  const sel = document.getElementById('cf-ref'); if (!sel) return;
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const list = loadClients().filter(c => c.storageKey && c.storageKey !== selfKey).sort((a, b) => String(a.displayName || a.storageKey).localeCompare(String(b.displayName || b.storageKey)));
+  sel.innerHTML = '<option value="">Nobody</option>' + list.map(c => '<option value="' + esc(c.storageKey) + '">' + esc(c.displayName || c.storageKey) + '</option>').join('');
+  sel.value = list.some(c => c.storageKey === current) ? current : '';
+}
 function openClientForm(storageKey) {
   _editingStorageKey = storageKey || null;
   const $ = id => document.getElementById(id);
@@ -5384,6 +5400,7 @@ function openClientForm(storageKey) {
     $('cf-steps').value        = c.stepTarget || c.steps || '';
     $('cf-phase').value        = c.trainingPhase || c.phase || '';
     $('cf-notes').value        = c.coachIntroNote || c.coachNotes || '';
+    _cfRefFill(storageKey, c.referredBy || '');
 
     $('cf-storage').value      = c.storageKey || '';
     $('cf-url').value          = c.programUrl || '(pending program generation)';
@@ -5419,6 +5436,7 @@ function openClientForm(storageKey) {
     $('cf-steps').value        = 8000;
     $('cf-phase').value        = '';
     $('cf-notes').value        = '';
+    _cfRefFill('', '');
 
     $('cf-storage').value      = '(auto — type a name)';
     $('cf-url').value          = '(auto — after program is generated)';
@@ -5779,6 +5797,10 @@ async function saveClientForm() {
     trainingPhase: $('cf-phase').value.trim(),
     coachIntroNote:$('cf-notes').value.trim(),
   };
+  // REFERRALS (2026-12-09): who referred this client, and the day that was recorded. Clearing it clears the reward mark too.
+  { const refEl = $('cf-ref'), ref = refEl ? String(refEl.value || '') : (existing.referredBy || '');
+    if (ref && ref !== storageKey) { patch.referredBy = ref; patch.referredAt = existing.referredBy === ref && existing.referredAt ? existing.referredAt : new Date().toISOString().slice(0, 10); if (existing.referredBy !== ref) patch.referralRewardedAt = ''; }
+    else { patch.referredBy = ''; patch.referredAt = ''; patch.referralRewardedAt = ''; } }
   // NEW clients default to onboarding + active access. Existing clients keep
   // their lifecycle + access untouched — those change through explicit buttons.
   const c = Object.assign({}, existing, patch);
@@ -18894,6 +18916,75 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
   page.addEventListener('focusout', function (ev) { var inp = ev.target.closest && ev.target.closest('.sc-goal-in'); if (inp && SC.edit) saveGoal(inp); });
   UIV2.renderScorecard = function () { try { render(); load(false); } catch (e) { console.warn('[ui-v2] Scorecard render failed', e); } };
   if (UIV2.route === 'scorecard') UIV2.renderScorecard();
+})();
+
+// ─── REFERRALS (Omar 2026-12-09: "refer a mate, he signs up, you get 2 weeks free") ────────────────────────────────
+// Reads the roster only: a client with `referredBy` was sent by that client. Today shows a card per reward still owed
+// ("Mark given" stamps referralRewardedAt on the referred client and saves the roster like any other edit); the
+// Scorecard lists every referral. Class prefix v2-rf. Nothing here is sent to a client and no money is named.
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+  var roster = function () { try { return (typeof loadClients === 'function' ? loadClients() : []) || []; } catch (e) { return []; } };
+  var day = function (iso) { try { return new Date(String(iso).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }); } catch (e) { return ''; } };
+  function rows() {
+    var all = roster(), by = {}; all.forEach(function (c) { by[c.storageKey] = c; });
+    return all.filter(function (c) { return c.referredBy && by[c.referredBy] && c.referredBy !== c.storageKey; })
+      .map(function (c) { return { key: c.storageKey, name: c.displayName || c.storageKey, by: c.referredBy, byName: by[c.referredBy].displayName || c.referredBy, at: c.referredAt || c.startDate || '', given: c.referralRewardedAt || '' }; })
+      .sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+  }
+  var css = document.createElement('style');
+  css.textContent = '.v2-rf{margin-top:28px}.v2-rf h2{font:700 16px Inter,sans-serif;margin:0 0 4px}.v2-rf-note{color:var(--v2-muted,#6b7280);font-size:13px;margin:0 0 12px;max-width:62ch}' +
+    '.v2-rf-list{list-style:none;margin:0;padding:0;border:1px solid var(--v2-line,#e5e7eb);border-radius:12px;background:var(--v2-card,#fff)}.v2-rf-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid var(--v2-line,#e5e7eb);font-size:13.5px;flex-wrap:wrap}' +
+    '.v2-rf-list li:first-child{border-top:0}.v2-rf-list a{font-weight:600;color:inherit}.v2-rf-list small{color:var(--v2-muted,#6b7280)}.v2-rf-today .v2-tq-win{border-color:#cfe6d6;box-shadow:inset 3px 0 0 var(--v2-green,#1f7a45)}';
+  document.head.appendChild(css);
+  function renderPage() {
+    var host = $('v2-survey'); if (!host || !host.parentNode) return;
+    var box = $('v2-referrals'); if (!box) { box = document.createElement('div'); box.id = 'v2-referrals'; host.parentNode.insertBefore(box, host.nextSibling); }
+    var R = rows(), count = {}; R.forEach(function (r) { count[r.by] = (count[r.by] || 0) + 1; });
+    box.innerHTML = '<section class="v2-rf" aria-labelledby="v2-rf-h"><h2 id="v2-rf-h">Referrals</h2><p class="v2-rf-note">' +
+      (R.length ? R.length + ' client' + (R.length === 1 ? '' : 's') + ' came from another client. ' + R.filter(function (r) { return !r.given; }).length + ' reward' + (R.filter(function (r) { return !r.given; }).length === 1 ? '' : 's') + ' still to give.'
+                : 'None recorded yet. When a new client was sent by someone, open the new client, press Edit and pick who under "Referred by".') + '</p>' +
+      (R.length ? '<ul class="v2-rf-list">' + R.map(function (r) {
+        return '<li data-rf-row="' + esc(r.key) + '"><span><a href="#/clients/' + encodeURIComponent(r.by) + '">' + esc(r.byName) + '</a> sent <a href="#/clients/' + encodeURIComponent(r.key) + '">' + esc(r.name) + '</a>' +
+          (r.at ? ' <small>· ' + esc(day(r.at)) + '</small>' : '') + (count[r.by] > 1 ? ' <small>· ' + count[r.by] + ' referrals</small>' : '') + '</span>' +
+          (r.given ? '<small>2 weeks free given ' + esc(day(r.given)) + ' <button type="button" class="v2-btn sm ghost" data-rf-undo="' + esc(r.key) + '">Undo</button></small>'
+                   : '<button type="button" class="v2-btn sm" data-rf-give="' + esc(r.key) + '">Mark 2 weeks free given</button>') + '</li>';
+      }).join('') + '</ul>' : '') + '</section>';
+  }
+  function renderToday() {
+    var page = $('v2-page-today'); if (!page) return;
+    var sec = $('v2-rf-today'), owed = rows().filter(function (r) { return !r.given; });
+    if (!owed.length) { if (sec) { sec.hidden = true; sec.innerHTML = ''; } return; }
+    if (!sec) {
+      sec = document.createElement('section'); sec.className = 'v2-tq-sec v2-rf-today'; sec.id = 'v2-rf-today'; sec.setAttribute('aria-labelledby', 'v2-rf-today-h');
+      var anchor = $('v2-tq-cards');
+      if (anchor && anchor.parentNode === page) page.insertBefore(sec, anchor); else page.appendChild(sec);
+    }
+    sec.hidden = false;
+    sec.innerHTML = '<div class="v2-tq-qhead"><h2 id="v2-rf-today-h">Referral rewards to give</h2><span>2 weeks free</span></div><div class="v2-tq-wins">' + owed.map(function (r) {
+      return '<div class="v2-tq-win" data-rf-owed="' + esc(r.key) + '"><div class="wt"><b>' + esc(r.byName) + '</b>Sent you ' + esc(r.name) + (r.at ? ' · ' + esc(day(r.at)) : '') + '<br>Owed 2 weeks free. Skip two payments in Newie, then mark it here.</div>' +
+        '<button type="button" class="v2-btn sm" data-rf-give="' + esc(r.key) + '">Mark given</button></div>';
+    }).join('') + '</div>';
+  }
+  function draw() { try { renderPage(); renderToday(); } catch (e) { console.warn('[ui-v2] referrals render failed', e); } }
+  function stamp(key, on) {
+    try {
+      var list = roster(), c = list.filter(function (x) { return x.storageKey === key; })[0]; if (!c) return;
+      c.referralRewardedAt = on ? new Date().toISOString().slice(0, 10) : '';
+      saveClients(list); if (typeof pushRoster === 'function') pushRoster();
+    } catch (e) { console.warn('[ui-v2] referral save failed', e); }
+    draw();
+  }
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-rf-give],[data-rf-undo]'); if (!b) return;
+    if (b.hasAttribute('data-rf-give')) stamp(b.getAttribute('data-rf-give'), true); else stamp(b.getAttribute('data-rf-undo'), false);
+  });
+  window.addEventListener('hashchange', function () { setTimeout(draw, 60); });
+  window.addEventListener('storage', function () { draw(); });
+  var n = 0, t = setInterval(function () { draw(); if (++n > 20) clearInterval(t); }, 1500);
+  window.LockedInReferrals = { draw: draw };
 })();
 
 // ─── CLIENT SURVEY (Omar 2026-12-09, CoachVault parity) ─────────────────────────────────────────────────────────────

@@ -1684,6 +1684,29 @@ const knownBug = (name, holds, detail) => {
         t('a failed refresh keeps the last numbers on screen', (await count('#v2-scorecard tr[data-sc-row]')) === 12);
         await ev(`window.__scFail = false; 1`);
       }, { shot: 'scorecard', writes: ['coachSettingsPut'] });
+      await step('Referrals: referred-by on the client, reward owed on Today, list under the Scorecard (write allowed: rosterPut)', async () => {
+        await boot('#/today');
+        t('no referral card while nobody was referred', !(await visible('#v2-rf-today')));
+        await ev(`openClientForm('priya_n'); 1`); await idle(400);
+        const opts = await ev(`[].map.call(document.querySelectorAll('#cf-ref option'), function (o) { return o.value; })`);
+        t('the client form has "Referred by": Nobody + every other client, never the client themself', opts[0] === '' && opts.length > 3 && opts.indexOf('marcus_vell') > 0 && opts.indexOf('priya_n') < 0, opts.slice(0, 6));
+        await ev(`closeClientForm(); 1`);
+        // record it the way the form's save does, then let the page redraw
+        await ev(`(function () { var l = loadClients(), c = l.filter(function (x) { return x.storageKey === 'priya_n'; })[0]; c.referredBy = 'marcus_vell'; c.referredAt = '2026-12-01'; c.displayName = 'Priya <i>N</i>'; saveClients(l); return 1; })()`); await idle(300);
+        const card = ((await txt('#v2-rf-today')) || '').replace(/\s+/g, ' ');
+        t('Today: the referrer is owed 2 weeks free, names escaped, no price shown', /Referral rewards to give/i.test(card) && /Marcus/.test(card) && /Sent you Priya <i>N<\/i>/.test(card) && /Owed 2 weeks free/.test(card) && !/\$/.test(card) && (await count('#v2-rf-today i')) === 0, card);
+        await ev(`openClientForm('priya_n'); 1`); await idle(400);
+        t('the form shows who referred them', (await ev(`document.getElementById('cf-ref').value`)) === 'marcus_vell');
+        await ev(`closeClientForm(); 1`);
+        await go('#/scorecard', 600);
+        const lst = ((await txt('#v2-referrals')) || '').replace(/\s+/g, ' ');
+        t('Scorecard: the referral is listed with a "Mark 2 weeks free given" button', /1 client came from another client\. 1 reward still to give/.test(lst) && (await count('#v2-referrals [data-rf-give="priya_n"]')) === 1, lst);
+        await click('#v2-referrals [data-rf-give="priya_n"]'); await idle(300);
+        t('Mark given: stamped on the client, shown as given with Undo, and off Today', /2 weeks free given/.test((await txt('#v2-referrals')) || '') && /^\d{4}-\d{2}-\d{2}$/.test(await ev(`loadClients().filter(function (x) { return x.storageKey === 'priya_n'; })[0].referralRewardedAt`)) && (await count('#v2-referrals [data-rf-undo="priya_n"]')) === 1);
+        await go('#/today', 400);
+        t('...Today no longer shows it', !(await visible('#v2-rf-today')));
+        await ev(`(function () { var l = loadClients(), c = l.filter(function (x) { return x.storageKey === 'priya_n'; })[0]; c.referredBy = ''; c.referredAt = ''; c.referralRewardedAt = ''; c.displayName = 'Priya N'; saveClients(l); return 1; })()`); await idle(200);
+      }, { writes: ['rosterPut'] });
       await step('Sidebar navigation', async () => {
         for (const r of ['today', 'activity', 'scorecard', 'renewals', 'community', 'clients', 'check-ins', 'onboarding', 'admin']) {
           await click(`.v2-nav[data-route="${r}"]`); await idle(300);
