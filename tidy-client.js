@@ -7,6 +7,7 @@
      5. Notifications: opened from the profile menu in a sheet, no longer parked at the bottom of Progress.
      6. The floating green INSTALL APP button is hidden; "Install the app" is a row in the profile menu.
      7. Dead-end lines removed ("another phone", "in-app messaging isn't available yet").
+     8. A renewed client's new block starts clean: meal ticks from before its start date are moved aside (kept, not sent).
    Everything is re-applied after the page re-draws a screen, and every step is safe to run twice. */
 (function () {
   'use strict';
@@ -155,9 +156,38 @@
   }
   function queue() { if (queued) return; queued = true; setTimeout(run, 40); }
 
-  function boot() {
+  // 8 ── a new block starts clean (2026-12-09, Salman G: "why's everything already logged") ─────────────────────────
+  // Meal ticks are kept on the phone by week + day + meal. A client who renews keeps the same page, so week 2 of the new
+  // block showed week 2 of the old block as already eaten. Any tick made before this block's start date belongs to the
+  // old block: it is moved aside (kept under <key>_meal_log_prev, never deleted) and the screen is redrawn. Nothing is
+  // sent anywhere, and what the coach already received is untouched. Before the start date nothing is moved.
+  function oldBlockTicks(key) {
+    try {
+      var cfg = (typeof CLIENT_CONFIG !== 'undefined' && CLIENT_CONFIG && CLIENT_CONFIG.client) || {};
+      var start = String(cfg.startDate || ''), k = String(key || cfg.storageKey || '');
+      if (!k || !/^\d{4}-\d{2}-\d{2}$/.test(start)) return 0;
+      var cut = Date.parse(start + 'T00:00:00Z') - 14 * 3600e3;          // 9 or 10 pm the night before, Sydney time
+      if (!isFinite(cut) || Date.now() < cut) return 0;
+      var logs = JSON.parse(localStorage.getItem(k + '_meal_log') || '{}') || {}, old = {}, n = 0;
+      Object.keys(logs).forEach(function (id) {
+        var t = logs[id] && Date.parse(logs[id].ts);
+        if (isFinite(t) && t < cut) { old[id + '@' + logs[id].ts] = logs[id]; delete logs[id]; n++; }
+      });
+      if (!n) return 0;
+      var prev = {}; try { prev = JSON.parse(localStorage.getItem(k + '_meal_log_prev') || '{}') || {}; } catch (e) { prev = {}; }
+      Object.keys(old).forEach(function (id) { prev[id] = old[id]; });
+      localStorage.setItem(k + '_meal_log_prev', JSON.stringify(prev));
+      localStorage.setItem(k + '_meal_log', JSON.stringify(logs));
+      try { if (typeof renderNutritionDay === 'function') renderNutritionDay(); } catch (e) {}
+      try { if (window.CV2 && typeof window.CV2.refresh === 'function') window.CV2.refresh(); } catch (e) {}
+      return n;
+    } catch (e) { return 0; }
+  }
+
+  function boot(opts) {
     try {
       if (on) return;
+      oldBlockTicks(opts && opts.storageKey);                 // every page, both designs
       if (!document.body.classList.contains('cv2')) return;   // V2 screens only
       on = true; css(); run();
       if (window.MutationObserver) new MutationObserver(queue).observe(document.body, { childList: true, subtree: true });
@@ -165,5 +195,5 @@
     } catch (e) {}
   }
 
-  window.LockedInTidy = { boot: boot, notifications: notifications, install: install, _run: run };
+  window.LockedInTidy = { boot: boot, notifications: notifications, install: install, _run: run, _oldBlockTicks: oldBlockTicks };
 })();
