@@ -95,7 +95,8 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
   const open = async (key, opts, fn) => {
     const { c, close } = await launch(); const page = new Page(c); await page.init(); await page.addInit(INIT(opts));
     const wait = (ms) => page.eval(`new Promise(function (r) { setTimeout(r, ${ms}); })`);
-    const shot = async (name) => { if (!shots) return; const r = await c.send('Page.captureScreenshot', { format: 'png' }); fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, name), Buffer.from(r.data, 'base64')); };
+    const shot = async (name) => { if (!shots) return; let clip; if (/^full_/.test(name)) { const m = await c.send('Page.getLayoutMetrics'); clip = { x: 0, y: 0, width: m.cssContentSize.width, height: m.cssContentSize.height, scale: 1 }; }
+      const r = await c.send('Page.captureScreenshot', Object.assign({ format: 'png' }, clip ? { clip, captureBeyondViewport: true } : {})); fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, name), Buffer.from(r.data, 'base64')); };
     try { await page.goto(`${base}/clients/${key}/index.html?t=apptest-dummy-token`); await wait(2600); await fn(page, wait, shot); }
     finally { close(); }
   };
@@ -120,6 +121,17 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('it is closed to begin with and shows the score on its handle', (await page.eval(`document.getElementById('lhb-more').open`)) === false && /Score and daily answers\s*Score 63 ▲ 6/.test(await txt(page, '#lhb-more summary')), await txt(page, '#lhb-more summary'));
     await page.eval(`document.getElementById('lhb-home').scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); 1`); await wait(200);
     await shot('1_home.png');
+    await shot('full_home.png');
+    // HOME POLISH (2026-12-09)
+    const order = await page.eval(`[].map.call(document.getElementById('cv2-cv2home-page').children, function (c) { return c.id || String(c.className).split(' ')[0]; })`);
+    const iHero = order.indexOf('cv2-hero'), iSet = order.indexOf('lis-setup'), iToday = order.indexOf('lhb-home'), iWeigh = order.indexOf('lip-weigh');
+    t('Home order: greeting, next session, set-up (while it shows), then today\'s check-in, above Nutrition and the weigh-in', order[0] === 'cv2-hello' && iHero === 1 && iToday === (iSet > 0 ? iSet : iHero) + 1 && (iWeigh < 0 || iWeigh > iToday), order);
+    t('the date sits over the greeting, once', (await page.eval(`document.querySelectorAll('#lhb-date').length`)) === 1 && /day \d{1,2} [A-Z][a-z]+/.test(await txt(page, '#lhb-date')), await txt(page, '#lhb-date'));
+    t('week tiles are one calm colour (the number carries the colour)', await page.eval(`(function () { var s = document.querySelectorAll('#cv2-cv2home-page .cv2-stat'); if (!s.length) return true; var bg = getComputedStyle(s[0]).backgroundColor; return [].every.call(s, function (x) { return getComputedStyle(x).backgroundColor === bg; }); })()`));
+    t('Home still fits the phone after the polish', await page.eval('document.documentElement.scrollWidth <= window.innerWidth + 1'));
+    await page.eval(`window.scrollTo(0, 0); 1`); await wait(100); await shot('polish_a_top.png');
+    await page.eval(`(function () { var w = document.querySelector('#cv2-cv2home-page .cv2-stats'); if (w) w.scrollIntoView({ block: 'center' }); })()`); await wait(150); await shot('polish_b_week.png');
+    await page.eval(`window.scrollTo(0, 0); 1`); await wait(100);
     await page.eval(`document.querySelector('#lhb-more summary').click(); 1`); await wait(200);
     const score = await txt(page, '#lhb-score');
     t('opened: score ring 63 of 100 + "▲ 6 vs last week"', /63/.test(score || '') && /of 100/.test(score) && /▲ 6 vs last week/.test(score), score);

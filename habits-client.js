@@ -531,9 +531,49 @@
     return card;
   }
 
+  // HOME POLISH (2026-12-09): the rest of Home (greeting, nutrition, weigh-in, week) is drawn by the page itself. This
+  // only restyles it from here, so no client page is rebuilt: the date over the greeting, calmer week tiles, a shorter
+  // weigh-in card once set-up is done, tighter spacing.
+  function polish(home) {
+    try {
+      if (!document.getElementById('lhb-polish')) {
+        var st = document.createElement('style'); st.id = 'lhb-polish';
+        st.textContent = [
+          '#lhb-date{font-size:12.5px;font-weight:700;color:var(--c-muted,#5d636b);margin-bottom:3px}',
+          'body.cv2 #cv2-cv2home-page .cv2-hello h1{font-size:28px!important;letter-spacing:-.03em!important;line-height:1.15!important}',
+          'body.cv2 #cv2-cv2home-page .cv2-stat{background:var(--c-surface2,#f5f3ef)!important;padding:12px 13px}',
+          'body.cv2 #cv2-cv2home-page .cv2-stat b{font-size:24px}',
+          'body.cv2 #cv2-cv2home-page .cv2-big b{font-size:34px}',
+          'body.cv2 #cv2-cv2home-page .cv2-mtiles{margin-top:12px}',
+          'body.cv2 #cv2-cv2home-page.lhb-setup-done #lip-weigh .lip-line.m{display:none}',
+          'body.cv2 #cv2-cv2home-page .cv2-seclabel{margin-top:10px}',
+        ].join('');
+        document.head.appendChild(st);
+      }
+      home.classList.toggle('lhb-setup-done', !document.getElementById('lis-setup'));
+      var tx = home.querySelector('.cv2-hello .tx');
+      if (tx && !document.getElementById('lhb-date')) {
+        var d = '';
+        try { d = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date()); } catch (e) {}
+        if (d) tx.insertBefore(el('div', { id: 'lhb-date', text: d }), tx.firstChild);
+      }
+    } catch (e) {}
+  }
+  // HOME POLISH (2026-12-09): today's check-in sits right under the next session (and the set-up card while it shows),
+  // above Nutrition and the weigh-in. The page and the other add-ons draw at their own pace, so this is re-checked.
+  function place(home, box) {
+    try {
+      var after = document.getElementById('lis-setup') || home.querySelector('.cv2-hero') || document.getElementById('lip-weigh') || document.getElementById('liw-home');
+      if (after && after.parentNode === home) { if (box.previousElementSibling !== after) home.insertBefore(box, after.nextSibling); return; }
+      if (box.parentNode === home) return;
+      var anchor = home.querySelector('.cv2-seclabel');
+      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor); else home.appendChild(box);
+    } catch (e) {}
+  }
   function renderHome() {
     try {
       var home = document.getElementById('cv2-cv2home-page'); if (!home || !data) return;
+      polish(home);
       var box = document.getElementById('lhb-home');
       var card = (data.habits || []).length ? todayCard() : scoreCard();
       // a typed note keeps its focus: no redraw of the survey card while the box is in use
@@ -547,11 +587,8 @@
         [].forEach.call(home.querySelectorAll('.cv2-seclabel'), function (l) { var h = l.querySelector('h2'); if (!wkCard && h && /^this week$/i.test(h.textContent.trim()) && l.nextElementSibling && /cv2-card/.test(l.nextElementSibling.className)) wkCard = l.nextElementSibling; });
         if (wkCard) { card._more.classList.add('in-week'); wkCard.appendChild(card._more); } else card.appendChild(card._more);
       }
-      if (box) { box.replaceWith(fresh); return; }
-      var after = document.getElementById('lip-weigh') || document.getElementById('liw-home'), anchor = home.querySelector('.cv2-seclabel');
-      if (after && after.parentNode === home) home.insertBefore(fresh, after.nextSibling);
-      else if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(fresh, anchor);
-      else home.appendChild(fresh);
+      if (box) box.replaceWith(fresh);
+      place(home, fresh);
     } catch (e) {}
   }
 
@@ -628,7 +665,7 @@
       o = opts; css();
       var cached = jget('c', null); if (cached && cached.ok) { data = cached; render(); }
       var home = document.getElementById('cv2-cv2home-page');
-      if (window.MutationObserver) new MutationObserver(function () { if (!document.getElementById('lhb-home') || (data && !document.getElementById('lhb-more') && typeof data.score === 'number')) render(); }).observe(home, { childList: true });
+      if (window.MutationObserver) new MutationObserver(function () { var bx = document.getElementById('lhb-home'); if (!bx || (data && !document.getElementById('lhb-more') && typeof data.score === 'number')) render(); else { polish(home); place(home, bx); } }).observe(home, { childList: true });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && FLOW.open) closeFlow(); });
       document.addEventListener('visibilitychange', function () { if (!document.hidden) { flush(); if (Date.now() - lastLoad > 15 * 60e3) load(); } });
       window.addEventListener('online', function () { retryMs = 0; flush(); });
