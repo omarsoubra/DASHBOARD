@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-09T15:12:29Z",
+  "generatedAt": "2026-12-10T08:59:43Z",
   "generatedBy": "scripts/rebuild_registry.py",
-  "clientCount": 69,
+  "clientCount": 70,
   "clients": [
     {
       "storageKey": "abbas_hamze",
@@ -75,6 +75,10 @@
     {
       "storageKey": "hamzah_dargham",
       "programUrl": "clients/hamzah_dargham/"
+    },
+    {
+      "storageKey": "harman_dhaliwal",
+      "programUrl": "clients/harman_dhaliwal/"
     },
     {
       "storageKey": "hassan_abdulkader",
