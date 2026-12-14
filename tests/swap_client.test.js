@@ -87,6 +87,15 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     const picks = await page.eval(`[].slice.call(document.querySelectorAll('.lsw-pick')).map(function (b) { return b.innerText.replace(/\\n/g, ' | '); })`);
     t('2 to 5 suggestions from the plan, each with kcal, protein and a fit tag', st.picks >= 2 && st.picks <= 5 && picks.every((p) => /\d+ kcal · \d+ g protein/.test(p) && /(Great match|Close|Bigger change)/.test(p)), picks);
     await shot('1_suggested.png');
+    // What's in it (2026-12-13): a suggested plan meal opens to its ingredients and method; opening it logs nothing
+    const inf = await page.eval(`(function () { var d = document.querySelector('.lsw-pk .lsw-info'); if (!d) return null; var pk = d.parentNode, name = pk.querySelector('.lsw-pick b').textContent, want = null;
+      var kc = parseInt((pk.querySelector('.lsw-pick small').textContent.match(/(\\d+) kcal/) || [])[1], 10);   // the same portion size the row shows
+      Object.keys(mealPlan).forEach(function (w) { mealPlan[w].forEach(function (day) { (day.meals || []).forEach(function (m) { if (m.name === name && m.desc && Number(m.cal) === kc && !want) want = m.desc; }); }); });
+      d.querySelector('summary').click(); return { n: document.querySelectorAll('.lsw-pk .lsw-info').length, open: d.open, ing: (d.querySelector('.lsw-ing') || {}).textContent || '', want: want, steps: d.querySelectorAll('ol li').length, sum: d.querySelector('summary').textContent }; })()`);
+    await wait(150);
+    t('a suggested plan meal opens to its own ingredients, at the portion size shown', !!inf && inf.n >= 1 && inf.open && inf.ing.length > 10 && inf.ing === String(inf.want || '').trim(), inf);
+    t('opening it logs nothing and keeps the sheet on Suggested', await page.eval(`__p.meals.length === 0 && !document.querySelector('.lsw-done') && document.querySelectorAll('.lsw-pick').length >= 2`));
+    await shot('1b_whats_in_it.png');
     const want = await page.eval(`document.querySelector('.lsw-pick b').textContent`);
     await page.eval(`document.querySelector('.lsw-pick').click(); 1`); await wait(500);
     const done = await q('.lsw-done');
@@ -95,6 +104,10 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('the swap went to the backend once', m1 === 1, await page.eval(`__p.meals`));
     const loc = await page.eval(`(function () { var l = loadMealLogs(); var k = Object.keys(l).filter(function (x) { return l[x].status === 'swap'; }); return k.map(function (x) { return l[x]; }); })()`);
     t('saved on the phone as a swap of that meal, with full macros', loc.length === 1 && loc[0].swapDesc === want && loc[0].mealIdx === i1 && loc[0].cal > 0 && loc[0].p > 0 && loc[0].c >= 0 && loc[0].f >= 0, loc);
+    const dinf = await page.eval(`(function () { var d = document.querySelector('.lsw-done .lsw-info'); var want = (document.querySelector('.lsw-done p.n') || {}).textContent, has = false;
+      Object.keys(mealPlan).forEach(function (w) { mealPlan[w].forEach(function (day) { (day.meals || []).forEach(function (m) { if (m.name === want && m.desc) has = true; }); }); });
+      return { has: has, shown: !!d, open: !!(d && d.open), ing: d ? (d.querySelector('.lsw-ing') || {}).textContent : '' }; })()`);
+    t('done view shows the swapped plan meal\'s ingredients, open', dinf.has ? (dinf.shown && dinf.open && dinf.ing.length > 10) : !dinf.shown, dinf);
     await shot('2_done.png');
     await page.eval(`document.querySelector('.lsw-fav').click(); 1`); await wait(100);
     t('Save as favourite works from the done view', /Saved to favourites/.test(await q('.lsw-fav') || ''));

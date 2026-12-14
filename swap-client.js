@@ -72,6 +72,18 @@
       '.lsw-empty{font-size:13.5px;color:var(--c-muted,#5d636b);padding:18px 4px;text-align:center}',
       '.lsw-done{text-align:center;padding:26px 8px 4px}.lsw-done .ok{width:56px;height:56px;border-radius:50%;background:var(--c-ok-tint,#edf6f1);color:var(--c-ok,#0f7a48);display:inline-flex;align-items:center;justify-content:center;font-size:28px;font-weight:800}',
       '.lsw-done h4{margin:14px 0 4px;font-size:21px;font-weight:800;letter-spacing:-.02em}.lsw-done p{margin:2px 0;font-size:14px;color:var(--c-muted,#5d636b)}.lsw-done p.n{color:var(--c-text,#16181c);font-weight:700;font-size:15px}',
+      /* What's in it (2026-12-13): ingredients + method of a suggested plan meal, under its row and on the done view */
+      '.lsw-pk{margin:0 0 8px}.lsw-pk .lsw-opt{margin:0}.lsw-pk.has .lsw-opt{border-radius:14px 14px 0 0}',
+      '.lsw-info{background:var(--c-surface,#fff);border:1px solid var(--c-line,#e9e5dd);border-top:0;border-radius:0 0 14px 14px;padding:0 14px;text-align:left}',
+      '.lsw-info>summary{list-style:none;cursor:pointer;font-size:13px;font-weight:700;color:var(--c-accent,#e8552d);min-height:40px;display:flex;align-items:center}',
+      '.lsw-info>summary::-webkit-details-marker{display:none}',
+      '.lsw-info>summary::after{content:"";width:7px;height:7px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg);margin-left:8px;margin-top:-3px}',
+      '.lsw-info[open]>summary::after{transform:rotate(-135deg);margin-top:3px}',
+      '.lsw-info .lsw-ing{font-size:13.5px;line-height:1.6;color:var(--c-text,#16181c);margin:0 0 10px;overflow-wrap:anywhere}',
+      '.lsw-info .lsw-ih{font-size:12px;font-weight:800;color:var(--c-muted,#5d636b);margin:2px 0 4px}',
+      '.lsw-info ol{margin:0 0 12px 18px;padding:0;font-size:13.5px;line-height:1.6;color:var(--c-text,#16181c)}',
+      '.lsw-info .lsw-wg{font-size:12.5px;color:var(--c-muted,#5d636b);margin:-4px 0 12px;line-height:1.5}',
+      '.lsw-done .lsw-info{border-top:1px solid var(--c-line,#e9e5dd);border-radius:14px;margin-top:14px}',
       '.lsw-amt{display:flex;gap:8px;align-items:center;margin-top:8px}.lsw-amt .lsw-in{flex:0 0 96px;width:96px;text-align:center}.lsw-amt select.lsw-in{flex:1;width:auto;text-align:left}',
     ].join('');
     document.head.appendChild(s);
@@ -134,7 +146,7 @@
       var last = (window._sw2 && window._sw2.last) || null;
       S.saving = false;
       if (!last || last.name !== name) { S.err = 'That didn\'t save. Try again.'; draw(); return; }
-      S.done = { head: txt('#swapv2-done .sw2-done-head') || 'Meal swapped', name: name, macros: last.cal + ' kcal · ' + last.p + ' g protein', verdict: txt('#sw2-done-verdict'), fav: false };
+      S.done = { head: txt('#swapv2-done .sw2-done-head') || 'Meal swapped', name: name, macros: last.cal + ' kcal · ' + last.p + ' g protein', verdict: txt('#sw2-done-verdict'), fav: false, info: entry.info || null };
       hideOld(); draw();
     };
     var p; try { p = window.sw2Save(); } catch (e) { p = null; }
@@ -169,6 +181,43 @@
     body.scrollTop = keep;
   }
 
+  /* A suggested swap is a meal from this client's own plan, so its ingredients and method are already on the page
+     (mealPlan + MEAL_HOWTO). Look them up by name, preferring the same portion size (calories). Favourites, recents
+     and anything typed have no recipe and return null. Read only. */
+  function planInfo(x) {
+    try {
+      if (!x || x.src && x.src !== 'plan' || typeof mealPlan === 'undefined') return null;
+      var best = null;
+      Object.keys(mealPlan).forEach(function (wk) {
+        (mealPlan[wk] || []).forEach(function (day) {
+          ((day && day.meals) || []).forEach(function (m) {
+            if (!m || m.name !== x.name) return;
+            var sc = (Number(m.cal) === Number(x.cal) ? 2 : 0) + ((m.time || '') === (x.time || '') ? 1 : 0);
+            if (!best || sc > best.sc) best = { sc: sc, m: m };
+          });
+        });
+      });
+      if (!best) return null;
+      var m = best.m, h = null;
+      try { if (typeof MEAL_HOWTO !== 'undefined') h = MEAL_HOWTO[(m.time || '') + '|' + m.name] || null; } catch (e) {}
+      var steps = (h && h.steps && h.steps.length) ? h.steps.slice() : [];
+      var desc = String(m.desc || '').trim();
+      if (!desc && !steps.length) return null;
+      return { desc: desc, steps: steps, weigh: (h && h.weigh) || '' };
+    } catch (e) { return null; }
+  }
+  function infoBox(info, openNow) {
+    if (!info) return null;
+    var kids = [el('summary', { text: info.steps.length ? 'What\'s in it and how to make it' : 'What\'s in it' })];
+    if (info.desc) kids.push(el('p', { class: 'lsw-ing', text: info.desc }));
+    if (info.steps.length) {
+      kids.push(el('div', { class: 'lsw-ih', text: 'How to make it' }));
+      kids.push(el('ol', {}, info.steps.map(function (st) { return el('li', { text: String(st) }); })));
+      if (info.weigh) kids.push(el('div', { class: 'lsw-wg', text: String(info.weigh) }));
+    }
+    return el('details', { class: 'lsw-info', open: openNow ? '' : null }, kids);
+  }
+
   function drawPick(body) {
     var picks = []; try { picks = window.sw3Rank(S.t, S.meal.name, 5) || []; } catch (e) {}
     if (!picks.length) {
@@ -176,16 +225,20 @@
       body.appendChild(el('button', { type: 'button', class: 'lsw-btn ghost', text: 'Search foods', on: { click: function () { S.tab = 'search'; draw(); } } }));
       return;
     }
-    body.appendChild(el('div', { class: 'lsw-lbl', text: 'Closest to this meal, from your plan. Tap one to swap.' }));
+    body.appendChild(el('div', { class: 'lsw-lbl', text: 'Closest to this meal, from your plan. Tap Swap to log it.' }));
     picks.forEach(function (x) {
       var v = judge(x.cal, x.p);
       var src = x.src === 'fav' ? ' · Favourite' : x.src === 'recent' ? ' · Had before' : '';
-      body.appendChild(el('button', { type: 'button', class: 'lsw-opt lsw-pick', disabled: S.saving ? '' : null, on: { click: function () { save({ name: x.name, k: x.cal, p: x.p, c: x.c, f: x.f }); } } }, [
-        el('span', { class: 'tx' }, [
-          el('b', { text: x.name }),
-          el('small', {}, [tagFor(v), x.cal + ' kcal · ' + x.p + ' g protein' + src]),
+      var info = planInfo(x);
+      body.appendChild(el('div', { class: 'lsw-pk' + (info ? ' has' : '') }, [
+        el('button', { type: 'button', class: 'lsw-opt lsw-pick', disabled: S.saving ? '' : null, on: { click: function () { save({ name: x.name, k: x.cal, p: x.p, c: x.c, f: x.f, info: info }); } } }, [
+          el('span', { class: 'tx' }, [
+            el('b', { text: x.name }),
+            el('small', {}, [tagFor(v), x.cal + ' kcal · ' + x.p + ' g protein' + src]),
+          ]),
+          el('span', { class: 'go', text: S.saving ? '…' : 'Swap' }),
         ]),
-        el('span', { class: 'go', text: S.saving ? '…' : 'Swap' }),
+        infoBox(info, false),
       ]));
     });
   }
@@ -323,6 +376,7 @@
         el('p', { text: d.macros }),
         el('p', { text: d.verdict }),
         typeof window.sw2SaveFavourite === 'function' ? fav : null,
+        infoBox(d.info, true),
       ]),
       el('button', { type: 'button', class: 'lsw-btn lsw-donebtn', text: 'Done', on: { click: close } }),
     ]));
