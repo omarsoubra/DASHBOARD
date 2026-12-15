@@ -2602,7 +2602,7 @@ body.tv2-sub-open .fab{display:none!important;}
 .tv2-cta-top{margin-top:.9rem;margin-bottom:.4rem;}
 .tv2-phases-top{margin-top:.9rem;padding-right:0;}
 </style>
-<script id="cv2-planupdate">window.CV2_PLAN_UPDATE={"id": "harman-dhaliwal-20261213-training-standard", "date": "2026-12-13", "title": "Training turned up", "rows": [{"label": "Chest, back, legs", "from": "12 sets", "to": "14 to 16 sets a week"}, {"label": "Shoulders and glutes", "to": "more work every week"}, {"label": "Effort", "from": "2 reps left", "to": "1 rep left from week 2"}, {"label": "Bench press", "from": "barbell", "to": "machine chest press"}], "why": "You want size, so I've turned your training up before you start. Week 1 is still for finding your weights. From week 2 every set stops 1 rep short, and your phase page lists the lifts where the last set goes all the way.", "cta": {"label": "See your sessions", "go": "training"}};</script>
+<script id="cv2-planupdate">window.CV2_PLAN_UPDATE={"id": "harman-dhaliwal-20261215-forearms", "date": "2026-12-15", "title": "Forearms added", "rows": [{"label": "Pull A", "to": "wrist curls and reverse curls at the end"}, {"label": "Pull B", "to": "wrist curls and reverse curls at the end"}, {"label": "Starts", "to": "your next pull day"}], "why": "You asked for forearms so I've added them to the end of both pull days. They go last so your grip is fresh for your rows and pulldowns. Everything else stays the same.", "cta": {"label": "See your sessions", "go": "training"}};</script>
 
 <!-- CV2:CSS:BEGIN -->
 <style id="cv2-css">
@@ -4286,6 +4286,8 @@ const howTos = {
 "Lat Pulldown (neutral grip)": "Sit with your thighs secured under the pads and grip the neutral handles with your palms facing each other. Pull the handles down toward your upper chest, driving your elbows down and slightly back. Return slowly until your arms are fully stretched. Keep your chest tall and avoid leaning back to heave the weight.",
 "DB Floor Press (neutral grip)": "Lie on your back on the floor with a dumbbell in each hand, knees bent, feet flat. Hold the dumbbells with your palms facing each other and your wrists straight, elbows tucked close to your sides. Press up until your arms are nearly straight. Lower under control until your upper arms touch the floor. Keep your wrists stacked over your elbows the whole time.",
 "Seated DB Shoulder Press (neutral grip)": "Sit tall on a sturdy chair or bench with a dumbbell in each hand at shoulder height, palms facing each other and wrists straight. Press up until your arms are nearly straight. Lower slowly back to shoulder height. Keep your core tight and do not arch your lower back.",
+"DB Wrist Curl": "Sit on a bench holding a dumbbell in each hand, forearms resting on your thighs with your palms facing up and your wrists just past your knees. Let the dumbbells roll down toward your fingertips, then curl your wrists up as high as you can and squeeze for a second. Lower slowly. Only your wrists move, your forearms stay flat on your thighs.",
+"Reverse EZ-Bar Curl": "Stand tall holding an EZ-bar with your palms facing down, hands about shoulder width on the angled grips. Keep your elbows pinned to your sides and curl the bar up toward your shoulders, keeping your wrists straight. Lower slowly until your arms are straight. Go lighter than a normal curl. You should feel the top of your forearms working.",
 "DB Shrug": "Stand tall with a dumbbell in each hand at your sides, arms straight. Lift your shoulders straight up toward your ears as high as you can, pause for a second at the top, then lower slowly all the way down. Keep your arms straight and do not roll your shoulders.",
 "Cable Shrug": "Set the cable to the lowest position with a straight bar or two handles. Stand tall holding it with straight arms. Lift your shoulders straight up toward your ears as high as you can, pause for a second at the top, then lower slowly all the way down. Keep your arms straight and do not lean back.",
 "Lat Pulldown (neutral)": "Attach a neutral-grip (parallel) handle, sit with your thighs secured under the pads and lean back slightly. Pull the handle down toward your upper chest by driving your elbows down and into your sides, squeezing your lats. Return slowly to a full stretch overhead. Keep your torso steady and avoid swinging.",
@@ -4528,6 +4530,8 @@ const phases = {
           { name: "DB Shrug", sets: "3", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "EZ-Bar Curl", sets: "3", reps: "8–10", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "90s", rpe: "" },
           { name: "Hammer Curl", sets: "2", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
+          { name: "DB Wrist Curl", sets: "2", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "60s", rpe: "" },
+          { name: "Reverse EZ-Bar Curl", sets: "1", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
         ]
       },
       {
@@ -4564,6 +4568,8 @@ const phases = {
           { name: "Cable Shrug", sets: "3", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "Incline DB Curl", sets: "3", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "Cable Curl", sets: "2", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
+          { name: "DB Wrist Curl", sets: "1", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "60s", rpe: "" },
+          { name: "Reverse EZ-Bar Curl", sets: "2", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
         ]
       },
       {
@@ -4591,6 +4597,8 @@ const phases = {
       ["DB Hip Thrust", "Barbell Hip Thrust - otherwise Glute Bridge Machine"],
       ["Seated Leg Curl", "Lying Leg Curl - otherwise DB Romanian Deadlift"],
       ["Reverse Pec Deck", "Rear Delt Cable Fly - otherwise DB Rear Delt Fly"],
+      ["DB Wrist Curl", "Reverse EZ-Bar Curl - otherwise Farmer's Carry"],
+      ["Reverse EZ-Bar Curl", "Hammer Curl - otherwise DB Wrist Curl"],
     ],
   },
   2: {
@@ -4625,6 +4633,8 @@ const phases = {
           { name: "DB Shrug", sets: "3", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "EZ-Bar Curl", sets: "3", reps: "8–10", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "90s", rpe: "" },
           { name: "Hammer Curl", sets: "3", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
+          { name: "DB Wrist Curl", sets: "2", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "60s", rpe: "" },
+          { name: "Reverse EZ-Bar Curl", sets: "1", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
         ]
       },
       {
@@ -4661,6 +4671,8 @@ const phases = {
           { name: "Cable Shrug", sets: "3", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "Incline DB Curl", sets: "3", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "Cable Curl", sets: "2", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
+          { name: "DB Wrist Curl", sets: "1", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "60s", rpe: "" },
+          { name: "Reverse EZ-Bar Curl", sets: "2", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
         ]
       },
       {
@@ -4687,6 +4699,8 @@ const phases = {
       ["DB Hip Thrust", "Barbell Hip Thrust - otherwise Glute Bridge Machine"],
       ["Seated Leg Curl", "Lying Leg Curl - otherwise DB Romanian Deadlift"],
       ["Reverse Pec Deck", "Rear Delt Cable Fly - otherwise DB Rear Delt Fly"],
+      ["DB Wrist Curl", "Reverse EZ-Bar Curl - otherwise Farmer's Carry"],
+      ["Reverse EZ-Bar Curl", "Hammer Curl - otherwise DB Wrist Curl"],
     ],
   },
   3: {
@@ -4721,6 +4735,8 @@ const phases = {
           { name: "DB Shrug", sets: "4", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "EZ-Bar Curl", sets: "3", reps: "8–10", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "90s", rpe: "" },
           { name: "Hammer Curl", sets: "3", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
+          { name: "DB Wrist Curl", sets: "2", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "60s", rpe: "" },
+          { name: "Reverse EZ-Bar Curl", sets: "1", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
         ]
       },
       {
@@ -4757,6 +4773,8 @@ const phases = {
           { name: "Cable Shrug", sets: "4", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "Incline DB Curl", sets: "3", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "Cable Curl", sets: "3", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
+          { name: "DB Wrist Curl", sets: "1", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "60s", rpe: "" },
+          { name: "Reverse EZ-Bar Curl", sets: "2", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
         ]
       },
       {
@@ -4783,6 +4801,8 @@ const phases = {
       ["DB Hip Thrust", "Barbell Hip Thrust - otherwise Glute Bridge Machine"],
       ["Seated Leg Curl", "Lying Leg Curl - otherwise DB Romanian Deadlift"],
       ["Reverse Pec Deck", "Rear Delt Cable Fly - otherwise DB Rear Delt Fly"],
+      ["DB Wrist Curl", "Reverse EZ-Bar Curl - otherwise Farmer's Carry"],
+      ["Reverse EZ-Bar Curl", "Hammer Curl - otherwise DB Wrist Curl"],
     ],
   },
   4: {
@@ -4817,6 +4837,8 @@ const phases = {
           { name: "DB Shrug", sets: "4", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "EZ-Bar Curl", sets: "3", reps: "8–10", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "90s", rpe: "" },
           { name: "Hammer Curl", sets: "3", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
+          { name: "DB Wrist Curl", sets: "2", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "60s", rpe: "" },
+          { name: "Reverse EZ-Bar Curl", sets: "1", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
         ]
       },
       {
@@ -4853,6 +4875,8 @@ const phases = {
           { name: "Cable Shrug", sets: "4", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "Incline DB Curl", sets: "3", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
           { name: "Cable Curl", sets: "3", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
+          { name: "DB Wrist Curl", sets: "1", reps: "12–15", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "60s", rpe: "" },
+          { name: "Reverse EZ-Bar Curl", sets: "2", reps: "10–12", rir: "1", weight: "Wk 1: find load · after: your logged load", rest: "75s", rpe: "" },
         ]
       },
       {
@@ -4879,6 +4903,8 @@ const phases = {
       ["DB Hip Thrust", "Barbell Hip Thrust - otherwise Glute Bridge Machine"],
       ["Seated Leg Curl", "Lying Leg Curl - otherwise DB Romanian Deadlift"],
       ["Reverse Pec Deck", "Rear Delt Cable Fly - otherwise DB Rear Delt Fly"],
+      ["DB Wrist Curl", "Reverse EZ-Bar Curl - otherwise Farmer's Carry"],
+      ["Reverse EZ-Bar Curl", "Hammer Curl - otherwise DB Wrist Curl"],
     ],
   },
 };
@@ -13478,7 +13504,7 @@ window.CV2_DEFAULT = 'v2';
 <!-- StrengthByO Program Metadata
   generatorVersion: 2026-08-24-v3
   nutritionDBVersion: 2026-08-24-simple_meal_prep-audited
-  generatedAt: 2026-12-13T03:00:31.427277Z
+  generatedAt: 2026-12-15T04:14:58.279470Z
   clientStorageKey: harman_dhaliwal
   configPath: harman_dhaliwal.json
   safetyBlockers: 0
