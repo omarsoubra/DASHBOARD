@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-14T04:15:13Z",
+  "generatedAt": "2026-12-17T09:43:17Z",
   "generatedBy": "scripts/rebuild_registry.py",
-  "clientCount": 71,
+  "clientCount": 72,
   "clients": [
     {
       "storageKey": "abbas_hamze",
@@ -139,6 +139,10 @@
     {
       "storageKey": "karim",
       "programUrl": "clients/karim/"
+    },
+    {
+      "storageKey": "kosta_kujundzic",
+      "programUrl": "clients/kosta_kujundzic/"
     },
     {
       "storageKey": "lana",
