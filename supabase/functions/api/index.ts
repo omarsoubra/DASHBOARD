@@ -458,7 +458,13 @@ async function verifyClientToken(token: string | undefined, storageKey: string |
     .eq('storage_key', storageKey.toLowerCase())
     .maybeSingle();
   if (!dev || dev.revoked_at || !(Date.parse(dev.expires_at) > Date.now())) return { ok: false, reason: 'bad_token' };
-  await admin.from('client_device_tokens').update({ last_used_at: new Date().toISOString() }).eq('id', dev.id);
+  // Omar 2026-12-18: a key renews itself whenever it is used, so a client who keeps opening the app never has to
+  // log in again (Ibrahim, Jason and Jayden were locked out on day 60). Only 60 days without any use ends it.
+  const patch: Record<string, string> = { last_used_at: new Date().toISOString() };
+  if (Date.parse(dev.expires_at) - Date.now() < DEVICE_TTL_MS - 24 * 3600_000) {
+    patch.expires_at = new Date(Date.now() + DEVICE_TTL_MS).toISOString();
+  }
+  await admin.from('client_device_tokens').update(patch).eq('id', dev.id);
   return { ok: true, storageKey };
 }
 async function sha256(s: string): Promise<string> {
