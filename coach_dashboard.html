@@ -13608,7 +13608,13 @@ window.addEventListener('beforeinstallprompt', (e) => {
   function tqOpen(key) {
     var it = TQ.items.filter(function (x) { return x.key === key; })[0]; if (!it) return;
     var a = (it.view || it.top).act;
-    if (a.kind === 'review') return openAttentionReview(key);
+    // a check-in is waiting: Review opens the check-in itself (newest first), not the bare "mark complete" form
+    if (a.kind === 'review') {
+      var cis = (it.reasons || []).map(function (r) { return r.act; }).filter(function (x) { return x && x.kind === 'ci' && x.iso; })
+        .sort(function (x, y) { return Date.parse(y.iso) - Date.parse(x.iso); });
+      if (!cis.length) return openAttentionReview(key);
+      a = cis[0];
+    }
     if (a.kind === 'ci') { try { window.openCheckInReview(key, a.iso); } catch (e) { location.hash = '#/check-ins'; } return; }
     if (a.kind === 'journey') return tqJourney(a.jm);
     if (a.kind === 'offer') return tqOffer(key);

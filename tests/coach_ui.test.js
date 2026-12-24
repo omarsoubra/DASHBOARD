@@ -599,6 +599,18 @@ const knownBug = (name, holds, detail) => {
           if (e.opens === 'review-modal') { await ev(`closeReviewModal(); 1`); t('review modal closes', !(await ev(`document.getElementById('cc-review-modal').classList.contains('open')`))); }
         }, { shot: 'today_open_' + e.src });
       }
+      await step('Today: Review on a row with a check-in waiting opens that check-in, not the bare form', async () => {
+        await backToToday();
+        const waiting = await ev(`_queueAllRows().filter(function (r) { return r.state === 'new' && !r.gap; }).map(function (r) { return r.client.storageKey; })`);
+        const keys = (await tqRows()).filter((r) => r.label === 'Review' && waiting.includes(r.key)).map((r) => r.key);
+        t('there are rows like this to test', keys.length > 0, { waiting, keys });
+        for (const k of keys) {
+          await backToToday(); await click(`[data-tqgo="${k}"]`); await idle(500);
+          t(`${k}: check-in review opens`, (await visible('#v2-ci-panel')) && (await ev('location.hash')).indexOf('#/check-ins/' + k + '/') === 0
+            && !(await ev(`document.getElementById('cc-review-modal').classList.contains('open')`)), await ev('location.hash'));
+        }
+        await backToToday();
+      });
       await step('Check-ins filter: every row leads with its check-in and the AI verdict', async () => {
         await backToToday(); await click('[data-tqf="checkin"]'); await idle(200);
         const rows = await tqRows(), owen = rows.find((r) => r.key === 'owen_c');
