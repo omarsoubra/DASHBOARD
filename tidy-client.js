@@ -30,6 +30,10 @@
       '.lit-top{display:flex;align-items:center;justify-content:space-between;margin:0 2px 10px}.lit-top b{font-size:19px;font-weight:800;letter-spacing:-.02em;color:var(--c-text,#16181c)}',
       '.lit-x{font:inherit;font-size:14px;font-weight:800;border:0;background:var(--c-surface,#fff);color:var(--c-text,#16181c);border-radius:12px;padding:9px 14px;cursor:pointer}',
       '.lit-sh #li-push-settings{margin-top:0!important}',
+      // plan-updated card: long values wrap instead of running off the card (2026-12-24)
+      'body.cv2 .cv2-wc .rows .v{white-space:normal;flex:0 1 auto;min-width:0;flex-wrap:wrap;justify-content:flex-end}',
+      'body.cv2 .cv2-wc .rows .v b{min-width:0;overflow-wrap:anywhere;line-height:1.35}',
+      'body.cv2 .cv2-wc .rows .k{flex:0 0 auto;max-width:42%}body.cv2 .cv2-wc .rows .k svg{flex:0 0 17px}',
     ].join('\n');
     (document.head || document.documentElement).appendChild(s);
   }
