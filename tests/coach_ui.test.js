@@ -1747,6 +1747,8 @@ const knownBug = (name, holds, detail) => {
         }, { shot: name });
         if (name === 'scorecard') t('phone scorecard opens on the newest weeks (table scrolled to the end)', await ev(`(function(){ var w = document.querySelector('#v2-scorecard .sc-wrap'); return !!w && w.scrollWidth > w.clientWidth && w.scrollLeft + w.clientWidth >= w.scrollWidth - 2; })()`));
         if (name === 'checkin_review') {
+          const cut = await ev(`(function(){ var b = [].slice.call(document.querySelectorAll('#v2-ci-panel .v2-ci-bar select, #v2-ci-panel .v2-ci-bar .cc-btn')); return b.map(function (e) { var r = e.getBoundingClientRect(); return { t: e.textContent.trim().slice(0, 14), left: Math.round(r.left), right: Math.round(r.right), clip: e.tagName === 'BUTTON' && e.scrollWidth > e.clientWidth + 1 }; }); })()`);
+          t('phone: outcome, Cancel, Save and next and Save review all fit, none cut off', cut.length >= 4 && cut.every((x) => x.left >= 15 && x.right <= 375 && !x.clip), cut);
           for (const pn of ['score', 'workouts', 'food', 'habits', 'steps', 'weight']) {
             await ev(`(function(){ var b = document.querySelector('#v2-ci-panel .cw-tile[data-cw-open="${pn}"]'); b.scrollIntoView({ block: 'start' }); b.click(); })()`); await idle(400);
             const fit = await ev(`(function(){ var p = document.querySelector('#v2-ci-panel [data-cw-panel]'), sc = document.querySelector('#v2-ci-panel'); var wide = [].filter.call(p.querySelectorAll('*'), function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.right > window.innerWidth + 1 && !e.closest('.cw-gx'); }).length; return { open: !p.hidden, wide: wide, page: document.documentElement.scrollWidth <= window.innerWidth + 1, text: p.innerText.trim().length }; })()`);
