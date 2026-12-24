@@ -59,7 +59,7 @@
     if (document.getElementById('lif-css')) return;
     var s = document.createElement('style'); s.id = 'lif-css';
     s.textContent = [
-      '.lif-toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 92px);transform:translateX(-50%);z-index:2147483100;background:#16181c;color:#fff;font:600 14px/1.3 inherit;font-family:inherit;padding:11px 16px;border-radius:999px;box-shadow:0 12px 30px -10px rgba(0,0,0,.5);max-width:88vw;text-align:center}',
+      '.lif-toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 92px);transform:translateX(-50%);z-index:2147483100;background:#16181c;color:#fff;font-family:inherit;font-weight:600;font-size:14px;line-height:1.3;font-family:inherit;padding:11px 16px;border-radius:999px;box-shadow:0 12px 30px -10px rgba(0,0,0,.5);max-width:88vw;text-align:center}',
       '#lif-box{margin:12px 0 0}',
       '.lif-add{display:flex;align-items:center;gap:12px;width:100%;text-align:left;font:inherit;margin:0;padding:13px 14px;border-radius:var(--c-r,16px);border:0;background:var(--c-text,#16181c);color:#fff;cursor:pointer}',
       '.lif-add .ic{flex:0 0 auto;width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.16);display:grid;place-items:center;font-size:19px;font-weight:700;line-height:1}',

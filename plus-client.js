@@ -107,6 +107,11 @@
       '.lip-sel{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}',
       '.lip-sel select{width:100%;min-width:0;margin:0;box-sizing:border-box;box-shadow:none;font:inherit;font-size:13px;padding:8px;border-radius:10px;border:1px solid var(--c-line,#e7e2d9);background:var(--c-surface,#fff);color:var(--c-text,#16181c)}',
       '.lip-mode{font:inherit;font-size:12.5px;font-weight:700;background:none;border:0;color:var(--c-accent,#e8542e);cursor:pointer;padding:0}',
+      // workout: last time + what to aim for
+      '.lip-log{width:100%;margin-top:10px}',
+      '.lip-aim{margin:10px 0 2px;padding:10px 12px;border-radius:12px;background:var(--c-surface2,#f5f3ef);font-size:13.5px;line-height:1.4;color:var(--c-muted,#5d636b);font-weight:600}',
+      '.lip-aim b{display:block;font-size:14.5px;font-weight:800;color:var(--c-text,#16181c);font-variant-numeric:tabular-nums}.lip-aim span{display:block;margin-top:2px;color:var(--c-ink,#b23d17);font-weight:700}',
+      '.lip-has-aim .tv2-prev{display:none}',
       // eating out
       '.lip-eo{display:flex;align-items:center;gap:10px;width:100%;text-align:left;font:inherit;margin:0 0 12px;padding:12px 14px;border-radius:var(--c-r,16px);border:1px dashed var(--c-line2,#d9d3c8);background:var(--c-surface,#fff);color:var(--c-text,#16181c);cursor:pointer}',
       '.lip-eo .ic{font-size:20px}.lip-eo b{display:block;font-size:14.5px;font-weight:800}.lip-eo small{display:block;font-size:12.5px;color:var(--c-muted,#5d636b)}.lip-eo i{margin-left:auto;font-style:normal;color:var(--c-muted,#5d636b);font-weight:800}',
@@ -238,6 +243,13 @@
       c.appendChild(el('p', { class: 'lip-line', text: 'Weigh in each morning and see your real trend, not the daily ups and downs.' }));
     }
 
+    // the daily check-in asks for today's weight: this card stays the trend, with one tap into that question
+    var asked = !todays && checkinAsks();
+    if (asked) {
+      if (!tr.length) c.style.display = 'none';          // nothing to show yet, and the check-in already asks
+      c.appendChild(el('button', { type: 'button', class: 'lip-btn lip-log', text: 'Log today\'s weight', on: { click: function () { window.LockedInHabits.openWeigh(); } } }));
+      return c;
+    }
     if (todays && !W.editing) {
       c.appendChild(el('div', { class: 'lip-done' }, [
         el('span', { text: '✓ ' + fmtKg(todays.kg) + ' kg today' }),
@@ -256,6 +268,18 @@
     return c;
   }
   function firstCoach() { var c = CC(); return String((c && c.coach && c.coach.name) || 'Omar').split(' ')[0]; }
+
+  function checkinAsks() { try { return !!(window.LockedInHabits && window.LockedInHabits.asksWeigh && window.LockedInHabits.asksWeigh()); } catch (e) { return false; } }
+
+  /* The daily check-in's kg box (habits-client.js). Same checks and same save as the card.
+     Returns { ok } or { warn }: a weight far off the trend has to be sent twice. */
+  function logFromCheckin(raw) {
+    var before = lsGet('pending', []) || [], n = before.length ? before[before.length - 1].t : 0;
+    logWeight(raw);
+    if (W.warn) return { warn: W.warn.text };
+    var p = lsGet('pending', []) || [], l = p[p.length - 1];
+    return { ok: !!(l && l.t !== n && l.d === localDay(Date.now())) };
+  }
 
   function logWeight(raw, btn) {
     var kg = num(raw);
@@ -341,11 +365,99 @@
     return r && r >= lo && r <= hi ? String(r) : '';
   }
 
+  /* The last time this exercise was done, in any phase: the newest finished session that has it, else the newest saved log
+     (what a new phone gets back from the cloud). { t, sets: [{ kg, r }], n } */
+  function lastWork(name) {
+    var best = null;
+    allSessions().forEach(function (x) {
+      var s = x.s; if (s.status === 'open' || s.status === 'abandoned') return;
+      var en = s.entries && s.entries[name]; if (!en) return;
+      var t = Date.parse(s.completedAt || s.startedAt || '') || 0; if (best && t <= best.t) return;
+      var sets = (Array.isArray(en.setLog) ? en.setLog : []).map(function (z) { return { kg: kgOf(z && z.w), r: parseInt(String((z && z.r) || ''), 10) || null }; }).filter(function (z) { return z.r; });
+      if (sets.length) best = { t: t, sets: sets, n: sets.length, full: true };
+    });
+    if (best) return best;
+    var openStart = 0; allSessions().forEach(function (x) { if (x.s.status === 'open') openStart = Math.max(openStart, Date.parse(x.s.startedAt || '') || 0); });
+    var wl = readJSON(o.storageKey + '_workout_log') || {};
+    Object.keys(wl).forEach(function (k) {
+      var e = wl[k]; if (!e || (e.exName || e.exerciseName) !== name) return;
+      var t = Date.parse(e.ts || e.timestamp || '') || 0; if ((best && t <= best.t) || (openStart && t >= openStart)) return;
+      var sets = (Array.isArray(e.setLog) ? e.setLog : []).map(function (z) { return { kg: kgOf(z && z.w), r: parseInt(String((z && z.r) || ''), 10) || null }; }).filter(function (z) { return z.r; });
+      if (sets.length) { best = { t: t, sets: sets, n: sets.length, full: true }; return; }
+      var r = parseInt(String(e.reps || e.repsActual || ''), 10) || null, kg = kgOf(e.weight || e.weightActual);
+      if (r || kg) best = { t: t, sets: [{ kg: kg, r: r }], n: parseInt(e.sets || e.setsActual, 10) || 1, full: false };
+    });
+    return best;
+  }
+  function kgTxt(k) { return (Math.round(k * 100) / 100) + ' kg'; }
+  function workTxt(l) {
+    if (!l) return '';
+    var s = l.sets, same = s.every(function (x) { return x.kg === s[0].kg; });
+    if (!l.full) return [s[0].kg ? kgTxt(s[0].kg) : '', s[0].r ? s[0].r + ' reps' : ''].filter(Boolean).join(' × ');
+    if (same) return (s[0].kg ? kgTxt(s[0].kg) + ' × ' : '') + s.map(function (x) { return x.r; }).join(', ') + (s[0].kg ? '' : ' reps');
+    return s.map(function (x) { return (x.kg ? kgTxt(x.kg) + ' × ' : '') + x.r; }).join(', ');
+  }
+  /* The target follows the rule written in the client's own program (top of the rep range on every set: add weight). A program without that rule gets no target, and a deload week never asks for more. */
+  function programRule() {
+    try {
+      var all = JSON.stringify(phases); if (/do not add load|no load increase|re-entry/i.test(all)) return false;       // a held or return-to-training plan
+      return all.split('"').some(function (x) { return /top of (?:(?:the|its) )?(?:rep )?range/i.test(x) && /\b(?:all|every)(?: working)? sets?\b/i.test(x) && /\badd\b|\+ ?~?[12]/i.test(x); });
+    } catch (e) { return false; }
+  }
+  function deloadNow() {
+    try {
+      var st = cfg().startDate, m = String(st || '').match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return false;
+      var n = new Date(), wk = Math.floor(Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(+m[1], m[2] - 1, +m[3])) / DAY) / 7) + 1;
+      return Object.keys(phases).some(function (p) { return ((phases[p] && phases[p].info) || []).some(function (i) { return i && i.label === 'Deload' && (String(i.val).match(/\d+/g) || []).map(Number).indexOf(wk) >= 0; }); });
+    } catch (e) { return false; }
+  }
+  function aimFor(l, presc, nSets, rule, deload) {
+    if (deload) return 'Deload week: keep it easy, don\'t chase last time.';
+    if (!rule || !l) return '';
+    var m = String(presc || '').match(/(\d{1,2})\s*(?:[-–]\s*(\d{1,2}))?/); if (!m || /\d\s*s\b|sec|min|amrap/i.test(String(presc))) return '';
+    var lo = +m[1], hi = m[2] ? +m[2] : +m[1], s = l.sets, kg = s[0].kg;
+    if (!kg) return '';                                                         // bodyweight and assisted work: last time only
+    if (l.full && l.n >= nSets && s.every(function (x) { return x.kg === kg && x.r >= hi; })) return 'Top of the range on every set. If the effort was on target, go up in weight and aim for ' + lo + '+ reps.';
+    var worst = Math.min.apply(null, s.map(function (x) { return x.r || 99; }));
+    if (worst < lo - 1) return '';                                              // a different rep range last time: no fair comparison
+    return 'Aim to beat that by a rep.';
+  }
+  var CUE = /(?:week \d+: find load · after: your logged load|Wk \d+: find load · after: your logged load|find your weight in week \d+, then build on your log)/i;
+  function aims() {
+    try {
+      var box = document.getElementById('tv2-workout'); if (!box) return;
+      var card = box.querySelector('.tv2-ex'), nameEl = card && card.querySelector('.tv2-exname'), pres = card && card.querySelector('.tv2-pres');
+      if (nameEl && pres && !card.querySelector('.lip-aim')) {
+        var l = lastWork(nameEl.textContent.trim()), pt = pres.textContent, sm = pt.match(/(\d+)\s*sets?\s*×\s*([^·]*)/);
+        [].forEach.call(pres.childNodes, function (n) { if (n.nodeType === 3 && CUE.test(n.nodeValue)) n.nodeValue = l ? n.nodeValue.replace(new RegExp('\\s*·\\s*' + CUE.source, 'i'), '') : n.nodeValue.replace(CUE, 'find your weight today'); });
+        if (l && !/Done correcting/.test(box.textContent)) {
+          var aim = aimFor(l, sm ? sm[2] : '', sm ? +sm[1] : 1, programRule(), deloadNow());
+          var a = el('div', { class: 'lip-aim' }, [el('b', { text: 'Last time ' + workTxt(l) + (l.t ? ' · ' + fmtDate(l.t) : '') }), aim ? el('span', { text: aim }) : null]);
+          card.classList.add('lip-has-aim');
+          var head = card.querySelector('.tv2-slhead'); if (head) head.parentNode.insertBefore(a, head); else pres.parentNode.insertBefore(a, pres.nextSibling);
+        }
+      }
+      [].forEach.call(box.querySelectorAll('div.tv2-up'), function (row) {
+        var p = row.querySelector('.p'), nm = row.querySelector('.n'); if (!p || !nm || !CUE.test(p.textContent)) return;
+        var w = lastWork(String((nm.firstChild && nm.firstChild.nodeValue) || nm.textContent).trim()), top = w && w.sets.reduce(function (m, x) { return Math.max(m, x.kg || 0); }, 0);
+        p.textContent = p.textContent.replace(CUE, top ? 'last time ' + kgTxt(top) : w ? 'last time ' + workTxt(w) : 'find your weight today');
+      });
+    } catch (e) {}
+  }
+  function trainFacts() {
+    try {
+      [].forEach.call(document.querySelectorAll('#tv2-home .cv2-load'), function (n) {
+        if (/Week 1: find your working weight/i.test(n.textContent) && allSessions().some(function (x) { return x.s.status !== 'open'; })) n.textContent = 'Your last weights are on each exercise';
+      });
+    } catch (e) {}
+  }
+
   function prefillReps() {
     try {
       var box = document.getElementById('tv2-workout'); if (!box) return;
       var nameEl = box.querySelector('.tv2-exname'); if (!nameEl) return;
       var row = box.querySelector('.tv2-set.now'); if (!row) return;
+      if (/go up in weight/.test((box.querySelector('.lip-aim') || {}).textContent || '')) return;     // a heavier set starts from fresh reps
       var inp = row.querySelector('input[id^="tv2-r"]'); if (!inp || inp.value || inp.readOnly || inp.dataset.lip) return;
       var i = parseInt(inp.id.replace('tv2-r', ''), 10); if (!(i >= 0)) return;
       var r = lastReps(nameEl.textContent.trim(), i, inp.getAttribute('placeholder'));
@@ -430,8 +542,11 @@
       w2.__lip = true; window.showCelebration = w2;
     }
     var box = document.getElementById('tv2-workout');
-    if (box && window.MutationObserver) new MutationObserver(prefillReps).observe(box, { childList: true, subtree: true });
-    prefillReps();
+    if (box && window.MutationObserver) new MutationObserver(function () { aims(); prefillReps(); }).observe(box, { childList: true, subtree: true });
+    aims(); prefillReps();
+    var th = document.getElementById('tv2-home');
+    if (th && window.MutationObserver) new MutationObserver(trainFacts).observe(th, { childList: true, subtree: true });
+    trainFacts();
   }
 
   // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -749,5 +864,5 @@
       loadWeights(true);
     } catch (e) {}
   }
-  window.LockedInPlus = { boot: boot, eatOut: function (i) { openEatOut(i); }, weighCount: function () { try { return dailySeries().length; } catch (e) { return 0; } }, lastWeigh: function () { try { var d = dailySeries(); return d.length ? d[d.length - 1] : null; } catch (e) { return null; } }, _t: { trendOf: trendOf, paceOf: paceOf, lastReps: lastReps, priorBest: priorBest, fitTag: fitTag, bestPicks: bestPicks, eatOut: function () { EAT_OUT_ON = true; renderEatOut(); } } };
+  window.LockedInPlus = { boot: boot, logWeigh: logFromCheckin, redrawWeigh: function () { renderWeigh(); }, eatOut: function (i) { openEatOut(i); }, weighCount: function () { try { return dailySeries().length; } catch (e) { return 0; } }, lastWeigh: function () { try { var d = dailySeries(); return d.length ? d[d.length - 1] : null; } catch (e) { return null; } }, _t: { aimFor: aimFor, lastWork: lastWork, workTxt: workTxt, deloadNow: deloadNow, programRule: programRule, trendOf: trendOf, paceOf: paceOf, lastReps: lastReps, priorBest: priorBest, fitTag: fitTag, bestPicks: bestPicks, eatOut: function () { EAT_OUT_ON = true; renderEatOut(); } } };
 })();

@@ -125,7 +125,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     // HOME POLISH (2026-12-09)
     const order = await page.eval(`[].map.call(document.getElementById('cv2-cv2home-page').children, function (c) { return c.id || String(c.className).split(' ')[0]; })`);
     const iHero = order.indexOf('cv2-hero'), iSet = order.indexOf('lis-setup'), iToday = order.indexOf('lhb-home'), iWeigh = order.indexOf('lip-weigh');
-    t('Home order: greeting, next session, set-up (while it shows), then today\'s check-in, above Nutrition and the weigh-in', order[0] === 'cv2-hello' && iHero === 1 && iToday === (iSet > 0 ? iSet : iHero) + 1 && (iWeigh < 0 || iWeigh > iToday), order);
+    t('Home order: greeting, next session, today\'s check-in, then set-up (while it shows), Nutrition and the weigh-in', order[0] === 'cv2-hello' && iHero === 1 && iToday === iHero + 1 && (iSet < 0 || iSet > iToday) && (iWeigh < 0 || iWeigh > iToday), order);
     t('the date sits over the greeting, once', (await page.eval(`document.querySelectorAll('#lhb-date').length`)) === 1 && /day \d{1,2} [A-Z][a-z]+/.test(await txt(page, '#lhb-date')), await txt(page, '#lhb-date'));
     t('week tiles are one calm colour (the number carries the colour)', await page.eval(`(function () { var s = document.querySelectorAll('#cv2-cv2home-page .cv2-stat'); if (!s.length) return true; var bg = getComputedStyle(s[0]).backgroundColor; return [].every.call(s, function (x) { return getComputedStyle(x).backgroundColor === bg; }); })()`));
     t('Home still fits the phone after the polish', await page.eval('document.documentElement.scrollWidth <= window.innerWidth + 1'));
@@ -171,20 +171,22 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('Skip moves on without answering', (await cur()) === 'weigh' && (await n(page, 'habitTick')) === 2);
 
     // offline: the answer is kept, shown, and sent when the signal is back
-    await page.eval(`__h.offline = true; document.querySelector('#lhb-flow [data-habit="weigh"]').click(); 1`); await wait(700);
-    t('offline answer still counts and the flow still moves on', (await cur()) === 'steps' && await page.eval(`JSON.parse(localStorage.getItem('lhb_q_${KEY}') || '[]').length === 1`));
+    // (today's weigh-in is a kg box since 2026-12-24, tested in home_daily.test.js: skipped here)
+    await page.eval(`document.querySelector('#lhb-flow [data-flow="skip"]').click(); 1`); await wait(150);
+    await page.eval(`__h.offline = true; document.querySelector('#lhb-flow [data-habit="steps"]').click(); 1`); await wait(700);
+    t('offline answer still counts and the flow still moves on', (await cur()) === 'protein' && await page.eval(`JSON.parse(localStorage.getItem('lhb_q_${KEY}') || '[]').length === 1`));
     t('Home says "Saving when you\'re back online"', /Saving when you’re back online/.test(await txt(page, '#lhb-today')));
     const before = await n(page, 'habitTick');
     await page.eval(`__h.offline = false; window.dispatchEvent(new Event('online')); 1`); await wait(600);
     const last = await page.eval(`__h.bodies.filter(function (x) { return x.type === 'habitTick'; }).pop()`);
-    t('back online: the queued answer is sent and the queue empties', (await n(page, 'habitTick')) === before + 1 && last.habitId === 'weigh' && last.done === true &&
+    t('back online: the queued answer is sent and the queue empties', (await n(page, 'habitTick')) === before + 1 && last.habitId === 'steps' && last.done === true &&
       await page.eval(`JSON.parse(localStorage.getItem('lhb_q_${KEY}') || '[]').length === 0`) && !/Saving when/.test(await txt(page, '#lhb-today')), last);
-    for (const id of ['steps', 'protein', 'sleep']) { await page.eval(`document.querySelector('#lhb-flow [data-habit="${id}"]').click(); 1`); await wait(700); }
+    for (const id of ['protein', 'sleep']) { await page.eval(`document.querySelector('#lhb-flow [data-habit="${id}"]').click(); 1`); await wait(700); }
     const end = await txt(page, '#lhb-flow-end');
-    t('after the last question: a finish screen with what was answered, points and the streak', /4 of 5 answered/.test(end || '') && /\+4 points · 13 day streak/.test(end) && /finish the rest any time/.test(end), end);
+    t('after the last question: a finish screen with what was answered, points and the streak', /3 of 5 answered/.test(end || '') && /\+3 points · 13 day streak/.test(end) && /finish the rest any time/.test(end), end);
     await shot('4_flow_done.png');
     await page.eval(`document.getElementById('lhb-flow-done').click(); 1`); await wait(200);
-    t('Close returns to Home: flow gone, page scrolls, button now says how many are left', !(await page.eval(`!!document.getElementById('lhb-flow')`)) && (await page.eval(`document.documentElement.style.overflow`)) === '' && /Finish check-in · 1 left/.test(await txt(page, '#lhb-go')), await txt(page, '#lhb-go'));
+    t('Close returns to Home: flow gone, page scrolls, button now says how many are left', !(await page.eval(`!!document.getElementById('lhb-flow')`)) && (await page.eval(`document.documentElement.style.overflow`)) === '' && /Finish check-in · 2 left/.test(await txt(page, '#lhb-go')), await txt(page, '#lhb-go'));
     await wait(1700);
     t('score + streak reloaded after the answers settled', (await n(page, 'habitsGet')) >= 2);
 
@@ -222,7 +224,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('Home: 1 of 7 done to begin with (the logged workout), 6 questions left', /1 of 7 done · 6 quick questions left/.test(await txt(page, '#lhb-count')), await txt(page, '#lhb-count'));
     await page.eval(`document.getElementById('lhb-go').click(); 1`); await wait(200);
     t('the flow asks 6, not 7: what the app already knows (the workout) is not asked', (await page.eval(`document.querySelectorAll('#lhb-flow .lhb-segs i').length`)) === 6 && (await cur()) === 'weigh');
-    await page.eval(`document.querySelector('#lhb-flow [data-habit="weigh"]').click(); 1`); await wait(700);
+    await page.eval(`(function () { var i = document.querySelector('#lhb-flow input[data-num="weigh"]'); i.value = '91.8'; i.dispatchEvent(new Event('input')); document.getElementById('lhb-flow-save').click(); return 1; })()`); await wait(700);
     t('sleep: 5 big answers to tap', (await cur()) === 'sleep_h' && (await page.eval(`document.querySelectorAll('#lhb-flow .lhb-opt').length`)) === 5 && await page.eval(`[].every.call(document.querySelectorAll('#lhb-flow .lhb-opt'), function (b) { return b.getBoundingClientRect().height >= 56; })`));
     await shot('5_flow_choice.png');
     await tap('sleep_h', '6_7'); await tap('sleep_h', '7_8');

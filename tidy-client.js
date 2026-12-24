@@ -83,8 +83,9 @@
     var h = document.getElementById('cv2-cv2home-page'); if (!h) return;
     var hero = h.querySelector('.cv2-hero'); if (!hero || hero.parentNode !== h) return;
     var wc = document.getElementById('cv2-wc') || document.getElementById('cv2-wc-slot');
-    var setup = document.getElementById('lis-setup'), after = hero;
-    if (wc && wc.parentNode === h) { if (hero.nextElementSibling !== wc) h.insertBefore(wc, hero.nextSibling); after = wc; }
+    var setup = document.getElementById('lis-setup'), after = hero, day = document.getElementById('lhb-home');
+    if (day && day.parentNode === h) after = day;            // today's check-in comes first (habits-client.js puts it under the workout)
+    if (wc && wc.parentNode === h) { if (after.nextElementSibling !== wc) h.insertBefore(wc, after.nextSibling); after = wc; }
     if (setup && setup.parentNode === h && after.nextElementSibling !== setup) h.insertBefore(setup, after.nextSibling);
   }
 

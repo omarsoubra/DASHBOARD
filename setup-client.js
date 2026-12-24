@@ -60,6 +60,7 @@
       '.lis-step.done .lis-tx b{color:var(--c-muted,#5d636b);text-decoration:line-through;text-decoration-thickness:1px}',
       '.lis-go{flex:0 0 auto;font:inherit;font-weight:800;font-size:13.5px;padding:9px 13px;border-radius:12px;border:0;background:var(--c-accent,#e8542e);color:#fff;cursor:pointer;white-space:nowrap}',
       '.lis-go[disabled]{background:var(--c-surface2,#f5f3ef);color:var(--c-dim,#8a8d93);cursor:default}',
+      '.lis-links{display:flex;justify-content:center;gap:18px}.lis-links .lis-later{margin:6px 0 0}',
       '.lis-later{display:block;margin:6px auto 0;font:inherit;font-size:12.5px;font-weight:700;background:none;border:0;color:var(--c-muted,#5d636b);text-decoration:underline;cursor:pointer;padding:6px}',
       '.lis-bd{position:fixed;inset:0;z-index:2147482990;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center;padding:0 10px calc(10px + env(safe-area-inset-bottom))}',
       '.lis-sh{width:100%;max-width:440px;background:var(--c-surface,#fff);color:var(--c-text,#16181c);border-radius:20px;padding:20px 18px 14px}',
@@ -140,6 +141,7 @@
   }
   function openWeigh() {
     try {
+      var hb = window.LockedInHabits; if (hb && hb.asksWeigh && hb.asksWeigh()) return hb.openWeigh();
       var c = document.getElementById('lip-weigh');
       if (!c) return;
       c.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -164,24 +166,30 @@
         } else if (old) old.remove();
         return;
       }
+      // one step at a time: the next thing they can do, the rest behind "See all"
+      var next = list.filter(function (x) { return !x.done && x.btn && x.can; })[0] || list.filter(function (x) { return !x.done; })[0];
+      var shown = SHOW_ALL ? list : [next];
       var card = el('div', { class: 'lis-card', id: 'lis-setup' }, [
         el('div', { class: 'lis-top' }, [el('b', { text: 'Set up your app' }), el('span', { text: done + ' of ' + list.length + ' done' })]),
         el('p', { class: 'lis-sub', text: 'Two minutes, once. It\'s what lets Omar see your week and keep you on track.' }),
         el('div', { class: 'lis-bar' }, [el('i', { style: 'width:' + Math.round(done / list.length * 100) + '%' })]),
-      ].concat(list.map(function (x, i) {
+      ].concat(shown.map(function (x) {
+        var i = list.indexOf(x);
         return el('div', { class: 'lis-step' + (x.done ? ' done' : ''), 'data-step': x.id }, [
           el('span', { class: 'lis-n', text: x.done ? '✓' : String(i + 1) }),
           el('span', { class: 'lis-tx' }, [el('b', { text: x.title }), x.done ? null : el('small', { text: x.hint })]),
           x.done || !x.btn ? null : el('button', x.can ? { type: 'button', class: 'lis-go', text: x.btn, on: { click: x.act } }
                                                        : { type: 'button', class: 'lis-go', text: x.btn, disabled: 'disabled' }),
         ]);
-      })).concat([el('button', { type: 'button', class: 'lis-later', text: 'Later', on: { click: function () { put(Object.assign(st(), { snoozedAt: Date.now() })); render(); } } })]));
+      })).concat([el('div', { class: 'lis-links' }, [SHOW_ALL || list.length < 2 ? null : el('button', { type: 'button', class: 'lis-later', id: 'lis-all', text: 'See all ' + list.length + ' steps', on: { click: function () { SHOW_ALL = true; render(); } } }),
+        el('button', { type: 'button', class: 'lis-later', text: 'Later', on: { click: function () { put(Object.assign(st(), { snoozedAt: Date.now() })); render(); } } })])]));
       if (old) { old.replaceWith(card); return; }
       var hello = home.querySelector('.cv2-hello');
       if (hello && hello.parentNode) hello.parentNode.insertBefore(card, hello.nextSibling); else home.insertBefore(card, home.firstChild);
     } catch (e) {}
   }
 
+  var SHOW_ALL = false;
   function refreshAccount() {
     try {
       if (!window.LockedInAccount) return render();

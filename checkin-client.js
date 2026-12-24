@@ -307,6 +307,7 @@
     restoreDraft();
     if (S.wk.week && !val('input-week')) $('input-week').value = S.wk.week;        // not a draft answer: no event, no draft
     S.weigh = lastWeigh();
+    if (S.weigh && S.weigh.label === 'today\'s' && !val('input-weight')) $('input-weight').value = S.weigh.kg.toFixed(1);   // already told us today
     S.sleepFrom = healthSleep();
     if (S.sleepFrom && !val('input-sleep')) $('input-sleep').value = S.sleepFrom.hours;
     var bd = document.createElement('div'); bd.className = 'lci-bd'; bd.id = 'lci-bd';

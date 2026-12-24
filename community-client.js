@@ -76,7 +76,7 @@
       // photos + pin (2026-12-09)
       '.lic-write-row{display:flex;justify-content:space-between;gap:8px;margin-top:8px}.lic-btn.ghost{background:var(--c-surface2,#f5f3ef)!important;color:var(--c-text,#16181c)!important}',
       '.lic-prev{position:relative;margin-top:8px}.lic-prev:empty{display:none}.lic-prev img{display:block;max-width:100%;max-height:220px;border-radius:12px}',
-      '.lic-prev-x{position:absolute;top:6px;left:6px;width:32px;height:32px;border-radius:50%;border:0;background:rgba(22,24,28,.75)!important;color:#fff!important;font:700 18px/1 inherit;cursor:pointer;padding:0;margin:0}',
+      '.lic-prev-x{position:absolute;top:6px;left:6px;width:32px;height:32px;border-radius:50%;border:0;background:rgba(22,24,28,.75)!important;color:#fff!important;font-family:inherit;font-weight:700;font-size:18px;line-height:1;cursor:pointer;padding:0;margin:0}',
       '#lic-win-in{display:block;width:100%;box-sizing:border-box}','.lic-img{display:block;width:100%;height:auto;max-height:520px;object-fit:contain;border-radius:12px;margin-top:10px;background:var(--c-surface2,#f5f3ef);cursor:zoom-in}',
       '.lic-pin{font-size:12px;font-weight:800;color:var(--c-ink,#b23d17);margin-bottom:8px}.lic-post.pinned{border-color:var(--c-edge,#fbd5c5)}',
       '.lic-zoom{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.9);display:flex;align-items:center;justify-content:center;cursor:zoom-out}.lic-zoom img{max-width:100%;max-height:100%}',
@@ -161,6 +161,7 @@
     if (!data) return null;
     var hasAny = (data.posts || []).length || (data.leaderboard && data.leaderboard.d30 && data.leaderboard.d30.length);
     if (!hasAny) return null;
+    if (document.getElementById('lic-tab') && document.getElementById('lhb-rank')) return null;   // the tab (with its dot) and the "This month" tile already lead there
     var n = newCount(), sub;
     if (n) sub = n + ' new post' + (n > 1 ? 's' : '');
     else if (data.leader) sub = 'This month\'s leader: ' + (data.leader.me ? 'You' : data.leader.name) + ' · ' + data.leader.points + ' points';

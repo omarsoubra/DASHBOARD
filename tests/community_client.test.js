@@ -82,11 +82,13 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     console.log('community (' + KEY + ')');
     await page.goto(`${base}/clients/${KEY}/index.html?t=apptest-dummy-token`); await wait(2800);
     t('push-client loads community-client.js and reads the feed once with the client login', (await calls('communityFeed')) === 1 && (await last('communityFeed')).token === 'apptest-dummy-token' && (await last('communityFeed')).storageKey === KEY);
-    const home = await q('#cv2-cv2home-page #lic-home');
-    t('Home shows a Community card with the new post count', /Community/.test(home || '') && /3 new posts/.test(home || ''), home);
-    await page.eval(`document.getElementById('lic-home').scrollIntoView({ block: 'center' }); 1`); await wait(150); await shot('1_home_card.png');
+    // one way in from Home (2026-12-24): the "This month" tile when it is there, else the card with the new post count
+    const home = await q('#cv2-cv2home-page #lic-home'), tile = await q('#lhb-rank');
+    t('Home shows the "This month" tile or the Community card, not both', tile ? home === null : /Community/.test(home || '') && /3 new posts/.test(home || ''), { home, tile });
+    t('the Community tab carries the new-post dot', await page.eval(`!!document.querySelector('#lic-tab .dot, #lic-tab .badge, #lic-tab i') || /dot|new/.test(document.getElementById('lic-tab').className)`), await page.eval(`document.getElementById('lic-tab').outerHTML.slice(-220)`));
+    await page.eval(`(document.getElementById('lic-home') || document.getElementById('lhb-rank')).scrollIntoView({ block: 'center' }); 1`); await wait(150); await shot('1_home_card.png');
 
-    await click('#lic-home'); await wait(400);
+    await click(tile ? '#lhb-rank' : '#lic-home'); await wait(400);
     t('tapping it opens the full-screen Community view', await page.eval(`(function(){ var v = document.getElementById('lic-view'); return !!v && !v.hidden && getComputedStyle(v).position === 'fixed'; })()`));
     const ask = await q('#lic-ask');
     t('first open asks "Show me in the community as Zain H.?" with Yes / Not now', /Show me in the community as\s*Zain H\.\?/.test(ask || '') && /Not now/.test(ask || '') && /Yes/.test(ask || ''), ask);
@@ -96,7 +98,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     await click('#lic-ask-no'); await wait(400);
     t('Not now -> communityJoin optIn:false, sheet closes', (await last('communityJoin')).optIn === false && !(await page.eval(`!!document.getElementById('lic-ask')`)));
     const seenHome = await q('#lic-home');
-    t('Home card count cleared once seen (shows the leader instead)', !/new post/.test(seenHome || '') && /This month's leader: Sam L\. · 64 points/.test(seenHome || ''), seenHome);
+    t('Home card gives way to the "This month" tile and the tab (or shows the leader), and never a stale count', !/new post/.test(seenHome || '') && (seenHome === null ? !!(await q('#lhb-rank')) : /This month's leader: Sam L\. · 64 points/.test(seenHome)), seenHome);
     const feed = await q('#lic-body');
     t('feed shows all three posts with names, tags and time', /Sam L\./.test(feed) && /Hit 100 kg on squat today/.test(feed) && /Announcement/.test(feed) && /New month starts Monday/.test(feed) && /Coach/.test(feed) && /2h ago/.test(feed), feed);
     t('the post text keeps its line break', /Monday\.\nLog every meal/.test(feed));

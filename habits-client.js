@@ -59,16 +59,16 @@
       '.lhb-top-h{display:flex;align-items:center;justify-content:space-between;gap:8px}.lhb-top-h b{font-size:19px;font-weight:800;letter-spacing:-.02em}',
       '.lhb-top-s{font-size:13.5px;font-weight:600;color:var(--c-muted,#5d636b);line-height:1.35}',
       '.lhb-top-w{font-size:12.5px;font-weight:700;color:var(--c-ink,#b23d17)}.lhb-top-w.wait{color:var(--c-warn,#9a5b00)}',
-      '.lhb-go{display:block;width:100%;min-height:50px;margin:14px 0 0;padding:12px 14px;border:0;border-radius:14px;background:var(--c-accent,#e8542e)!important;color:#fff!important;font:800 16px/1.2 inherit!important;letter-spacing:-.01em;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+      '.lhb-go{display:block;width:100%;min-height:50px;margin:14px 0 0;padding:12px 14px;border:0;border-radius:14px;background:var(--c-accent,#e8542e)!important;color:#fff!important;font-family:inherit!important;font-weight:800!important;font-size:16px!important;line-height:1.2!important;letter-spacing:-.01em;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer;-webkit-tap-highlight-color:transparent}',
       '.lhb-go:active{transform:scale(.985)}',
       '.lhb-go.done{background:var(--c-surface2,#f5f3ef)!important;color:var(--c-text,#16181c)!important;font-weight:700;min-height:44px}',
       '.lhb-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.lhb-tiles[data-n="1"]{grid-template-columns:1fr}',
       // survey card (2026-12-09)
       '#lhb-survey .lhb-sv-q{font-size:17px;font-weight:800;letter-spacing:-.01em;margin:2px 0 4px}#lhb-survey .lhb-sv-s{font-size:13px;font-weight:600;color:var(--c-muted,#5d636b);margin:0 0 12px;line-height:1.35}',
       '.lhb-sv-row{display:grid;gap:6px}.lhb-sv-row[data-n="5"]{grid-template-columns:repeat(5,1fr)}.lhb-sv-row[data-n="11"]{grid-template-columns:repeat(6,1fr)}',
-      '.lhb-sv-b{min-height:46px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c)!important;font:800 16px/1 inherit;margin:0;padding:0;-webkit-appearance:none;appearance:none;cursor:pointer;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}',
+      '.lhb-sv-b{min-height:46px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c)!important;font-family:inherit;font-weight:800;font-size:16px;line-height:1;margin:0;padding:0;-webkit-appearance:none;appearance:none;cursor:pointer;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}',
       '.lhb-sv-b:disabled{opacity:.55;cursor:default}.lhb-sv-ends{display:flex;justify-content:space-between;font-size:11.5px;font-weight:600;color:var(--c-muted,#5d636b);margin-top:6px}',
-      '#lhb-survey textarea{display:block;width:100%;box-sizing:border-box;min-height:84px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff);color:var(--c-text,#16181c);font:500 16px/1.4 inherit;padding:10px 12px;margin:0 0 10px;resize:vertical}',
+      '#lhb-survey textarea{display:block;width:100%;box-sizing:border-box;min-height:84px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff);color:var(--c-text,#16181c);font-family:inherit;font-weight:500;font-size:16px;line-height:1.4;padding:10px 12px;margin:0 0 10px;resize:vertical}',
       '.lhb-sv-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px}',
       '.lhb-sv-link{background:none!important;border:0;padding:6px 0;margin:0;font:600 13px inherit;color:var(--c-muted,#5d636b)!important;text-decoration:underline;cursor:pointer;-webkit-appearance:none;appearance:none}',
       '.lhb-sv-send{min-height:44px;padding:0 20px;border-radius:12px;border:0;background:var(--c-text,#16181c)!important;color:var(--c-surface,#fff)!important;font:800 15px inherit;margin:0;cursor:pointer;-webkit-appearance:none;appearance:none}.lhb-sv-send:disabled{opacity:.6}',
@@ -91,7 +91,7 @@
       /* the check-in flow */
       '#lhb-flow{position:fixed;inset:0;z-index:2147482300;background:var(--c-bg,#f4f1ea);color:var(--c-text,#16181c);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 12px) 18px calc(env(safe-area-inset-bottom,0px) + 14px);font-family:inherit;overflow-y:auto;-webkit-overflow-scrolling:touch}',
       '.lhb-f-top{display:flex;align-items:center;gap:12px}',
-      '.lhb-f-x{flex:0 0 auto;width:40px;height:40px;border-radius:50%!important;border:0;background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c)!important;font:400 26px/1 inherit;padding:0;margin:0;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer}',
+      '.lhb-f-x{flex:0 0 auto;width:40px;height:40px;border-radius:50%!important;border:0;background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c)!important;font-family:inherit;font-weight:400;font-size:26px;line-height:1;padding:0;margin:0;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer}',
       '.lhb-segs{flex:1 1 auto;display:flex;gap:4px}.lhb-segs i{flex:1 1 0;height:5px;border-radius:999px;background:var(--c-line2,#d9d2c7)}.lhb-segs i.on{background:var(--c-accent,#e8542e)}.lhb-segs i.cur{background:var(--c-text,#16181c)}',
       '.lhb-f-n{flex:0 0 auto;font-size:13px;font-weight:700;color:var(--c-muted,#5d636b);font-variant-numeric:tabular-nums}',
       '.lhb-f-day{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:14px;text-align:center}.lhb-f-day b{display:block;font-size:14px;font-weight:800}.lhb-f-day small{display:block;font-size:12px;font-weight:600;color:var(--c-muted,#5d636b)}',
@@ -102,10 +102,10 @@
       '#lhb-flow .lhb-opt{min-height:72px;border-radius:18px;font-size:17px;font-weight:700;padding:12px;flex:none}#lhb-flow .lhb-opts[data-n="3"] .lhb-opt{min-height:60px}',
       '#lhb-flow .lhb-row{min-height:72px;border:1.5px solid var(--c-line2,#d9d2c7);border-radius:18px!important;background:var(--c-surface,#fff)!important;padding:12px 16px}#lhb-flow .lhb-row .lhb-lbl{font-size:17px;font-weight:700}',
       '#lhb-flow .lhb-row.on{border-color:var(--c-ok,#0f7a48)}',
-      '#lhb-flow .lhb-num input{flex:1 1 auto;height:64px;border-radius:18px;font-size:26px;font-weight:800;padding:0 18px}#lhb-flow .lhb-unit{font-size:16px}',
+      '#lhb-flow .lhb-num input{flex:1 1 auto;height:64px!important;border-radius:18px!important;font-size:26px!important;font-weight:800!important;padding:0 18px!important;background:var(--c-surface,#fff)!important}#lhb-flow .lhb-unit{font-size:16px}',
       '#lhb-flow .lhb-auto{font-size:14px;padding:6px 12px}',
       '.lhb-f-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:520px;width:100%;margin:0 auto}.lhb-f-foot .lhb-go{margin:0;flex:1 1 auto}',
-      '.lhb-f-link{flex:0 0 auto;white-space:nowrap;min-height:44px;padding:8px 6px;border:0;background:none!important;color:var(--c-muted,#5d636b)!important;font:700 15px/1 inherit;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer}',
+      '.lhb-f-link{flex:0 0 auto;white-space:nowrap;min-height:44px;padding:8px 6px;border:0;background:none!important;color:var(--c-muted,#5d636b)!important;font-family:inherit;font-weight:700;font-size:15px;line-height:1;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer}',
       '.lhb-f-end{display:grid;justify-items:center;gap:8px;text-align:center}.lhb-f-end b{font-size:28px;font-weight:800;letter-spacing:-.025em}.lhb-f-end span{font-size:16px;font-weight:700;color:var(--c-ink,#b23d17)}.lhb-f-end small{font-size:13px;font-weight:600;color:var(--c-muted,#5d636b)}',
       '.lhb-f-tick{width:84px;height:84px;border-radius:50%;background:var(--c-ok,#0f7a48);display:grid;place-items:center;margin-bottom:8px;animation:lhbpop .35s cubic-bezier(.2,1.4,.4,1)}.lhb-f-tick svg{width:42px;height:42px}',
       '@keyframes lhbpop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}@media (prefers-reduced-motion:reduce){.lhb-f-tick{animation:none}}',
@@ -138,21 +138,22 @@
       '.lhb-bar i{display:block;height:100%;border-radius:3px;background:var(--c-accent,#e8542e)}',
       '.lhb-part.off b{color:var(--c-dim,#8a8d93);font-weight:700}',
       '.lhb-day{display:flex;align-items:center;gap:8px;min-width:0}.lhb-day > div{min-width:0}',
-      '.lhb-pg{flex:0 0 auto;width:32px;height:32px;border-radius:50%;border:1px solid var(--c-line,#e7e2d9);background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c);font:600 18px/1 inherit;padding:0;margin:0;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer}',
+      '.lhb-pg{flex:0 0 auto;width:32px;height:32px;border-radius:50%;border:1px solid var(--c-line,#e7e2d9);background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c);font-family:inherit;font-weight:600;font-size:18px;line-height:1;padding:0;margin:0;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer}',
       '.lhb-pg[disabled]{opacity:.3;cursor:default}',
       '.lhb-back{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:var(--c-surface2,#f5f3ef);font-size:12.5px;font-weight:600;color:var(--c-muted,#5d636b)}',
       '.lhb-q{padding:10px 4px 10px;border-top:1px solid var(--c-line,#e7e2d9)}.lhb-group + .lhb-q{border-top:0}',
       '.lhb-qh{display:flex;align-items:center;justify-content:space-between;gap:8px}',
       '.lhb-q .lhb-lbl{font-size:15px;font-weight:600;line-height:1.3;color:var(--c-text,#16181c)}',
       '.lhb-opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}',
-      '.lhb-opt{flex:1 1 84px;min-width:0;min-height:40px;padding:8px 10px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c)!important;font:600 14px/1.2 inherit;margin:0;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer;text-align:center;transition:background .15s,border-color .15s,color .15s}',
+      '.lhb-opt{flex:1 1 84px;min-width:0;min-height:40px;padding:8px 10px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff)!important;color:var(--c-text,#16181c)!important;font-family:inherit;font-weight:600;font-size:14px;line-height:1.2;margin:0;-webkit-appearance:none;appearance:none;box-shadow:none!important;cursor:pointer;text-align:center;transition:background .15s,border-color .15s,color .15s}',
       '.lhb-opts[data-n="4"] .lhb-opt{flex:1 1 calc(25% - 6px);padding:8px 4px}.lhb-opts[data-n="3"] .lhb-opt{flex:1 1 calc(33% - 6px)}',
       '.lhb-opt.sel{background:var(--c-ok,#0f7a48)!important;border-color:var(--c-ok,#0f7a48);color:#fff!important}',
       '.lhb-opt.sel.bad{background:var(--c-warn,#9a5b00)!important;border-color:var(--c-warn,#9a5b00)}',
       '.lhb-opt[disabled]{cursor:default}',
       '.lhb-num{display:flex;align-items:center;gap:8px;margin-top:8px}',
-      '.lhb-num input{flex:0 1 130px;min-width:0;height:40px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff);color:var(--c-text,#16181c);font:600 16px/1 inherit;padding:0 12px;-webkit-appearance:none;appearance:none;font-variant-numeric:tabular-nums}',
+      '.lhb-num input{flex:0 1 130px;min-width:0;height:40px;border-radius:12px;border:1.5px solid var(--c-line2,#d9d2c7);background:var(--c-surface,#fff);color:var(--c-text,#16181c);font-family:inherit;font-weight:600;font-size:16px;line-height:1;padding:0 12px;-webkit-appearance:none;appearance:none;font-variant-numeric:tabular-nums}',
       '.lhb-num input:focus{outline:none;border-color:var(--c-ok,#0f7a48)}.lhb-num input.err{border-color:var(--c-err,#b3261e)}',
+      '.lhb-kg-m{font-size:13.5px;font-weight:600;color:var(--c-muted,#5d636b);margin:12px 2px 0;line-height:1.4}.lhb-kg-m.warn{color:var(--c-warn,#9a5b00)}',
       '.lhb-unit{font-size:13px;font-weight:600;color:var(--c-muted,#5d636b)}',
       '.lhb-saved{margin-left:auto;font-size:11.5px;font-weight:700;color:var(--c-ok,#0f7a48);background:var(--c-ok-tint,#edf6f1);border-radius:999px;padding:2px 8px}.lhb-saved.bad{color:var(--c-warn,#9a5b00);background:var(--c-surface2,#f5f3ef)}',
       '.lhb-wk-r i.bad{border-color:var(--c-warn,#9a5b00);background:transparent}',
@@ -185,8 +186,17 @@
     var k = {}, srv = data && data.known && data.known[d];
     if (srv) Object.keys(srv).forEach(function (id) { k[id] = String(srv[id]); });
     else ((data && data.auto && data.auto[d]) || []).forEach(function (id) { k[id] = id === 'weigh' ? 'Logged' : 'Done'; });
+    if (d === today() && k.weigh == null) { var w = weighedToday(); if (w != null) k.weigh = w + ' kg'; }   // logged on this phone a moment ago
     return k;
   }
+  // today's weight, if this phone or the server already has it (plus-client.js keeps the weigh-ins)
+  function weighedToday() {
+    try {
+      var l = window.LockedInPlus && window.LockedInPlus.lastWeigh && window.LockedInPlus.lastWeigh(), n = new Date();
+      return l && l.d === n.getFullYear() + '-' + ('0' + (n.getMonth() + 1)).slice(-2) + '-' + ('0' + n.getDate()).slice(-2) ? l.kg : null;
+    } catch (e) { return null; }
+  }
+  function kgBox(h, d) { return h && h.id === 'weigh' && (h.type || 'tick') === 'tick' && d === today() && !readOnly() && !!(window.LockedInPlus && window.LockedInPlus.logWeigh); }
   function autoSet(d) { var a = {}; ((data && data.auto && data.auto[d]) || []).forEach(function (id) { a[id] = true; }); return a; }
   // does this answer count as done? (same rule as the server's hbGood)
   function good(h, v) {
@@ -219,8 +229,29 @@
     if (d === t) return 'Today'; if (d === addDays(t, -1)) return 'Yesterday';
     try { return new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'long' }); } catch (e) { return d; }
   }
+  // "Weigh in" for today is the weight itself, saved exactly like the weigh-in card. Yesterday and earlier stay a tick.
+  var WB = { val: '', msg: '' };
+  function weighBox(h) {
+    var q = el('div', { class: 'lhb-q', 'data-habit': h.id, 'data-type': 'kg', role: 'group', 'aria-label': h.label });
+    var inp = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', maxlength: '6', 'aria-label': 'Today\'s weight in kg', placeholder: '0.0', 'data-num': h.id, enterkeyhint: 'done' });
+    inp.value = WB.val;
+    var msg = el('p', { class: 'lhb-kg-m' + (WB.msg ? ' warn' : ''), text: WB.msg || 'Morning, after the toilet, before food or water.' });
+    var save = function () {
+      if (String(inp.value).trim() === '') return false;
+      var r = window.LockedInPlus.logWeigh(inp.value);
+      if (r && r.ok) { WB = { val: '', msg: '' }; render(); if (FLOW.open && FLOW.ids[FLOW.i] === h.id) flowStep(1); return true; }
+      WB = { val: inp.value, msg: (r && r.warn) || 'Couldn\'t save that. Try again.' };
+      msg.textContent = WB.msg.replace('Tap Log again', 'Tap Save again'); msg.classList.add('warn'); inp.classList.add('err'); return true;
+    };
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+    inp.addEventListener('input', function () { WB.val = inp.value; WB.msg = ''; inp.classList.remove('err'); });
+    q._save = save;
+    q.appendChild(el('div', { class: 'lhb-num' }, [inp, el('span', { class: 'lhb-unit', text: 'kg' })])); q.appendChild(msg);
+    return q;
+  }
   function questionRow(h, d, ans, known) {
     var type = h.type || 'tick', v = ans[h.id], k = known[h.id], ro = readOnly();
+    if (kgBox(h, d) && k == null) return weighBox(h);
     if (type === 'tick') {
       var isAuto = k != null, isOn = isAuto || v != null;
       var b = el('button', { type: 'button', class: 'lhb-row' + (isOn ? ' on' : ''), 'data-habit': h.id, 'aria-pressed': isOn ? 'true' : 'false' });
@@ -382,7 +413,7 @@
       if (box0) { var sv = st.ans[FLOW.ids[FLOW.i]], typed = String(box0.value || '').replace(/[, ]/g, ''); if (document.activeElement === box0 || (typed !== '' && typed !== (sv == null ? '' : String(Number(sv))))) return; }
     }
     v.innerHTML = ''; v.setAttribute('data-day', d); v.setAttribute('data-key', key);
-    var segs = el('div', { class: 'lhb-segs', 'aria-hidden': 'true' }, FLOW.ids.map(function (id, k) { return el('i', { class: st.ans[id] != null ? 'on' : (k === FLOW.i && !FLOW.end ? 'cur' : '') }); }));
+    var segs = el('div', { class: 'lhb-segs', 'aria-hidden': 'true' }, FLOW.ids.map(function (id, k) { return el('i', { class: st.ans[id] != null || st.known[id] != null ? 'on' : (k === FLOW.i && !FLOW.end ? 'cur' : '') }); }));
     v.appendChild(el('div', { class: 'lhb-f-top' }, [
       el('button', { type: 'button', class: 'lhb-f-x', id: 'lhb-flow-close', 'aria-label': 'Close', text: '×', on: { click: closeFlow } }), segs,
       el('span', { class: 'lhb-f-n', text: FLOW.end ? 'Done' : (FLOW.i + 1) + ' of ' + FLOW.ids.length })]));
@@ -396,7 +427,7 @@
     var body = el('div', { class: 'lhb-f-body' });
     v.appendChild(body);
     if (FLOW.end) {
-      var mine = FLOW.ids.filter(function (id) { return st.ans[id] != null; }).length, pts = Math.min(5, Object.keys(st.ans).length);
+      var mine = FLOW.ids.filter(function (id) { return st.ans[id] != null || st.known[id] != null; }).length, pts = Math.min(5, Object.keys(st.ans).length);
       var streak = Number(data && data.streak) || 0; if (data && data.today === t && !data.activeToday && st.done) streak += 1;
       var tick = el('div', { class: 'lhb-f-tick' }); tick.innerHTML = CHECK;                // fixed markup
       body.appendChild(el('div', { class: 'lhb-f-end', id: 'lhb-flow-end' }, [tick,
@@ -410,13 +441,15 @@
     }
     var h = st.habits.filter(function (x) { return x.id === FLOW.ids[FLOW.i]; })[0];
     if (!h) { FLOW.end = true; return drawFlow(); }
-    body.appendChild(el('div', { class: 'lhb-f-q', text: h.label }));
-    body.appendChild(questionRow(h, d, st.ans, st.known));
+    body.appendChild(el('div', { class: 'lhb-f-q', text: kgBox(h, d) ? 'What do you weigh today?' : h.label }));
+    var row = questionRow(h, d, st.ans, st.known);
+    body.appendChild(row);
+    if (row._save) body.appendChild(el('button', { type: 'button', class: 'lhb-go', id: 'lhb-flow-save', text: 'Save', on: { click: function () { if (!row._save()) flowStep(1); } } }));
     if ((h.type || 'tick') === 'number' && !ro) body.appendChild(el('button', { type: 'button', class: 'lhb-go', id: 'lhb-flow-save', text: 'Save', on: { click: function () {
       var inp = body.querySelector('input'); if (inp) { inp.dispatchEvent(new Event('change')); if (!inp.classList.contains('err') && String(inp.value || '').trim() === '') flowStep(1); } } } }));
     v.appendChild(el('div', { class: 'lhb-f-foot' }, [
       FLOW.i > 0 ? el('button', { type: 'button', class: 'lhb-f-link', 'data-flow': 'back', text: '‹ Back', on: { click: function () { flowStep(-1); } } }) : el('span'),
-      el('button', { type: 'button', class: 'lhb-f-link', 'data-flow': 'skip', text: st.ans[h.id] != null || ro ? 'Next ›' : 'Skip ›', on: { click: function () { flowStep(1); } } })]));
+      el('button', { type: 'button', class: 'lhb-f-link', 'data-flow': 'skip', text: st.ans[h.id] != null || st.known[h.id] != null || ro ? 'Next ›' : 'Skip ›', on: { click: function () { flowStep(1); } } })]));
   }
   // This week, Monday to Sunday: one row per question. Filled = done, ringed in amber = answered but not done ("Off plan"),
   // empty = not answered. The last few days follow the answers on screen, so a dot fills the moment they tap.
@@ -559,11 +592,11 @@
       }
     } catch (e) {}
   }
-  // HOME POLISH (2026-12-09): today's check-in sits right under the next session (and the set-up card while it shows),
-  // above Nutrition and the weigh-in. The page and the other add-ons draw at their own pace, so this is re-checked.
+  // Today's check-in sits right under the next session (2026-12-24), above the plan-updated and set-up cards,
+  // Nutrition and the weigh-in (tidy-client.js keeps those two behind it). The page and the other add-ons draw at their own pace, so this is re-checked.
   function place(home, box) {
     try {
-      var after = document.getElementById('lis-setup') || home.querySelector('.cv2-hero') || document.getElementById('lip-weigh') || document.getElementById('liw-home');
+      var after = home.querySelector('.cv2-hero') || document.getElementById('lip-weigh') || document.getElementById('liw-home');
       if (after && after.parentNode === home) { if (box.previousElementSibling !== after) home.insertBefore(box, after.nextSibling); return; }
       if (box.parentNode === home) return;
       var anchor = home.querySelector('.cv2-seclabel');
@@ -589,6 +622,8 @@
       }
       if (box) box.replaceWith(fresh);
       place(home, fresh);
+      var cm = document.getElementById('lic-home'); if (cm && document.getElementById('lhb-rank') && document.getElementById('lic-tab')) cm.remove();   // the tile and the tab cover it
+      if (!box && window.LockedInPlus && window.LockedInPlus.redrawWeigh) window.LockedInPlus.redrawWeigh();   // the weigh-in card hands its box over
     } catch (e) {}
   }
 
@@ -672,5 +707,7 @@
       flush(); load();
     } catch (e) {}
   }
-  window.LockedInHabits = { boot: boot, refresh: function () { try { render(); } catch (e) {} } };
+  window.LockedInHabits = { boot: boot,
+    asksWeigh: function () { return !!data && !!document.getElementById('lhb-go') && ((data && data.habits) || []).some(function (h) { return kgBox(h, today()); }); },
+    openWeigh: function () { openFlow(today()); var i = FLOW.ids.indexOf('weigh'); if (i >= 0) { FLOW.i = i; FLOW.end = false; drawFlow(); var b = document.querySelector('#lhb-flow input'); if (b) try { b.focus(); } catch (e) {} } }, refresh: function () { try { render(); } catch (e) {} } };
 })();
