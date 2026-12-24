@@ -246,6 +246,10 @@ const sha = (s) => nodeCrypto.createHash('sha256').update(s).digest('hex');
     const all = await M.hbReport(null, '2026-11-26', 60);
     t('fleet report: every real client, internal accounts left out', Object.keys(all).sort().join() === 'amy,bob', Object.keys(all));
     t('fleet report: an Extra food counts as a meal day; bad roster days -> 4 planned', all.bob.parts.meals.days === 1 && all.bob.parts.workouts.planned === 4, all.bob.parts);
+    DB.push_plan_facts = [{ storage_key: 'amy', training_days_per_week: 5 }, { storage_key: 'bob', training_days_per_week: 5 }];
+    const pf = await M.hbReport(null, '2026-11-26', 60);
+    t('planned days: the plan page fills in when the roster has none (bob 5); the roster still wins (amy 3)', pf.bob.parts.workouts.planned === 5 && pf.amy.parts.workouts.planned === 3, [pf.bob.parts.workouts, pf.amy.parts.workouts]);
+    DB.push_plan_facts = [];
     t('fleet and single reports agree', all.amy.score === a.score && all.amy.streak === a.streak);
   }
 

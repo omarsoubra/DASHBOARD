@@ -1288,7 +1288,10 @@ const knownBug = (name, holds, detail) => {
         await click('#v2-ci-panel [data-rd-more]'); await idle(100);
         t('"1 more" reveals the extra coach note', (await count('#v2-ci-panel .v2-rd-extra:not([hidden])')) === 1);
         // Week at a glance + last week (Omar 2026-12-02): the 7 days before the check-in, above everything.
-        t('week strip sits above the review columns with 6 tiles, every one a button that opens a panel', (await ev(`(function(){ var w = document.querySelector('#v2-ci-panel .v2-ci-week'), g = document.querySelector('#v2-ci-panel .v2-ci-grid'); return !!w && w.nextElementSibling === g; })()`)) && (await count('#v2-ci-panel .v2-ci-week .cw-tile')) === 6 && (await count('#v2-ci-panel .v2-ci-week button.cw-tile[data-cw-open][aria-expanded="false"]')) === 6, await txt('#v2-ci-panel .v2-ci-week'));
+        const barAt = async (y) => { await ev(`document.getElementById('v2-ci-panel').scrollTop = ${y}; 1`); await idle(80); return ev(`(function(){ var b = document.querySelector('#v2-ci-panel .v2-ci-bar').getBoundingClientRect(), h = document.querySelector('#v2-ci-panel .v2-ci-head').getBoundingClientRect(); return { bottom: Math.round(innerHeight - b.bottom), top: Math.round(h.top), outcome: !!document.querySelector('.v2-ci-bar #cc-ci-outcome') }; })()`); };
+        const b0 = await barAt(0), b1 = await barAt(700); await barAt(0);
+        t('outcome + save bar and the header stay on screen at any scroll', [b0, b1].every((x) => Math.abs(x.bottom) <= 1 && Math.abs(x.top) <= 1 && x.outcome), [b0, b1]);
+        t('week strip leads the left column with 6 tiles, every one a button that opens a panel', (await ev(`(function(){ var w = document.querySelector('#v2-ci-panel .v2-ci-week'), g = document.querySelector('#v2-ci-panel .v2-ci-main'); return !!w && w === g.firstElementChild; })()`)) && (await count('#v2-ci-panel .v2-ci-week .cw-tile')) === 6 && (await count('#v2-ci-panel .v2-ci-week button.cw-tile[data-cw-open][aria-expanded="false"]')) === 6, await txt('#v2-ci-panel .v2-ci-week'));
         { const wk = (await txt('#v2-ci-panel .v2-ci-week')).replace(/\s+/g, ' ');
           t('score 62 / 100 with its trend: up 6 on the week before, down 13 since 4 weeks ago (the empty week is skipped)', /Score 62 \/ 100/i.test(wk) && /Up 6 on the week before/.test(wk) && /Down 13 since 4 weeks ago/.test(wk), wk);
           t('workouts 3 / 4 (1 short), meals 5 / 7 days logged, habits 66%, steps 5.1k avg / 10k off target', /Workouts\s*1 short\s*3 \/ 4/i.test(wk) && /Nutrition\s*2 missed\s*5 \/ 7 days logged/i.test(wk) && /Habits\s*23 of 35\s*66\s*%/i.test(wk) && /Steps\s*Off target\s*5\.1k avg \/ 10k/i.test(wk), wk);
@@ -1427,7 +1430,7 @@ const knownBug = (name, holds, detail) => {
         t('media: coachMediaList for Priya; her voice note listed as Not played yet', await ev(`__ui.calls.filter(function (c) { return c.type === 'coachMediaList'; }).length`) >= 1 && /Voice note[\s\S]*week 5 · 0:48[\s\S]*Not played yet/i.test(await txt('#v2-ci-panel .sec-media .cm-list')), await txt('#v2-ci-panel .sec-media'));
         await ev(`document.querySelector('#v2-ci-panel .sec-food').scrollIntoView({ block: 'center' }); 1`); await idle(100); await shot('checkin_review_food');
         await ev(`document.querySelector('#v2-ci-panel .v2-ci-main').scrollIntoView(); var sc = document.querySelector('#v2-ci-panel'); if (sc) sc.scrollTop = 0; 1`);
-        t('Photos section sits right under the suggested reply', await ev(`(function(){ var s = document.querySelectorAll('#v2-ci-panel .v2-ci-main > .v2-ci-sec'); return s[0].classList.contains('sec-reply') && s[1].classList.contains('sec-photos'); })()`));
+        t('Photos lead the left column; the suggested reply leads the right one', await ev(`(function(){ var s = document.querySelectorAll('#v2-ci-panel .v2-ci-main > .v2-ci-sec'); return s[0].classList.contains('sec-photos') && !!document.querySelector('#v2-ci-panel .v2-ci-side > .sec-reply:first-child'); })()`));
         t('this check-in\'s photos: front + side shown, back marked missing', (await count('#v2-ci-panel .sec-photos .v2-ph-grid img')) === 2 && (await count('#v2-ci-panel .sec-photos .v2-ph-tile.is-empty')) === 1, await txt('#v2-ci-panel .sec-photos'));
         t('header says Week 6 · 2 photos', /Week 6 · 2 photos/.test(await txt('#v2-ci-panel .sec-photos h3')), await txt('#v2-ci-panel .sec-photos h3'));
         await click('#v2-ci-panel [data-ph-post]'); await idle(800);
@@ -1566,10 +1569,12 @@ const knownBug = (name, holds, detail) => {
         await go('#/today', 600);
         t('"Payments missed" section shows', await visible('#v2-pay-today'));
         const keys = await ev(`[].map.call(document.querySelectorAll('#v2-pay-today [data-pay-miss]'), function (c) { return c.dataset.payMiss; }).sort()`);
+        t('missed payments are rows in the queue card, above the clients', await ev(`(function(){ var x = document.querySelector('.v2-tq-box > #v2-tq-extra #v2-pay-today .v2-tq-xrow'), q = document.querySelector('.v2-tq-box > #v2-tq-list'); return !!x && !!q && x.getBoundingClientRect().top < q.getBoundingClientRect().top; })()`));
+        t('logging %: against their own planned days (4 of 4 workouts + 7 food days = 100; 5-day plan 4/5 = 92; 2 + 5 of 4 = 64)', J(await ev(`[_adherencePctSafe({ workoutDays7d: 4, mealDays7d: 7, plannedDays: 4 }), _adherencePctSafe({ workoutDays7d: 4, mealDays7d: 7, plannedDays: 5 }), _adherencePctSafe({ workoutDays7d: 2, mealDays7d: 5, plannedDays: 4 }), plannedTrainingDays({ trainingDaysPerWeek: 3 }), plannedTrainingDays({ storageKey: 'nobody' })]`)) === J([100, 92, 64, 3, 4]));
         t('one card each for the overdue + failed clients (Isla, Priya); not archived Grace, not Paying/Check/Paused/Ended', J(keys) === J(['isla_b', 'priya_n']), keys);
         const tx = await txt('#v2-pay-today');
         t('the missed-payment card says how much is due, how many invoices are overdue, why, and when Newie tries again', /Payment overdue · \$90 · 4 invoices overdue · Card declined · Newie tries again \d+ \w+/.test(tx), tx);
-        t('card says "Payment missed - check Newie" with what happened', /Payment missed - check Newie/.test(tx) && /Payment overdue/.test(tx) && /Payment failed/.test(tx) && /Last paid/.test(tx), tx);
+        t('payment rows say what happened and the last payment', /Payment overdue/.test(tx) && /Payment failed/.test(tx) && /Last paid/.test(tx), tx);
         await click('#v2-pay-today [data-pay-snooze="priya_n"]'); await idle(150);
         t('Hide 3 days removes that card only', J(await ev(`[].map.call(document.querySelectorAll('#v2-pay-today [data-pay-miss]'), function (c) { return c.dataset.payMiss; })`)) === J(['isla_b']));
         await ev(`localStorage.removeItem('v2_pay_snooze'); 1`);

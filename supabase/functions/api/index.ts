@@ -5488,7 +5488,7 @@ async function communityReviewMark(body: any) {
 // ── HABITS + DAY STREAK + WEEKLY SCORE (Omar 2026-11-27, CoachVault parity) ─────────────────────────────────────────────
 // The client app Home: a "Today" checklist (after waking / later today) the client ticks, a day streak (consecutive Sydney
 // days with ANY log: weigh-in, check-in, meal, workout, habit) and a score out of 100 for the last 7 days from four parts:
-// workouts done vs planned (roster trainingDaysPerWeek, else 4), days with meals logged, habits done %, steps vs their own
+// workouts done vs planned (roster trainingDaysPerWeek, else the plan page's own, else 4), days with meals logged, habits done %, steps vs their own
 // step target. A part with nothing to measure (no habits ticked yet, no Apple Health steps) is left out and the others
 // share its weight. The coach sets each client's habits (client_habits); none set = HB_DEFAULT.
 // Client calls: verified token -> its OWN key only (habitsGet / habitTick). Coach calls: coach token (habitsCoachGet /
@@ -5830,8 +5830,17 @@ async function surveyCoachSet(body: any) {
   return ok({ on: st.on });
 }
 async function hbPlanned(): Promise<Record<string, number>> {
-  const { data } = await admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1).maybeSingle();
+  const [{ data }, facts] = await Promise.all([
+    admin.from('roster_snapshots').select('roster_json').order('snapshot_ts', { ascending: false }).limit(1).maybeSingle(),
+    // sessions a week read off each client's own plan page (scripts/push/plan_facts.mjs); a failed read just means the default
+    admin.from('push_plan_facts').select('storage_key, training_days_per_week'),
+  ]);
   const out: Record<string, number> = {};
+  for (const f of (facts as any)?.data ?? []) {
+    const n = Number(f?.training_days_per_week);
+    if (f?.storage_key && n >= 1 && n <= 7) out[String(f.storage_key).toLowerCase()] = Math.round(n);
+  }
+  // what the coach typed on the roster wins over the page
   for (const c of Array.isArray(data?.roster_json) ? data.roster_json : []) {
     const n = Number(c?.trainingDaysPerWeek);
     if (c?.storageKey && n >= 1 && n <= 7) out[String(c.storageKey).toLowerCase()] = Math.round(n);
