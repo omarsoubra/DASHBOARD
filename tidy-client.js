@@ -15,6 +15,7 @@
   if (window.LockedInTidy) return;
   var on = false, queued = false, pushHome = null;
 
+  var COACH_IMG = (function () { try { return new URL('brand/coach-omar-v1.jpg', document.currentScript.src).href; } catch (e) { return '../../brand/coach-omar-v1.jpg'; } })();
   function css() {
     if (document.getElementById('lit-css')) return;
     var s = document.createElement('style'); s.id = 'lit-css';
@@ -30,12 +31,39 @@
       '.lit-top{display:flex;align-items:center;justify-content:space-between;margin:0 2px 10px}.lit-top b{font-size:19px;font-weight:800;letter-spacing:-.02em;color:var(--c-text,#16181c)}',
       '.lit-x{font:inherit;font-size:14px;font-weight:800;border:0;background:var(--c-surface,#fff);color:var(--c-text,#16181c);border-radius:12px;padding:9px 14px;cursor:pointer}',
       '.lit-sh #li-push-settings{margin-top:0!important}',
+      // one look for every pop-up: the app's own text colour and white boxes (the page's base style tints them blue)
+      'body.cv2 :is(.lif-sh,.lsw-sh,.lip-sh,.lci-sh,.lis-sh,.lit-sh,.lic-sheet) :is(h2,h3,h4){color:var(--c-text,#16181c)!important}',
+      'body.cv2 :is(.lif-sh,.lsw-sh,.lip-sh,.lci-sh,.lic-sheet) :is(input:not([type=range]):not([type=checkbox]),textarea,select),body.cv2 .cv2-in,body.cv2 section select,body.cv2 [id^="section-"] select,body.cv2 #lip-weigh .lip-in{background:var(--c-surface,#fff)!important;border-color:var(--c-line2,#d9d2c7)!important;color:var(--c-text,#16181c)!important}',
+      '.lif-ico,.lic-ico,.lip-ico{width:18px;height:18px;flex:0 0 auto;vertical-align:-4px;margin-right:6px}.lic-home .ic .lic-ico,.lip-eo .ic .lip-ico{width:22px;height:22px;margin:0;vertical-align:middle}.lic-home .ic{color:#fff}',
+      // weekly check-in due / overdue: a proper banner, the button on its own line
+      'body.cv2 .cv2-checkin:has(.cv2-btn.primary){flex-wrap:wrap;padding:14px!important;border-radius:16px!important;gap:12px}',
+      'body.cv2 .cv2-checkin:has(.cv2-btn.primary) .tx{flex:1 1 60%}body.cv2 .cv2-checkin .cv2-btn.primary{flex:1 1 100%;min-height:46px;font-size:15px!important}',
+      'body.cv2 .cv2-checkin.overdue{border:1px solid var(--c-warn-edge,#f0ddb4)!important}',
+      // the two buttons on the workout card stay on one line each
+      'body.cv2 .cv2-hero .cv2-btn{white-space:nowrap}@media (max-width:400px){body.cv2 .cv2-hero .cv2-btn.onhero{font-size:14.5px!important;padding-left:8px!important;padding-right:8px!important}}',
+      // the coach's photo wherever his initial was (only once the picture has loaded)
+      'body.lit-coach :is(.cv2-coachrow .cv2-av,.cv2-coachhero .cv2-av,.cv2-wc .why .cv2-av,.liw-from .av,.lifb-head .av,.lic-av.coach){background:#16181c url(' + COACH_IMG + ') center/cover no-repeat!important;color:transparent!important}',
       // plan-updated card: long values wrap instead of running off the card (2026-12-24)
       'body.cv2 .cv2-wc .rows .v{white-space:normal;flex:0 1 auto;min-width:0;flex-wrap:wrap;justify-content:flex-end}',
       'body.cv2 .cv2-wc .rows .v b{min-width:0;overflow-wrap:anywhere;line-height:1.35}',
       'body.cv2 .cv2-wc .rows .k{flex:0 0 auto;max-width:42%}body.cv2 .cv2-wc .rows .k svg{flex:0 0 17px}',
     ].join('\n');
     (document.head || document.documentElement).appendChild(s);
+  }
+  // The coach's photo: LOCKED IN pages coached by Omar only. Until it loads (or if it can't) the initial stays.
+  function coachPhoto() {
+    try {
+      var n = (typeof CLIENT_CONFIG !== 'undefined' && CLIENT_CONFIG.coach && CLIENT_CONFIG.coach.name) || 'Omar';
+      if (!/^omar\b/i.test(n)) return;
+      var i = new Image(); i.onload = function () { document.body.classList.add('lit-coach'); }; i.src = COACH_IMG;
+    } catch (e) {}
+  }
+  // "Train" in the bar above "Training" on the page: the bar's title waits until the page's own has scrolled away
+  function titles() {
+    var top = document.getElementById('cv2-top'), t = document.getElementById('cv2-title'); if (!top || !t) return;
+    if (t.textContent === 'Train' && !top.classList.contains('lt')) { top.classList.add('lt'); top.classList.toggle('past', window.scrollY > 56); }
+    var b = t.querySelector('button.cv2-link'), n = b && b.lastChild;
+    if (n && n.nodeType === 3 && n.nodeValue !== 'Back') { b.setAttribute('aria-label', 'Back from ' + n.nodeValue); n.nodeValue = 'Back'; }
   }
   function hide(n) { if (n && !n.classList.contains('lit-hide')) n.classList.add('lit-hide'); }
   function show(n) { if (n && n.classList.contains('lit-hide')) n.classList.remove('lit-hide'); }
@@ -158,7 +186,7 @@
 
   function run() {
     queued = false;
-    [ingredients, progress, home, menu, floaters, copy].forEach(function (f) { try { f(); } catch (e) {} });
+    [ingredients, progress, home, menu, floaters, copy, titles].forEach(function (f) { try { f(); } catch (e) {} });
   }
   function queue() { if (queued) return; queued = true; setTimeout(run, 40); }
 
@@ -222,7 +250,7 @@
       if (on) return;
       oldBlockTicks(opts && opts.storageKey);                 // every page, both designs
       if (!document.body.classList.contains('cv2')) return;   // V2 screens only
-      on = true; css(); run();
+      on = true; css(); coachPhoto(); run();
       if (window.MutationObserver) new MutationObserver(queue).observe(document.body, { childList: true, subtree: true });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeNotifications(); });
     } catch (e) {}

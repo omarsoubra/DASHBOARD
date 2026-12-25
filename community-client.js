@@ -20,6 +20,12 @@
   var LS = function (k) { return 'lic_' + k + '_' + (o ? o.storageKey : ''); };
   var get = function (k) { try { return localStorage.getItem(LS(k)); } catch (e) { return null; } };
   var put = function (k, v) { try { localStorage.setItem(LS(k), v); } catch (e) {} };
+  // line icons in the app's own style (2026-12-25): fixed paths, no client text
+  function ico(d) {
+    var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+    [['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true'], ['class', 'lic-ico']].forEach(function (a) { s.setAttribute(a[0], a[1]); });
+    p.setAttribute('d', d); s.appendChild(p); return s;
+  }
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) {
@@ -167,7 +173,7 @@
     else if (data.leader) sub = 'This month\'s leader: ' + (data.leader.me ? 'You' : data.leader.name) + ' · ' + data.leader.points + ' points';
     else sub = 'Wins, news and the leaderboard';
     return el('button', { type: 'button', class: 'lic-home', id: 'lic-home', on: { click: openView } }, [
-      el('span', { class: 'ic', 'aria-hidden': 'true', text: '🏆' }),
+      el('span', { class: 'ic', 'aria-hidden': 'true' }, [ico('M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3.2 4M16 6h3a3 3 0 0 1-3.2 4M12 13v4M8.5 20h7')]),
       el('span', {}, [el('b', {}, ['Community', n ? el('span', { class: 'dot', text: String(n) }) : null]), el('small', { text: sub })]),
       el('i', { 'aria-hidden': 'true', text: '›' })]);
   }
@@ -337,13 +343,13 @@
     var tag = p.kind === 'announcement' ? el('span', { class: 'lic-tag ann', text: 'Announcement' }) : el('span', { class: 'lic-tag win', text: 'Win' });
     var like = el('button', { type: 'button', class: p.liked ? 'on' : '', 'aria-pressed': String(!!p.liked), 'data-like': String(p.id), 'aria-label': p.liked ? 'Unlike' : 'Like',
       text: (p.liked ? '♥ ' : '♡ ') + (p.likes || 0), on: { click: function () { react(p); } } });
-    var cmBtn = el('button', { type: 'button', 'data-cm': String(p.id), 'aria-expanded': String(open), text: '💬 ' + (p.comments || []).length,
-      on: { click: function () { UI.open[p.id] = !UI.open[p.id]; drawView(); } } });
+    var cmBtn = el('button', { type: 'button', 'data-cm': String(p.id), 'aria-expanded': String(open), 'aria-label': (p.comments || []).length + ' comments',
+      on: { click: function () { UI.open[p.id] = !UI.open[p.id]; drawView(); } } }, [ico('M5 5h14v10h-8l-4 4v-4H5z'), String((p.comments || []).length)]);
     var acts = el('div', { class: 'lic-acts' }, [like, cmBtn, p.author.me ? el('button', { type: 'button', class: 'del', text: 'Delete', on: { click: function () { remove({ postId: p.id }, 'Delete your post?'); } } }) : null]);
     var card = el('div', { class: 'lic-card lic-post', 'data-post': String(p.id) }, [
       el('div', { class: 'lic-who' }, [avatar(p.author), el('div', {}, [el('b', {}, [whoName(p.author), p.author.coach ? el('span', { class: 'lic-tag', text: 'Coach' }) : null, tag]), el('small', { text: ago(p.createdAt) })])]),
       p.body ? el('p', { class: 'lic-text', text: p.body }) : null, postImg(p), acts]);
-    if (p.pinned) { card.classList.add('pinned'); card.insertBefore(el('div', { class: 'lic-pin', text: '📌 Pinned' }), card.firstChild); }
+    if (p.pinned) { card.classList.add('pinned'); card.insertBefore(el('div', { class: 'lic-pin' }, [ico('M9 4h6l-1 6 3 3H7l3-3zM12 13v7'), 'Pinned']), card.firstChild); }
     if (open) card.appendChild(comments(p));
     return card;
   }

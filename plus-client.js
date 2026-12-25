@@ -27,6 +27,12 @@
   var EAT_OUT_ON = true;    // Omar 2026-10-15: GO (GYG, KFC, Nando's, Oporto, Subway + lighter orders)
 
   // ── helpers ───────────────────────────────────────────────────────────────────────────────────────────────────────
+  // line icons in the app's own style (2026-12-25): fixed paths, no client text
+  function ico(d) {
+    var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+    [['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true'], ['class', 'lip-ico']].forEach(function (a) { s.setAttribute(a[0], a[1]); });
+    p.setAttribute('d', d); s.appendChild(p); return s;
+  }
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) {
@@ -712,7 +718,7 @@
       el('small', { text: v.p + ' g protein · ' + v.c + ' g carbs · ' + v.f + ' g fat' })];
     if (lite) kids.push(el('small', { class: 'lip-lite', text: '✓ Lighter order: ' + (it[1] - v.k) + ' kcal less than standard' }));
     else if (L) kids.push(el('small', { class: 'lip-lite', text: 'Lighter: ' + L[1] + ' kcal (' + L[5].map(function (x) { return x[0].toLowerCase(); }).join(', ') + ')' }));
-    if (!lite && it[6]) kids.push(el('small', { class: 'lip-tip', text: '💡 ' + it[6] }));
+    if (!lite && it[6]) kids.push(el('small', { class: 'lip-tip', text: 'Tip: ' + it[6] }));
     return el('button', { type: 'button', class: 'lip-opt', on: { click: function () { if (L) { S.detail = { it: it, lite: !!lite }; renderSheet(document.querySelector('.lip-sh')); } else logOut(m, ch, v); } } }, [
       el('span', {}, kids),
       el('span', { class: 'k' }, [String(v.k), el('small', { text: ' kcal' })]),
@@ -836,7 +842,7 @@
       var box = document.getElementById('cv2-nutri'); if (!box || document.getElementById('lip-eo')) return;
       var first = box.querySelector('.cv2-meal'); if (!first || !first.parentNode) return;
       var b = el('button', { type: 'button', class: 'lip-eo', id: 'lip-eo', on: { click: openEatOut } }, [
-        el('span', { class: 'ic', text: '🍽️' }),
+        el('span', { class: 'ic' }, [ico('M7 4v6a2 2 0 0 0 4 0V4M9 12v8M16 4c-2 1-2.5 4-2.5 7H16zM16 4v16')]),
         el('span', {}, [el('b', { text: 'Eating out?' }), el('small', { text: 'Maccas, GYG, KFC, Nando\'s and 16 more: picks that fit this meal' })]),
         el('i', { text: '›' }),
       ]);

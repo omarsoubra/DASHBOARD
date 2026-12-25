@@ -23,6 +23,12 @@
   var KJ = 4.184, KEEP_DAYS = 90;
 
   // ── helpers ────────────────────────────────────────────────────────────────────────────────
+  // line icons in the app's own style (2026-12-25): fixed paths, no client text
+  function ico(d) {
+    var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+    [['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true'], ['class', 'lif-ico']].forEach(function (a) { s.setAttribute(a[0], a[1]); });
+    p.setAttribute('d', d); s.appendChild(p); return s;
+  }
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) {
@@ -439,8 +445,8 @@
     inp.addEventListener('input', function () { S.q = inp.value; clearTimeout(t); t = setTimeout(drawResults, 120); });
     sh.appendChild(el('div', { class: 'lif-search' }, [inp]));
     sh.appendChild(el('div', { class: 'lif-two' }, [
-      el('button', { type: 'button', class: 'lif-btn ghost', id: 'lif-scan', text: '▥ Scan barcode', on: { click: function () { S.view = 'scan'; draw(); } } }),
-      el('button', { type: 'button', class: 'lif-btn ghost', id: 'lif-new', text: '✎ Type a label', on: { click: function () { S.view = 'label'; S.form = { code: '' }; draw(); } } }),
+      el('button', { type: 'button', class: 'lif-btn ghost', id: 'lif-scan', on: { click: function () { S.view = 'scan'; draw(); } } }, [ico('M4 7V5h3M17 5h3v2M20 17v2h-3M7 19H4v-2M8 8.5v7M11 8.5v7M13.5 8.5v7M16 8.5v7'), 'Scan barcode']),
+      el('button', { type: 'button', class: 'lif-btn ghost', id: 'lif-new', on: { click: function () { S.view = 'label'; S.form = { code: '' }; draw(); } } }, [ico('M5 19l1-4L16.5 4.5l3 3L9 18l-4 1zM14.5 6.5l3 3'), 'Type a label']),
     ]));
     sh.appendChild(el('div', { id: 'lif-res' }));
     drawResults();
