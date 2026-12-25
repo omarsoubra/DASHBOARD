@@ -14779,14 +14779,41 @@ window.addEventListener('beforeinstallprompt', (e) => {
   function expectedFor(c) {
     var sum = (_dashboardData || {})[c.storageKey] || {};
     var rd = (sum.weightHistory || []).filter(function (x) { return x && x.kg; }).map(function (x) { return { date: sydDate(x.ts), kg: Number(x.kg) }; });
-    return loadExpected(c.storageKey).then(function (exp) { return exp ? { exp: exp, r: expectedEval(exp, rd, sydDate(Date.now())) } : null; });
+    return loadExpected(c.storageKey).then(function (exp) {
+      if (!exp) return null;
+      var r = expectedEval(exp, rd, sydDate(Date.now())), day = r.day, off;
+      // When the comparison can't be trusted, say why instead of giving a verdict (expectedEval stays the mirror of
+      // expected_weight.py): block finished, plan starting from a weight they weren't, or the first week (mostly water).
+      if (/^(on_track|behind|ahead)$/.test(r.status)) {
+        if (day >= exp.curve.length) r = Object.assign({}, r, { status: 'block_over' });
+        else if ((off = startOff(exp, rd))) r = Object.assign({}, r, { status: 'start_off', off: off });
+        else if (day < 7) r = Object.assign({}, r, { status: 'early' });
+        if (!/^(on_track|behind|ahead)$/.test(r.status)) { delete r.projected_end_kg; delete r.est_tdee; }
+      }
+      return { exp: exp, r: r };
+    });
   }
+  // Their first weigh-ins (3 days before the start to day 10) against the plan line on that day: more than 1.5 kg out means
+  // the start weight on record is wrong. Returns { said, was } or null.
+  function startOff(exp, rd) {
+    var a = rd.map(function (x) { return [dayDiff(x.date, exp.start_date), x.kg]; }).filter(function (x) { return x[0] >= -3 && x[0] <= 10; }).sort(function (x, y) { return x[0] - y[0]; });
+    if (!a.length) return null;
+    var w = a[0][1], at = exp.curve[Math.max(0, a[0][0])];
+    return Math.abs(w - at) > 1.5 ? { said: exp.start_weight, was: w } : null;
+  }
+  function startOffFor(key, exp) {
+    var sum = (_dashboardData || {})[key] || {};
+    return exp && exp.curve ? startOff(exp, (sum.weightHistory || []).filter(function (x) { return x && x.kg; }).map(function (x) { return { date: sydDate(x.ts), kg: Number(x.kg) }; })) : null;
+  }
+  var EXP_WHY = { block_over: ['Block finished', 'The block this plan line belongs to is over'], early: ['First week', 'Too early to compare: first-week changes are mostly water'],
+    start_off: ['Check start weight', 'The start weight on record does not match their first weigh-in'] };
   var EXP_CHIP = { on_track: ['green', 'On track'], behind: ['amber', 'Behind'], ahead: ['blue', 'Ahead'] };
   function expectedHtml(x, compact) {
     if (!x) return compact ? '' : '<span class="v2-muted" title="No plan weight curve for this client yet">—</span>';
     var r = x.r;
     if (r.status === 'not_started') return '<span class="v2-muted">starts ' + esc(x.exp.start_date) + '</span>';
     if (r.status === 'no_recent_weighins') return compact ? '<span class="v2-muted" title="Needs 2 weigh-ins in 14 days to compare with the plan">no recent weigh-ins</span>' : '<span class="v2-muted">exp ' + r.expected_kg.toFixed(1) + 'kg · no recent weigh-ins</span>';
+    if (EXP_WHY[r.status]) return '<span class="v2-chip ' + (r.status === 'start_off' ? 'amber' : 'grey') + '" title="' + EXP_WHY[r.status][1] + '">' + EXP_WHY[r.status][0] + '</span>';
     var ch = EXP_CHIP[r.status] || ['grey', r.status], sign = r.gap_kg > 0 ? '+' : '';
     if (compact) return '<span class="v2-chip ' + ch[0] + '" title="Plan says ' + r.expected_kg.toFixed(1) + ' kg, their trend is ' + r.actual_kg.toFixed(1) + ' kg">' + (r.status === 'on_track' ? 'On plan' : Math.abs(r.gap_kg).toFixed(1) + ' kg ' + (r.status === 'behind' ? 'behind' : 'ahead')) + '</span>';
     var s = 'exp ' + r.expected_kg.toFixed(1) + ' · act ' + r.actual_kg.toFixed(1) + ' <span class="v2-chip ' + ch[0] + '">' + ch[1] + ' ' + sign + r.gap_kg.toFixed(1) + 'kg</span>';
@@ -14797,6 +14824,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
     if (!x) return '<span class="v2-muted" title="No plan weight curve for this client yet">—</span>';
     var r = x.r, ch = EXP_CHIP[r.status];
     if (r.status === 'not_started') return '<span class="v2-muted">starts ' + esc(x.exp.start_date) + '</span>';
+    if (EXP_WHY[r.status] && r.status !== 'early') return '<span class="v2-chip ' + (r.status === 'start_off' ? 'amber' : 'grey') + '" title="' + EXP_WHY[r.status][1] + '">' + EXP_WHY[r.status][0] + '</span>';
     return r.expected_kg.toFixed(1) + ' kg' + (ch ? ' <span class="v2-chip ' + ch[0] + '">' + ch[1] + (r.status === 'on_track' ? '' : ' ' + Math.abs(r.gap_kg).toFixed(1)) + '</span>' : '');
   }
   function fillExpected(root) {
@@ -14806,7 +14834,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
       expectedFor(c).then(function (x) { if (el.isConnected) el.innerHTML = el.hasAttribute('data-exp-tile') ? expectedTile(x) : expectedHtml(x, el.hasAttribute('data-exp-compact')); });
     });
   }
-  window.LI_EXPECTED = { load: loadExpected, evaluate: expectedEval, forClient: expectedFor };
+  window.LI_EXPECTED = { load: loadExpected, evaluate: expectedEval, forClient: expectedFor, startOff: startOffFor };
 
   function quickStats(c) {
     var r = rosterRow(c);
@@ -14883,13 +14911,13 @@ window.addEventListener('beforeinstallprompt', (e) => {
   function goingView(c, x, W) {
     var sum = (_dashboardData || {})[c.storageKey] || {}, today = sydDate(Date.now()), by = {};
     (sum.weightHistory || []).forEach(function (w) { if (w && w.kg) { var d = sydDate(w.ts); (by[d] = by[d] || []).push(Number(w.kg)); } });
-    var from = x ? x.exp.start_date : null, days = Object.keys(by).sort().filter(function (d) { return d <= today && dayDiff(today, d) <= 112 && (!from || dayDiff(d, from) >= -3); });
+    var from = x && x.r.status !== 'block_over' ? x.exp.start_date : null, days = Object.keys(by).sort().filter(function (d) { return d <= today && dayDiff(today, d) <= 112 && (!from || dayDiff(d, from) >= -3); });
     if (!days.length) return '<div class="v2-going-h"><b>No weigh-ins yet</b><span>Their line starts with the first one.</span></div>';
     var ema = null, last = null, pts = days.map(function (d) {
       var v = by[d].slice().sort(function (a, b) { return a - b; }), n = v.length, m = n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
       ema = ema === null ? m : ema + (1 - Math.pow(0.75, Math.max(1, dayDiff(d, last)))) * (m - ema); last = d; return { d: d, kg: m, e: ema };
     });
-    var plan = x && x.r.status !== 'not_started' ? x.exp.curve : null, d0 = plan ? from : days[0], end = plan ? Math.min(plan.length - 1, Math.max(14, dayDiff(today, d0) + 21)) : Math.max(7, dayDiff(today, d0));
+    var plan = x && !/^(not_started|block_over)$/.test(x.r.status) ? x.exp.curve : null, d0 = plan ? from : days[0], end = plan ? Math.min(plan.length - 1, Math.max(14, dayDiff(today, d0) + 21)) : Math.max(7, dayDiff(today, d0));
     if (days[0] < d0) d0 = days[0];
     var shift = plan ? dayDiff(from, d0) : 0, span = end + shift, all = pts.map(function (p) { return p.kg; });
     if (plan) for (var i = 0; i <= end; i += 1) all.push(plan[i]);
@@ -14914,7 +14942,11 @@ window.addEventListener('beforeinstallprompt', (e) => {
       sub = r.actual_kg.toFixed(1) + ' kg now, plan says ' + r.expected_kg.toFixed(1) + ' kg' + (r.projected_end_kg != null ? ' · on course for ' + r.projected_end_kg.toFixed(1) + ' kg at the end (plan ' + r.plan_end_kg.toFixed(1) + ') · burning about ' + r.est_tdee.toLocaleString('en-AU') + ' kcal a day (plan assumed ' + Math.round(x.exp.tdee0).toLocaleString('en-AU') + ')' : '');
     } else {
       var lastP = pts[pts.length - 1], old = dayDiff(today, lastP.d);
-      head = lastP.kg.toFixed(1) + ' kg'; sub = (old <= 0 ? 'Weighed today' : 'Last weighed ' + old + ' day' + (old === 1 ? '' : 's') + ' ago') + (plan ? ' · plan says ' + r.expected_kg.toFixed(1) + ' kg. Needs 2 weigh-ins in 14 days to compare.' : ' · no plan line for this client yet');
+      head = lastP.kg.toFixed(1) + ' kg'; sub = (old <= 0 ? 'Weighed today' : 'Last weighed ' + old + ' day' + (old === 1 ? '' : 's') + ' ago') + (
+        r && r.status === 'start_off' ? '. The plan line starts at ' + Number(r.off.said).toFixed(1) + ' kg, but they weighed ' + Number(r.off.was).toFixed(1) + ' kg that week. Fix the start weight to compare.' :
+        r && r.status === 'early' ? '. First week: too early to compare, the change is mostly water.' :
+        r && r.status === 'block_over' ? '. Their plan line has finished, so there is nothing to compare with.' :
+        plan ? ' · plan says ' + r.expected_kg.toFixed(1) + ' kg. Needs 2 weigh-ins in 14 days to compare.' : ' · no plan line for this client yet');
     }
     return '<div class="v2-going-h ' + tone + '"><b>' + esc(head) + '</b><span>' + esc(sub) + '</span></div>' +
       '<svg class="v2-going-c" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc('Weight chart. ' + head + '. ' + sub) + '">' + g + '</svg>' +
@@ -15800,7 +15832,8 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
           ch == null ? 'No weigh-in the week before to compare with.' : flat && d.goal ? 'Not moving. Their goal is to ' + (d.goal === 'lose' ? 'lose' : 'gain') + '.' : toward === false ? 'That is the wrong direction for a client trying to ' + (d.goal === 'lose' ? 'lose' : 'gain') + '.' : '');
         var pl = d.plan, pAt = function (day) { if (!pl || !pl.start_date || !Array.isArray(pl.curve)) return null; var n = diffDays(day, pl.start_date), v = n >= 0 && n < pl.curve.length ? Number(pl.curve[n]) : NaN; return isFinite(v) && v > 0 ? v : null; };
         var pv = []; if (end) for (var i = 0; i < 7; i++) { var x = pAt(addDays(end, -i)); if (x != null) pv.push(x); }
-        if (pv.length) {
+        if (pv.length && pl.startOff) add('Weight', 'info', 'Start weight looks wrong', 'On record ' + kg(Number(pl.startOff.said)) + ' kg, first weigh-in ' + kg(Number(pl.startOff.was)) + ' kg, so the plan line is off.');
+        else if (pv.length) {
           var pa = pv.reduce(function (a, b) { return a + b; }, 0) / pv.length, off = wt.avg - pa, bad = d.goal === 'lose' ? off > 0.7 : d.goal === 'gain' ? off < -0.7 : Math.abs(off) > 1;
           add('Weight', Math.abs(off) < 0.5 ? 'good' : bad ? 'watch' : 'info', Math.abs(off) < 0.05 ? 'Right on the plan (' + kg(pa) + ' kg)' : kg(Math.abs(off)) + ' kg ' + (off > 0 ? 'above' : 'below') + ' where the plan has them (' + kg(pa) + ' kg)', bad ? 'Behind the plan.' : '');
         }
@@ -15913,7 +15946,7 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       safe(fx ? fx.load(key, back) : null), safe(fx ? fx.expected(key) : null),
     ]).then(function (res) {
       var wk = res[0] && res[0].ok !== false && res[0].available !== false ? res[0] : null;
-      return { name: c.displayName || key, goal: goal, week: wk, lifts: res[1], food: res[2], plan: res[3], ci: ci, prev: prev, prevReply: prevReply, agent: ag && Array.isArray(ag.for_coach) ? ag.for_coach : [] };
+      return { name: c.displayName || key, goal: goal, week: wk, lifts: res[1], food: res[2], plan: res[3] && window.LI_EXPECTED ? Object.assign({}, res[3], { startOff: LI_EXPECTED.startOff(key, res[3]) }) : res[3], ci: ci, prev: prev, prevReply: prevReply, agent: ag && Array.isArray(ag.for_coach) ? ag.for_coach : [] };
     });
   }
 

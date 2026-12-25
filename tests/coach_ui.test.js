@@ -1612,6 +1612,17 @@ const knownBug = (name, holds, detail) => {
         const go1 = await ev(`(function () { var e = document.querySelector('.v2-going'); return { t: e.innerText, wi: e.querySelectorAll('circle.wi').length, plan: !!e.querySelector('path.pl'), tr: !!e.querySelector('path.tr') }; })()`);
         t('Overview opens with weight against the plan: a verdict, their weigh-ins, their line and the plan line', go1.wi >= 3 && go1.plan && go1.tr && !/No weigh-ins/.test(go1.t) && /(On track|behind the plan|ahead of the plan)/.test(go1.t), go1);
         t('"Plan says today" knows about their weigh-ins (it read none before 2026-12-25)', /\d kg/.test(await txt('#v2-cl-detail .v2-cd-stats [data-exp-tile]')) && !/no recent/.test(await txt('#v2-cl-detail .v2-cd-stats')), await txt('#v2-cl-detail .v2-cd-stats'));
+        // a verdict only when the plan line can be trusted (2026-12-25)
+        const guard = await ev(`(async function () {
+          var c = findClientForTest('priya_n'), sum = _dashboardData.priya_n, keep = sum.weightHistory, exp = await LI_EXPECTED.load('priya_n'), sd = exp.start_date, cv = exp.curve, out = {};
+          var at = function (off, kg) { return { ts: new Date(Date.parse(sd + 'T02:00:00Z') + off * 864e5).toISOString(), kg: kg }; }, st = async function () { return (await LI_EXPECTED.forClient(c)).r; };
+          out.normal = (await st()).status;
+          sum.weightHistory = keep.concat([at(1, exp.start_weight + 3.7)]); var r = await st(); out.off = [r.status, r.off && r.off.said, r.est_tdee];
+          sum.weightHistory = keep.concat([at(1, exp.start_weight - 0.9)]); out.near = (await st()).status;
+          sum.weightHistory = keep; exp.curve = cv.slice(0, 40); r = await st(); out.over = [r.status, r.projected_end_kg]; exp.curve = cv;
+          exp.start_date = new Date(Date.now() - 4 * 864e5).toISOString().slice(0, 10); sum.weightHistory = [{ ts: new Date(Date.now() - 3 * 864e5).toISOString(), kg: exp.start_weight }, { ts: new Date().toISOString(), kg: exp.start_weight - 0.2 }]; out.early = (await st()).status;
+          exp.start_date = sd; sum.weightHistory = keep; return out; })()`.replace("findClientForTest('priya_n')", "COACH.clients.filter(function (x) { return x.storageKey === 'priya_n'; })[0]"));
+        t('no verdict when the plan line can\'t be trusted: wrong start weight, finished block, first week', /^(on_track|behind|ahead)$/.test(guard.normal) && guard.off[0] === 'start_off' && guard.off[2] == null && /^(on_track|behind|ahead)$/.test(guard.near) && guard.over[0] === 'block_over' && guard.over[1] == null && guard.early === 'early', guard);
         await go('#/clients/jonah_r/account', 700);
         const c2 = await txt('#v2-cl-detail .v2-pay-card');
         t('Account tab: ended plan shows the end date and $600', !!c2 && /Ends/.test(c2) && /\$600/.test(c2) && /Ended/.test(c2), c2);
