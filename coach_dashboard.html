@@ -14612,7 +14612,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   function trendHtml(t) {
     if (t === null) return '<span class="v2-muted">—</span>';
     var cls = t > 0.15 ? 'up' : t < -0.15 ? 'down' : 'flat', arr = t > 0.15 ? '▲' : t < -0.15 ? '▼' : '·';
-    return '<span class="v2-trend ' + cls + '">' + arr + ' ' + Math.abs(t).toFixed(2) + 'kg</span>';
+    return '<span class="v2-trend ' + cls + '">' + arr + ' ' + Math.abs(t).toFixed(1) + ' kg</span>';
   }
   function ciHtml(r) {
     if (r.dsc === null) return '<span class="v2-muted">—</span>';
@@ -14661,9 +14661,9 @@ window.addEventListener('beforeinstallprompt', (e) => {
       var c = r.c, k = esc(c.storageKey);
       return '<div class="v2-cl-row" role="row" tabindex="0" data-key="' + k + '">' +
         '<span class="c-name"><b>' + esc(c.displayName) + '</b><small>' + esc(c.programType || '') + '</small></span>' +
-        '<span class="c-status"><span class="v2-chip ' + (LC_CHIP[r.lifecycle] || 'grey') + '">' + esc(r.lifecycle) + '</span>' +
+        '<span class="c-status">' + (r.lifecycle === 'active' ? '' : '<span class="v2-chip ' + (LC_CHIP[r.lifecycle] || 'grey') + '">' + esc(r.lifecycle) + '</span>') +
           (c.isPaused ? '' : '<span class="v2-chip ' + STATUS_CHIP[r.statusLabel] + '">' + esc(r.statusLabel) + '</span>') + '</span>' +
-        '<span class="c-wt"><b>' + (r.cur === null ? '<span class="v2-muted">—</span>' : esc(r.cur) + 'kg') + '</b>' + trendHtml(r.trend) +
+        '<span class="c-wt"><b>' + (r.cur === null ? '<span class="v2-muted">—</span>' : esc(r.cur) + ' kg') + '</b>' + trendHtml(r.trend) +
           '<small class="v2-exp" data-exp-key="' + k + '" data-exp-compact></small></span>' +
         '<span class="c-adh"><i>Adherence </i>' + (r.adh != null ? r.adh + '%' : '<span class="v2-muted">—</span>') + '</span>' +
         '<span class="c-ci"><i>Check-in </i>' + ciHtml(r) + '</span>' +
@@ -14777,7 +14777,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
     return res;
   }
   function expectedFor(c) {
-    var sum = (window._dashboardData || {})[c.storageKey] || {};
+    var sum = (_dashboardData || {})[c.storageKey] || {};
     var rd = (sum.weightHistory || []).filter(function (x) { return x && x.kg; }).map(function (x) { return { date: sydDate(x.ts), kg: Number(x.kg) }; });
     return loadExpected(c.storageKey).then(function (exp) { return exp ? { exp: exp, r: expectedEval(exp, rd, sydDate(Date.now())) } : null; });
   }
@@ -14786,17 +14786,24 @@ window.addEventListener('beforeinstallprompt', (e) => {
     if (!x) return compact ? '' : '<span class="v2-muted" title="No plan weight curve for this client yet">—</span>';
     var r = x.r;
     if (r.status === 'not_started') return '<span class="v2-muted">starts ' + esc(x.exp.start_date) + '</span>';
-    if (r.status === 'no_recent_weighins') return '<span class="v2-muted">exp ' + r.expected_kg.toFixed(1) + 'kg · no recent weigh-ins</span>';
+    if (r.status === 'no_recent_weighins') return compact ? '<span class="v2-muted" title="Needs 2 weigh-ins in 14 days to compare with the plan">no recent weigh-ins</span>' : '<span class="v2-muted">exp ' + r.expected_kg.toFixed(1) + 'kg · no recent weigh-ins</span>';
     var ch = EXP_CHIP[r.status] || ['grey', r.status], sign = r.gap_kg > 0 ? '+' : '';
+    if (compact) return '<span class="v2-chip ' + ch[0] + '" title="Plan says ' + r.expected_kg.toFixed(1) + ' kg, their trend is ' + r.actual_kg.toFixed(1) + ' kg">' + (r.status === 'on_track' ? 'On plan' : Math.abs(r.gap_kg).toFixed(1) + ' kg ' + (r.status === 'behind' ? 'behind' : 'ahead')) + '</span>';
     var s = 'exp ' + r.expected_kg.toFixed(1) + ' · act ' + r.actual_kg.toFixed(1) + ' <span class="v2-chip ' + ch[0] + '">' + ch[1] + ' ' + sign + r.gap_kg.toFixed(1) + 'kg</span>';
     if (!compact && r.projected_end_kg != null) s += '<br><small class="v2-muted">real burn ~' + r.est_tdee + ' kcal (plan ' + x.exp.tdee0 + ') · on course for ' + r.projected_end_kg + 'kg vs plan ' + r.plan_end_kg.toFixed(1) + 'kg</small>';
     return s;
+  }
+  function expectedTile(x) {
+    if (!x) return '<span class="v2-muted" title="No plan weight curve for this client yet">—</span>';
+    var r = x.r, ch = EXP_CHIP[r.status];
+    if (r.status === 'not_started') return '<span class="v2-muted">starts ' + esc(x.exp.start_date) + '</span>';
+    return r.expected_kg.toFixed(1) + ' kg' + (ch ? ' <span class="v2-chip ' + ch[0] + '">' + ch[1] + (r.status === 'on_track' ? '' : ' ' + Math.abs(r.gap_kg).toFixed(1)) + '</span>' : '');
   }
   function fillExpected(root) {
     (root || document).querySelectorAll('[data-exp-key]').forEach(function (el) {
       var key = el.getAttribute('data-exp-key'), c = (COACH.clients || []).find(function (x) { return x.storageKey === key; });
       if (!c) return;
-      expectedFor(c).then(function (x) { if (el.isConnected) el.innerHTML = expectedHtml(x, el.hasAttribute('data-exp-compact')); });
+      expectedFor(c).then(function (x) { if (el.isConnected) el.innerHTML = el.hasAttribute('data-exp-tile') ? expectedTile(x) : expectedHtml(x, el.hasAttribute('data-exp-compact')); });
     });
   }
   window.LI_EXPECTED = { load: loadExpected, evaluate: expectedEval, forClient: expectedFor };
@@ -14806,8 +14813,8 @@ window.addEventListener('beforeinstallprompt', (e) => {
     var item = function (lbl, val) { return '<div class="v2-cd-stat"><span>' + lbl + '</span><b>' + val + '</b></div>'; };
     setTimeout(function () { fillExpected(document.querySelector('.v2-cd-stats')); }, 0);
     return '<div class="v2-cd-stats">' +
-      item('Weight', r.cur === null ? '<span class="v2-muted">—</span>' : esc(r.cur) + 'kg') +
-      item('Expected today', '<span data-exp-key="' + esc(c.storageKey) + '"><span class="v2-muted">…</span></span>') +
+      item('Weight', r.cur === null ? '<span class="v2-muted">—</span>' : esc(r.cur) + ' kg') +
+      item('Plan says today', '<span data-exp-key="' + esc(c.storageKey) + '" data-exp-tile><span class="v2-muted">…</span></span>') +
       item('14-day trend', trendHtml(r.trend)) +
       item('<span title="Share of the last 7 days with a workout or meals logged in the app">App logging · 7 days</span>', r.adh != null ? r.adh + '%' : '<span class="v2-muted">—</span>') +
       item('Last check-in', ciHtml(r)) + item('Last review', revHtml(r)) +
@@ -14865,9 +14872,62 @@ window.addEventListener('beforeinstallprompt', (e) => {
       }
       case 'history': return _cd3PanelHistory(c);
       case 'overview':
-      default: return _cd3PanelOverview(c, sum, m30);
+      default: return _cd3PanelOverview(c, sum, m30).replace('<div class="cd3-col-left">', function (m) { return m + goingCard(c); });
     }
   }
+  // ── HOW THEY'RE GOING (2026-12-25): first thing on a client's page. Weigh-ins, their smoothed line and the plan's line. ──
+  function goingCard(c) {
+    setTimeout(function () { fillGoing(c.storageKey); }, 0);
+    return '<div class="cd3-card v2-going"><div class="cd3-card-h">Weight against the plan</div><div data-going-key="' + esc(c.storageKey) + '"><div class="cd3-empty">Loading…</div></div></div>';
+  }
+  function goingView(c, x, W) {
+    var sum = (_dashboardData || {})[c.storageKey] || {}, today = sydDate(Date.now()), by = {};
+    (sum.weightHistory || []).forEach(function (w) { if (w && w.kg) { var d = sydDate(w.ts); (by[d] = by[d] || []).push(Number(w.kg)); } });
+    var from = x ? x.exp.start_date : null, days = Object.keys(by).sort().filter(function (d) { return d <= today && dayDiff(today, d) <= 112 && (!from || dayDiff(d, from) >= -3); });
+    if (!days.length) return '<div class="v2-going-h"><b>No weigh-ins yet</b><span>Their line starts with the first one.</span></div>';
+    var ema = null, last = null, pts = days.map(function (d) {
+      var v = by[d].slice().sort(function (a, b) { return a - b; }), n = v.length, m = n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+      ema = ema === null ? m : ema + (1 - Math.pow(0.75, Math.max(1, dayDiff(d, last)))) * (m - ema); last = d; return { d: d, kg: m, e: ema };
+    });
+    var plan = x && x.r.status !== 'not_started' ? x.exp.curve : null, d0 = plan ? from : days[0], end = plan ? Math.min(plan.length - 1, Math.max(14, dayDiff(today, d0) + 21)) : Math.max(7, dayDiff(today, d0));
+    if (days[0] < d0) d0 = days[0];
+    var shift = plan ? dayDiff(from, d0) : 0, span = end + shift, all = pts.map(function (p) { return p.kg; });
+    if (plan) for (var i = 0; i <= end; i += 1) all.push(plan[i]);
+    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), mid = (hi + lo) / 2; if (hi - lo < 2) { lo = mid - 1; hi = mid + 1; }     // at least a 2 kg window, so a steady week looks steady
+    var pad = (hi - lo) * 0.12; lo -= pad; hi += pad;
+    var H = 190, L = 40, X = function (n) { return (L + n / span * (W - L - 8)).toFixed(1); }, Y = function (kg) { return (10 + (hi - kg) / (hi - lo) * (H - 36)).toFixed(1); };
+    var path = function (a) { return a.map(function (q, n) { return (n ? 'L' : 'M') + q[0] + ' ' + q[1]; }).join(''); };
+    var short = function (d) { try { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' }); } catch (e) { return d; } };
+    var addD = function (d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); };
+    var ticks = [hi - pad, (hi + lo) / 2, lo + pad], g = '';
+    ticks.forEach(function (t) { g += '<line x1="' + L + '" x2="' + (W - 8) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="gr"/><text x="0" y="' + (Number(Y(t)) + 4) + '">' + t.toFixed(1) + '</text>'; });
+    var tn = dayDiff(today, d0);
+    g += '<line x1="' + X(tn) + '" x2="' + X(tn) + '" y1="8" y2="' + (H - 24) + '" class="td"/>';
+    [[0, 'start'], [tn, 'middle'], [span, 'end']].forEach(function (t) { if (t[1] !== 'middle' || (tn > span * .15 && tn < span * .85)) g += '<text x="' + X(t[0]) + '" y="' + (H - 6) + '" text-anchor="' + t[1] + '">' + (t[1] === 'middle' ? 'Today' : esc(short(addD(d0, t[0])))) + '</text>'; });
+    if (plan) g += '<path class="pl" d="' + path(plan.slice(0, end + 1).map(function (kg, n) { return [X(n + shift), Y(kg)]; })) + '"/>';
+    pts.forEach(function (q) { g += '<circle class="wi" r="2.5" cx="' + X(dayDiff(q.d, d0)) + '" cy="' + Y(q.kg) + '"><title>' + esc(short(q.d)) + ': ' + q.kg.toFixed(1) + ' kg</title></circle>'; });
+    if (pts.length > 1) g += '<path class="tr" d="' + path(pts.map(function (q) { return [X(dayDiff(q.d, d0)), Y(q.e)]; })) + '"/>';
+    var r = x && x.r, head, sub, tone = '';
+    if (r && /^(on_track|behind|ahead)$/.test(r.status)) {
+      head = r.status === 'on_track' ? 'On track' : Math.abs(r.gap_kg).toFixed(1) + ' kg ' + (r.status === 'behind' ? 'behind the plan' : 'ahead of the plan');
+      tone = r.status === 'on_track' ? 'ok' : r.status === 'behind' ? 'warn' : 'info';
+      sub = r.actual_kg.toFixed(1) + ' kg now, plan says ' + r.expected_kg.toFixed(1) + ' kg' + (r.projected_end_kg != null ? ' · on course for ' + r.projected_end_kg.toFixed(1) + ' kg at the end (plan ' + r.plan_end_kg.toFixed(1) + ') · burning about ' + r.est_tdee.toLocaleString('en-AU') + ' kcal a day (plan assumed ' + Math.round(x.exp.tdee0).toLocaleString('en-AU') + ')' : '');
+    } else {
+      var lastP = pts[pts.length - 1], old = dayDiff(today, lastP.d);
+      head = lastP.kg.toFixed(1) + ' kg'; sub = (old <= 0 ? 'Weighed today' : 'Last weighed ' + old + ' day' + (old === 1 ? '' : 's') + ' ago') + (plan ? ' · plan says ' + r.expected_kg.toFixed(1) + ' kg. Needs 2 weigh-ins in 14 days to compare.' : ' · no plan line for this client yet');
+    }
+    return '<div class="v2-going-h ' + tone + '"><b>' + esc(head) + '</b><span>' + esc(sub) + '</span></div>' +
+      '<svg class="v2-going-c" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc('Weight chart. ' + head + '. ' + sub) + '">' + g + '</svg>' +
+      '<div class="v2-going-l"><span><i class="tr"></i>Their trend</span><span><i class="wi"></i>Weigh-ins</span>' + (plan ? '<span><i class="pl"></i>Plan</span>' : '') + '</div>';
+  }
+  function fillGoing(key) {
+    var c = findClient(key), el = document.querySelector('[data-going-key="' + key + '"]'); if (!c || !el) return;
+    var put = function (x) { el = document.querySelector('[data-going-key="' + key + '"]'); if (el) { el.innerHTML = goingView(c, x, Math.max(260, Math.floor(el.clientWidth) || 560)); el.dataset.w = el.clientWidth; } };
+    expectedFor(c).then(put, function () { put(null); });
+  }
+  window.addEventListener('resize', function () {
+    clearTimeout(fillGoing.t); fillGoing.t = setTimeout(function () { var el = document.querySelector('[data-going-key]'); if (el && String(el.clientWidth) !== el.dataset.w) fillGoing(el.dataset.goingKey); }, 150);
+  });
   function detailHtml(c, tab) {
     var key = c.storageKey, k = esc(key), sum = _dashboardData[key] || {};
     var m30 = build30DayMetrics(sum);
@@ -14877,7 +14937,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
       '<div class="v2-cd-top"><a class="v2-back" href="#/clients">← Clients</a></div>' +
       _cd3AccessWarn(c) +
       '<div class="v2-cd-head"><div class="v2-cd-id">' +
-        '<div class="v2-cd-name"><h1>' + esc(c.displayName || key) + '</h1><div class="cd3-chips">' + _cd3LifecycleChip(c) + _cd3WeekBadge(c) + _cd3AccessChip(c) + '</div></div>' +
+        '<div class="v2-cd-name"><h1>' + esc(c.displayName || key) + '</h1><div class="cd3-chips">' + (_lifecycleLabel(c) === 'active' ? '' : _cd3LifecycleChip(c)) + _cd3WeekBadge(c) + _cd3AccessChip(c) + '</div></div>' +
         '<div class="v2-cd-meta">' + _cd3MetaRow(c, sum) + '</div></div>' +
         '<div class="v2-cd-actions">' +
           (canOpen ? '<a class="v2-btn" href="' + esc(_coachViewUrl(c)) + '" target="_blank" rel="opener" onclick="return _coachViewOpen(this,\'' + k + '\')" title="Read only: every phase open, their Home and Community as they see them, nothing is saved or sent to the client">View plan ↗</a>'
@@ -14890,11 +14950,12 @@ window.addEventListener('beforeinstallprompt', (e) => {
               '<button class="cd3-more-item" onclick="openReviewModal(\'' + k + '\');_cd3CloseMoreMenus()">Log review</button>' +
             '</div></div></div></div>' +
       quickStats(c) +
-      '<div class="v2-cd-cvbar">' + [['strength', 'Strength'], ['compare', 'Compare check-ins'], ['trends', 'Trends']].map(function (v) {
-        return '<a class="v2-btn sm" data-cv="' + v[0] + '" href="' + base + '/' + v[0] + '">' + v[1] + '</a>'; }).join('') + '</div>' +
+      '<div class="v2-cd-nav">' +
       '<nav class="v2-cd-tabs" role="tablist">' + TABS.map(function (t) {
         return '<a role="tab" class="v2-cd-tab' + (t[0] === tab ? ' active' : '') + '" aria-selected="' + (t[0] === tab) + '" href="' +
           (t[0] === 'overview' ? base : base + '/' + t[0]) + '">' + t[1] + '</a>'; }).join('') + '</nav>' +
+      '<div class="v2-cd-cvbar">' + [['strength', 'Strength'], ['compare', 'Compare check-ins'], ['trends', 'Trends']].map(function (v) {
+        return '<a class="v2-btn sm" data-cv="' + v[0] + '" href="' + base + '/' + v[0] + '">' + v[1] + '</a>'; }).join('') + '</div>' + '</div>' +
       '<div class="cd3-tabpanel v2-cd-body" role="tabpanel" data-tab="' + ENGINE[tab] + '">' + tabBody(tab, c, sum, m30) + '</div>' +
     '</div>';
   }
@@ -16012,7 +16073,6 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     '<header class="v2-pagehead"><div><h1>Check-ins</h1><p id="v2-ci-sub">—</p></div>' +
       '<div class="v2-head-actions"><div class="v2-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' +
       '<input id="v2-ci-search" type="search" placeholder="Search client…" autocomplete="off" aria-label="Search check-ins by client"/></div></div></header>' +
-    '<div class="v2-ci-strip" id="v2-ci-strip"></div>' +
     '<div class="v2-ci-tabs" id="v2-ci-tabs" role="tablist"></div>' +
     '<div class="v2-card v2-ci-list" id="v2-ci-rows"></div>';
   var searchEl = $('v2-ci-search');
@@ -16095,9 +16155,10 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
       var decPal = AP_DECISION_PALETTE[ap.dec.status] || { icon: 'ℹ', label: ap.dec.status };
       var prev = _apPrevCheckIn(r.sum, ci.timestamp);
       var wd = (wt != null && prev && prev.weightKg != null) ? (wt - prev.weightKg) : null;
-      chips = '<span class="v2-chip ' + (PRI[ap.priority] || 'grey') + '">' + esc(AP_PRIORITY_LABEL[ap.priority]) + '</span>' +
-              '<span class="v2-chip ' + (DEC[ap.dec.status] || 'grey') + ' outline">' + esc(decPal.icon + ' ' + decPal.label) + '</span>' +
-              '<span class="ci-conf">Conf: ' + esc(ap.dec.confidence) + '</span>';
+      // one status per row: the verdict, with the engine's own call and confidence on hover
+      var PLAIN = { NEEDS_ATTENTION: 'Needs attention', REVIEW: 'Review', GREEN: 'On track' };
+      chips = '<span class="v2-chip ' + (PRI[ap.priority] || 'grey') + '" title="' + esc(decPal.label + ' · confidence ' + String(ap.dec.confidence || '').toLowerCase()) + '">' + esc(PLAIN[ap.priority] || AP_PRIORITY_LABEL[ap.priority]) + '</span>' +
+              (ap.dec.status === 'INSUFFICIENT_DATA' ? '<span class="v2-chip grey">Not enough data</span>' : '');
       wtLine = (wt != null ? '<b>' + esc(wt) + 'kg</b>' : mute()) + ' <span class="ci-sub">Δwk ' + (wd === null ? '—' : (wd > 0 ? '+' : '') + wd.toFixed(1) + 'kg') + '</span>';
       summary = esc(ap.reason || '');
     } else {
@@ -16125,10 +16186,6 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
   function renderQueue() {
     var q = queue(), n = q.counts;
     $('v2-ci-sub').textContent = n.new + ' new · ' + n.reviewed + ' reviewed · ' + n.overdue + ' overdue · ' + n.historical + ' historical';
-    $('v2-ci-strip').innerHTML = TABS.map(function (t) {
-      return '<button type="button" class="v2-ci-stat' + (t[0] === S.tab ? ' active' : '') + '" data-tab="' + t[0] + '">' +
-        '<span class="v2-dot ' + STATE_CHIP[t[0]][0] + '"></span><span class="lbl">' + t[1] + '</span><b>' + n[t[0]] + '</b></button>';
-    }).join('');
     $('v2-ci-tabs').innerHTML = TABS.map(function (t) {
       return '<button type="button" role="tab" class="v2-ci-tab' + (t[0] === S.tab ? ' active' : '') + '" aria-selected="' + (t[0] === S.tab) + '" data-tab="' + t[0] + '">' +
         t[1] + '<span class="cnt">' + n[t[0]] + '</span></button>';
@@ -17440,13 +17497,13 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     var tasks = [];
     onb.forEach(function (c) {
       var k = c.storageKey;
-      if (_isAccessActive(c) && !_linkCacheGet(k)) tasks.push([c, 'No access link saved on this device', 'generate', 'Generate link…']);
       if (!_isAccessActive(c)) tasks.push([c, 'Access is ' + c.accessStatus, 'edit', 'Access controls']);
       if (c.programMissing) tasks.push([c, 'Program file missing from the registry', 'edit', 'Edit client']);
       if (intakes.state === 'ok' && !linkedKeys[k]) tasks.push([c, 'No baseline intake linked', 'baseline', 'Link baseline']);
     });
     missing.filter(function (c) { return !_isOnboardingClient(c); }).forEach(function (c) { tasks.push([c, 'Program file missing from the registry', 'edit', 'Edit client']); });
     $('v2-o-tasks-sub').textContent = tasks.length + ' open' + (intakes.state !== 'ok' ? ' · baseline check waits for intakes' : '');
+    $('v2-o-tasks').closest('section').hidden = !tasks.length;
     $('v2-o-tasks').innerHTML = !tasks.length ? '<div class="v2-empty">No setup tasks.</div>' : tasks.map(function (t) {
       return '<div class="v2-o-task"><span class="v2-dot amber"></span><a class="o-name" href="#/clients/' + enc(t[0].storageKey) + '">' + esc(t[0].displayName) + '</a>' +
         '<span class="o-task">' + esc(t[1]) + '</span><button class="v2-btn sm" type="button" data-o="' + t[2] + '" data-key="' + esc(t[0].storageKey) + '">' + t[3] + '</button></div>';
@@ -17760,6 +17817,11 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
               incorrect_cvc: 'Wrong card security code', processing_error: 'Bank processing error', authentication_required: 'Bank needs them to approve it', do_not_honor: 'Bank refused it' };
   function why(code) { code = String(code || '').trim(); return code ? (WHY[code] || code.replace(/_/g, ' ').replace(/^./, function (x) { return x.toUpperCase(); })) : ''; }
   function owing(p, s) { return (s === 'overdue' || s === 'failed') && p && p.last_event_amount != null ? fmtMoney(p.last_event_amount, p.currency) : ''; }
+  // on lists and in the client header only a payment that needs something gets a pill; "Paying" and "nothing seen" stay quiet
+  function chipIf(p) {
+    var s = view(p), T = { check: 'Check payment', overdue: 'Payment overdue', failed: 'Payment failed', paused: 'Payments paused', ended: 'Payments ended', unknown: 'Payment unclear' };
+    return s && s !== 'paying' ? chipHtml(p).replace('>' + CHIP[s][0] + '<', '>' + T[s] + '<') : '';
+  }
   function chipHtml(p) {
     var s = view(p);
     if (!s) return '<span class="v2-chip grey v2-pay-chip" title="No Newie payment seen for this client">—</span>';
@@ -17795,7 +17857,7 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     Array.prototype.forEach.call(rows, function (r) {
       var cell = r.querySelector('.c-status'); if (!cell) return;
       var old = cell.querySelector('.v2-pay-chip'); if (old) old.remove();
-      if (connected()) cell.insertAdjacentHTML('beforeend', chipHtml(PAY.map[r.dataset.key]));
+      if (connected()) cell.insertAdjacentHTML('beforeend', chipIf(PAY.map[r.dataset.key]));
     });
   }
   var P2 = UIV2.p2;
@@ -17822,10 +17884,11 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
         (bad && p.retries_at ? row('Newie tries again', esc(fmtDate(p.retries_at))) : '') +
         row('Last paid', p.last_paid_at ? esc(fmtDate(p.last_paid_at)) + (p.last_amount != null ? ' · ' + fmtMoney(p.last_amount, p.currency) : '') : '') +
         row('Next payment', due ? (late ? '<span class="v2-pay-late">' + esc(due) + ' (passed)</span>' : esc(due)) : '') +
+        '<details class="v2-pay-more"><summary>Plan and email</summary>' +
         row('Ends', p.ends_at ? esc(fmtDate(p.ends_at)) : '') +
         row('Plan', esc(p.product || '')) +
         row('Newie email', esc(p.email || '')) +
-        '<p class="v2-acc-note">From Newie · updated ' + esc(ago(p.updated_at)) + '</p>';
+        '<p class="v2-acc-note">From Newie · updated ' + esc(ago(p.updated_at)) + '</p></details>';
     }
     return '<div class="cd3-card v2-pay-card" data-pay-card="' + esc(key) + '"><div class="cd3-card-h">Payment</div>' + body + '</div>';
   }
@@ -17833,13 +17896,14 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
     var cd = document.querySelector('#v2-cl-detail .v2-cd[data-key]'); if (!cd) return;
     var key = cd.dataset.key, tab = cd.dataset.tab;
     var chips = cd.querySelector('.v2-cd-name .cd3-chips');
-    if (chips) { var oc = chips.querySelector('.v2-pay-chip'); if (oc) oc.remove(); if (connected()) chips.insertAdjacentHTML('beforeend', chipHtml(PAY.map[key])); }
+    if (chips) { var oc = chips.querySelector('.v2-pay-chip'); if (oc) oc.remove(); if (connected()) chips.insertAdjacentHTML('beforeend', chipIf(PAY.map[key])); }
     var old = cd.querySelector('.v2-pay-card'); if (old) old.remove();
     if (!connected() || (tab !== 'overview' && tab !== 'account')) return;
-    var host = cd.querySelector('.v2-cd-body .cd3-col-left') || cd.querySelector('.v2-cd-body .cd3-panel-body');
+    // the client's progress leads (2026-12-25): payment sits under the recommendation; a problem still shows red in the header
+    var host = cd.querySelector('.v2-cd-body .cd3-col-right') || cd.querySelector('.v2-cd-body .cd3-panel-body');
     if (!host) return;
-    var s = view(PAY.map[key]);
-    host.insertAdjacentHTML(s === 'overdue' || s === 'failed' || s === 'check' ? 'afterbegin' : 'beforeend', cardHtml(key));
+    host.insertAdjacentHTML('beforeend', cardHtml(key));
+    if (tab === 'account') { var dt = cd.querySelector('.v2-pay-more'); if (dt) dt.open = true; }
   }
   if (typeof window.renderClientDetailV2 === 'function') {
     var origDetail = window.renderClientDetailV2;
@@ -19159,5 +19223,52 @@ button.cw-tile:focus-visible, .cw-pg:focus-visible, .cw-px:focus-visible, .cw-fd
   var tries = 0, t = setInterval(function () { if (roster().length || ++tries > 40) { clearInterval(t); load(); } }, 500);
 })();
 </script>
+
+<style id="ui-v2-one-style">
+/* ─── ONE STYLE (2026-12-25) ─── one typeface, one width, one way to show a label and its number, on every V2 page.
+   Loaded last on purpose: older sections keep their markup and take their look from here. Classic layout untouched. */
+body.ui-v2 .v2-main :not(code):not(kbd):not(svg):not(svg *), body.ui-v2 .v2-ci-panel :not(code):not(kbd):not(svg):not(svg *) { font-family: 'Inter', system-ui, sans-serif !important; }
+body.ui-v2 .v2-main { font-variant-numeric: tabular-nums; }
+body.ui-v2 .v2-brand small, body.ui-v2 .v2-nav-group, body.ui-v2 .v2-nav .v2-badge, body.ui-v2 .v2-sync { font-family: 'Inter', system-ui, sans-serif !important; }
+body.ui-v2 .v2-brand small { letter-spacing: .06em; }
+body.ui-v2 .v2-nav-group { letter-spacing: 0; text-transform: none; font-size: 11.5px; font-weight: 500; }
+body.ui-v2 .v2-nav .v2-badge { font-weight: 600; }
+/* width: every page the same, centred on a wide screen */
+body.ui-v2 .v2-page, body.ui-v2 #v2-page-today { max-width: 1240px; margin-inline: auto; }
+/* labels and numbers: small tiles, label over value, instead of two ends of a long row */
+#v2-cl-detail .cd3-metrics-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+#v2-cl-detail .cd3-col-left .cd3-metrics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#v2-cl-detail .cd3-metric-row { display: block; padding: 9px 12px; border: 0; border-radius: 10px; background: var(--v2-ws); }
+#v2-cl-detail .cd3-metric-label { display: block; font-size: 12px; color: var(--v2-muted); }
+#v2-cl-detail .cd3-metric-val { display: block; margin-top: 2px; font-size: 15px; font-weight: 600; font-style: normal !important; color: var(--v2-ink); }
+#v2-cl-detail .cd3-metric-val.ok { color: var(--v2-ink); }
+#v2-cl-detail .cd3-metric-val.warn { color: var(--v2-amber); }
+#v2-cl-detail .cd3-metric-val.miss { color: var(--v2-ink2); }
+#v2-cl-detail .hb-part { border-radius: 10px; padding: 9px 12px; } #v2-cl-detail .hb-part b { font-size: 15px; }
+.v2-acc-row { justify-content: flex-start; }
+.v2-acc-row > span:first-child { flex: 0 0 150px; } .v2-acc-row > span:last-child { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.v2-pay-card .v2-acc-row > span:first-child { flex-basis: 118px; }
+.v2-pay-more { margin-top: 4px; } .v2-pay-more summary { cursor: pointer; padding: 8px 0 4px; font-size: 13px; font-weight: 600; color: var(--v2-ink2); }
+#v2-cl-detail .cd3-card, #v2-cl-detail .cd3-collapsible, .v2-card { border-radius: 14px; }
+#v2-cl-detail .cd3-card-h { font-size: 15px !important; font-weight: 650 !important; margin-bottom: 12px; }
+#v2-cl-detail [style*="letter-spacing"], .v2-main .v2-ts-q { letter-spacing: 0 !important; text-transform: none !important; }
+.v2-main .v2-cl-th > span, .v2-main th { letter-spacing: 0 !important; text-transform: none !important; font-size: 12px !important; }
+.v2-main .v2-chip { text-transform: none; letter-spacing: 0; }
+/* client page */
+.v2-cd-nav { display: flex; align-items: flex-end; gap: 16px; border-bottom: 1px solid var(--v2-line); margin-bottom: 16px; }
+.v2-cd-nav .v2-cd-tabs { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border-bottom: 0; }
+.v2-cd-nav .v2-cd-cvbar { flex: 0 0 auto; flex-wrap: nowrap; margin: 0 0 8px; gap: 6px; }
+.v2-going-h { margin: -4px 0 8px; } .v2-going-h b { display: block; font-size: 22px; font-weight: 700; letter-spacing: -.02em; color: var(--v2-ink); }
+.v2-going-h.ok b { color: var(--v2-accent-ink); } .v2-going-h.warn b { color: var(--v2-amber); } .v2-going-h.info b { color: var(--v2-blue); }
+.v2-going-h span { font-size: 13px; color: var(--v2-ink2); }
+.v2-going-c { display: block; width: 100%; height: auto; overflow: visible; } .v2-going-c text { font: 500 11.5px 'Inter', system-ui, sans-serif; fill: var(--v2-muted); }
+.v2-going-c .gr { stroke: var(--v2-line2); } .v2-going-c .td { stroke: var(--v2-line); stroke-dasharray: 2 3; }
+.v2-going-c .pl { fill: none; stroke: var(--v2-accent-ink); stroke-width: 2; stroke-dasharray: 5 4; } .v2-going-c .tr { fill: none; stroke: var(--v2-ink); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.v2-going-c .wi { fill: #b4b8c3; }
+.v2-going-l { display: flex; gap: 16px; margin-top: 8px; font-size: 12px; color: var(--v2-ink2); } .v2-going-l span { display: inline-flex; align-items: center; gap: 6px; }
+.v2-going-l i { width: 16px; height: 0; border-top: 2.5px solid var(--v2-ink); } .v2-going-l i.pl { border-top: 2px dashed var(--v2-accent-ink); } .v2-going-l i.wi { width: 6px; height: 6px; border: 0; border-radius: 50%; background: #b4b8c3; }
+@media (max-width: 1099px) { .v2-cd-nav { flex-direction: column-reverse; align-items: stretch; gap: 10px; border-bottom: 0; } .v2-cd-nav .v2-cd-tabs { border-bottom: 1px solid var(--v2-line); } .v2-cd-nav .v2-cd-cvbar { margin: 0; overflow-x: auto; } }
+@media (max-width: 767px) { .v2-acc-row > span:first-child { flex-basis: 118px; } #v2-cl-detail .cd3-metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #v2-cl-detail .cd3-col-right { order: 0 !important; } }
+</style>
 </body>
 </html>

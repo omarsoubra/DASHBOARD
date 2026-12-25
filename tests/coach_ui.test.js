@@ -1563,7 +1563,7 @@ const knownBug = (name, holds, detail) => {
         await ev(`document.getElementById('v2-o-showlinked').click(); 1`);
         await click('#v2-page-onboarding [data-o="reload"]'); await idle(400);
         t('Reload intakes refetches (intakeList)', (await ev(`__ui.calls.filter(function (c) { return c.type === 'intakeList'; }).length`)) >= 2);
-        t('setup tasks listed', /open/.test(await txt('#v2-o-tasks-sub')));
+        t('setup tasks: nothing repeated from the client row above (hidden when there are none)', await ev(`(function () { var b = document.getElementById('v2-o-tasks'); return !/No access link/.test(b.textContent) && (b.closest('section').hidden || /open/.test(document.getElementById('v2-o-tasks-sub').textContent)); })()`));
       }, { shot: 'onboarding' });
       await step('Admin', async () => {
         await go('#/admin', 500);
@@ -1595,19 +1595,23 @@ const knownBug = (name, holds, detail) => {
         await go('#/clients', 600);
         const got = {};
         for (const k of ['marcus_vell', 'priya_n', 'isla_b', 'nadia_k', 'jonah_r', 'ben_t']) got[k] = await ev(`(function(){ var c = document.querySelector('#v2-cl-rows .v2-cl-row[data-key="${k}"] .c-status .v2-pay-chip'); return c ? c.textContent : null; })()`);
-        t('Paying / Overdue / Failed / Check (next payment passed) / Ended / — (nothing from Newie)',
-          J(got) === J({ marcus_vell: 'Paying', priya_n: 'Overdue', isla_b: 'Failed', nadia_k: 'Check', jonah_r: 'Ended', ben_t: '—' }), got);
-        t('one chip per row', (await count('#v2-cl-rows .v2-pay-chip')) === (await count('#v2-cl-rows .v2-cl-row[data-key]')));
+        t('a payment pill only where something needs doing: overdue / failed / check / ended; paying or nothing seen = no pill',
+          J(got) === J({ marcus_vell: null, priya_n: 'Payment overdue', isla_b: 'Payment failed', nadia_k: 'Check payment', jonah_r: 'Payments ended', ben_t: null }), got);
+        const pills = await count('#v2-cl-rows .v2-pay-chip');
+        t('never two payment pills on a row, and no "active" pill on active clients', await ev(`[].every.call(document.querySelectorAll('#v2-cl-rows .v2-cl-row[data-key]'), function (r) { return r.querySelectorAll('.v2-pay-chip').length <= 1 && !/\\bactive\\b/.test(r.querySelector('.c-status').textContent); })`) && pills >= 4, pills);
         await sel_('v2-cl-sort', 'name'); await sel_('v2-cl-sort', 'attention');
-        t('chips survive a re-render of the list', (await count('#v2-cl-rows .v2-pay-chip')) === (await count('#v2-cl-rows .v2-cl-row[data-key]')));
+        t('pills survive a re-render of the list', (await count('#v2-cl-rows .v2-pay-chip')) === pills, pills);
       }, { shot: 'payments_clients' });
       await step('Payments: client page card', async () => {
         await go('#/clients/priya_n', 700);
-        t('header chip says Overdue', /Overdue/.test(await txt('#v2-cl-detail .v2-cd-name .cd3-chips .v2-pay-chip') || ''));
+        t('header chip says Payment overdue', /Payment overdue/.test(await txt('#v2-cl-detail .v2-cd-name .cd3-chips .v2-pay-chip') || ''));
         const card = await txt('#v2-cl-detail .v2-pay-card');
         t('Payment card (overdue) shows the amount due, invoices overdue, the reason in plain words and the retry date', /Amount due\s*\$90/.test(card || '') && /Invoices overdue\s*4/.test(card || '') && /Why\s*Card declined/.test(card || '') && /Newie tries again\s*\d+ \w+/.test(card || ''), card);
-        t('Payment card first on Overview (overdue): last paid + amount, next payment passed, plan, email', !!card && /Last paid/.test(card) && /\$150/.test(card) && /passed/.test(card) && /1:1 Coaching/.test(card) && /priya@example.com/.test(card) &&
-          await ev(`document.querySelector('#v2-cl-detail .cd3-col-left').firstElementChild.classList.contains('v2-pay-card')`), card);
+        t('Payment card sits under the recommendation, never above their progress: last paid + amount, next payment passed; plan + email one tap away', !!card && /Last paid/.test(card) && /\$150/.test(card) && /passed/.test(card) && /1:1 Coaching/.test(await ev(`document.querySelector('#v2-cl-detail .v2-pay-more').textContent`)) && /priya@example.com/.test(await ev(`document.querySelector('#v2-cl-detail .v2-pay-more').textContent`)) &&
+          await ev(`!!document.querySelector('#v2-cl-detail .cd3-col-right .v2-pay-card') && document.querySelector('#v2-cl-detail .cd3-col-left').firstElementChild.classList.contains('v2-going')`), card);
+        const go1 = await ev(`(function () { var e = document.querySelector('.v2-going'); return { t: e.innerText, wi: e.querySelectorAll('circle.wi').length, plan: !!e.querySelector('path.pl'), tr: !!e.querySelector('path.tr') }; })()`);
+        t('Overview opens with weight against the plan: a verdict, their weigh-ins, their line and the plan line', go1.wi >= 3 && go1.plan && go1.tr && !/No weigh-ins/.test(go1.t) && /(On track|behind the plan|ahead of the plan)/.test(go1.t), go1);
+        t('"Plan says today" knows about their weigh-ins (it read none before 2026-12-25)', /\d kg/.test(await txt('#v2-cl-detail .v2-cd-stats [data-exp-tile]')) && !/no recent/.test(await txt('#v2-cl-detail .v2-cd-stats')), await txt('#v2-cl-detail .v2-cd-stats'));
         await go('#/clients/jonah_r/account', 700);
         const c2 = await txt('#v2-cl-detail .v2-pay-card');
         t('Account tab: ended plan shows the end date and $600', !!c2 && /Ends/.test(c2) && /\$600/.test(c2) && /Ended/.test(c2), c2);
