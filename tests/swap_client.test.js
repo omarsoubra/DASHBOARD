@@ -85,7 +85,7 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     const head = await q('.lsw-hd');
     t('header names the planned meal with its kcal and protein', /Instead of .+ · \d+ kcal · \d+ g protein/.test(head || ''), head);
     const picks = await page.eval(`[].slice.call(document.querySelectorAll('.lsw-pick')).map(function (b) { return b.innerText.replace(/\\n/g, ' | '); })`);
-    t('2 to 5 suggestions from the plan, each with kcal, protein and a fit tag', st.picks >= 2 && st.picks <= 5 && picks.every((p) => /\d+ kcal · \d+ g protein/.test(p) && /(Great match|Close|Bigger change)/.test(p)), picks);
+    t('2 to 5 suggestions from the plan, each with kcal and protein; at most one "Best match", never "Great match" on everything', st.picks >= 2 && st.picks <= 5 && picks.every((p) => /\d+ kcal · \d+ g protein/.test(p) && !/Great match/.test(p)) && picks.filter((p) => /Best match/.test(p)).length <= 1, picks);
     await shot('1_suggested.png');
     // What's in it (2026-12-13): a suggested plan meal opens to its ingredients and method; opening it logs nothing
     const inf = await page.eval(`(function () { var d = document.querySelector('.lsw-pk .lsw-info'); if (!d) return null; var pk = d.parentNode, name = pk.querySelector('.lsw-pick b').textContent, want = null;

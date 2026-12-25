@@ -48,9 +48,7 @@
       '.lic-home i{margin-left:auto;font-style:normal;font-size:22px;color:var(--c-dim,#8a8d93)}',
       // full view
       /* the Community tab in the bottom bar (2026-12-05): six tabs, and the view stops above the bar so it stays in reach */
-      'body.cv2 #cv2-nav.lic-six{grid-template-columns:repeat(6,1fr)}',
-      '#cv2-nav.lic-six button{font-size:10px;letter-spacing:-.01em;min-width:0}',
-      '#cv2-nav.lic-six button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      'body.cv2 #cv2-nav button.lic-moved{display:none!important}',
       '#lic-view{position:fixed;inset:0;z-index:2147482400;background:var(--c-bg,#faf9f6);color:var(--c-text,#16181c);overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:inherit}',
       '#lic-view .top{position:sticky;top:0;z-index:2;background:var(--c-bg,#faf9f6);padding:calc(env(safe-area-inset-top,0px) + 10px) 16px 8px;border-bottom:1px solid var(--c-line,#e7e2d9)}',
       '#lic-view .bar{display:flex;align-items:center;gap:8px;max-width:640px;margin:0 auto}',
@@ -224,8 +222,7 @@
       ic.appendChild(pa);
       var b = el('button', { type: 'button', id: 'lic-tab', 'data-id': 'lic-community', on: { click: function () { var v = document.getElementById('lic-view'); if (!v || v.hidden) openView(); } } }, [ic, el('span', { text: 'Community' })]);
       var coach = nav.querySelector('button[data-id="cv2coach"]');
-      if (coach) nav.insertBefore(b, coach); else nav.appendChild(b);
-      nav.classList.add('lic-six');
+      if (coach) { nav.insertBefore(b, coach); coach.classList.add('lic-moved'); } else nav.appendChild(b);     // five tabs: Coach moves to the profile menu (tidy-client.js)
       // any other tab closes the community view; the app then marks that tab itself
       nav.addEventListener('click', function (e) { var t = e.target.closest && e.target.closest('button'); if (t && t !== b) { prevTab = null; var v = document.getElementById('lic-view'); if (v && !v.hidden) closeView(); } }, true);
       tabDot();

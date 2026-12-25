@@ -567,22 +567,26 @@ test('G5 migration is additive + locked down', async () => {
   assert(/unique \(endpoint_hash\)/.test(live) && /unique \(dedupe_key\)/.test(live), 'unique constraints');
 });
 
-test('G6 push and api stay separate; sw.js cache/fetch logic untouched', async () => {
-  // Pinned against the pre-push baseline (f68e464), so this holds after commit
+test('G6 push and api stay separate; sw.js cache/fetch logic pinned', async () => {
+  // Re-pinned 2026-12-25 (Omar GO): client pages open from the saved copy and are checked on every open
+  // (tests/instant_open.test.js proves nobody stays on an old page). Was the pre-push baseline (f68e464), so this holds after commit
   // and in CI's shallow checkout: sha256 of sw.js up to the push section.
-  const SW_PREFIX_SHA256 = 'f108f10d63f32dd37b293eedba1f013a71230e6d39321837bf7937da845c4915';
+  const SW_PREFIX_SHA256 = '3254d7217af8fec0066ad1a5ca6dd73d17f3763a0c63c818515679a9772b054b';
   const MARKER = '// ─────────────────────────────────────────────────────────────────────────\n// LOCKED IN Push';
   const sw = rd('sw.js');
   assert(sw.includes(MARKER), 'push section marker present');
-  eq(sha256hex(sw.slice(0, sw.indexOf(MARKER))), SW_PREFIX_SHA256, 'install/activate/fetch section byte-identical to pre-push baseline');
+  eq(sha256hex(sw.slice(0, sw.indexOf(MARKER))), SW_PREFIX_SHA256, 'install/activate/fetch section byte-identical to the pinned version');
   // The api now evolves on its own approved, separately tested work (workout completion,
   // coach view, Phase 0 isolation fix, clientWrite hardening, client accounts), so freezing its bytes no longer
   // tests what this guard was for. The invariant that matters is SEPARATION: the push
   // subsystem never touches the api, and the api never writes push state.
   const api = rd('supabase/functions/api/index.ts');
-  for (const t of ['push_devices', 'notification_events', 'push_internal_auth', 'push_plan_facts']) {
+  for (const t of ['push_devices', 'notification_events', 'push_internal_auth']) {
     assert(!new RegExp(`from\\('${t}'\\)`).test(api), `api never touches ${t}`);
   }
+  // planned training days for the score (2026-12-24): the api may read the plan facts, never write them
+  const factUses = [...api.matchAll(/from\('push_plan_facts'\)([^;]*)/g)].map((m) => m[1]);
+  assert(factUses.length > 0 && factUses.every((u) => /\.select\(/.test(u) && !/\.(insert|update|upsert|delete)\(/.test(u)), 'api only READS push_plan_facts');
   const prefUses = [...api.matchAll(/from\('push_preferences'\)([^;]*)/g)].map((m) => m[1]);
   assert(prefUses.every((u) => /\.select\(/.test(u) && !/\.(insert|update|upsert|delete)\(/.test(u)), 'api only READS push_preferences (coach view timezone)');
   const pushSrc = ['handler.ts', 'schedule.ts', 'webpush.ts', 'index.ts'].map((f) => rd('supabase/functions/push/' + f)).join('\n');

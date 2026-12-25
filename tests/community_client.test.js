@@ -154,9 +154,14 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('Home shows a "This month" tile with the client\'s points, and tapping it opens Community', /This month/.test(rank || '') && /\d+ pts/.test(rank || ''), rank);
     if (rank) { await click('#lhb-rank'); await wait(300); t('...the tile opens the Community view', await page.eval(`!document.getElementById('lic-view').hidden`)); await click('#lic-view .back'); await wait(200); }
     // the Community tab in the bottom bar
-    const nav = await page.eval(`[].map.call(document.querySelectorAll('#cv2-nav button'), function (b) { return b.textContent.trim(); })`);
-    t('bottom bar has a Community tab, sixth button, just before Coach', nav.length === 6 && nav[4] === 'Community' && nav[5] === 'Coach', nav);
-    t('all six labels fit on a phone (no clipped or wrapped label)', await page.eval(`[].every.call(document.querySelectorAll('#cv2-nav button span'), function (s) { return s.scrollWidth <= s.clientWidth + 1 && s.getBoundingClientRect().height < 18; })`),
+    const nav = await page.eval(`[].filter.call(document.querySelectorAll('#cv2-nav button'), function (b) { return b.getClientRects().length; }).map(function (b) { return b.textContent.trim(); })`);
+    t('five tabs: Community is the last, Coach has moved to the profile menu', nav.join('|') === 'Home|Train|Nutrition|Progress|Community', nav);
+    await page.eval(`cv2More(); 1`); await wait(300);
+    t('...where it is the first row and opens the Coach page', await page.eval(`(function () { var r = document.querySelector('#cv2-sheet .cv2-row'); return r.innerText.indexOf('Coach') === 0; })()`));
+    await page.eval(`document.querySelector('#cv2-sheet .cv2-row').click(); 1`); await wait(700);
+    t('Coach page is showing', await page.eval(`(function () { var p = document.getElementById('cv2-cv2coach-page'); return !!p && p.getClientRects().length > 0; })()`));
+    await page.eval(`cv2Go('cv2home'); 1`); await wait(400);
+    t('all five labels fit on a phone (no clipped or wrapped label)', await page.eval(`[].every.call(document.querySelectorAll('#cv2-nav button span'), function (s) { return s.scrollWidth <= s.clientWidth + 1 && s.getBoundingClientRect().height < 18; })`),
       await page.eval(`[].map.call(document.querySelectorAll('#cv2-nav button span'), function (s) { return [s.textContent, s.scrollWidth, s.clientWidth]; })`));
     await click('#lic-tab'); await wait(400);
     t('tapping the tab opens Community, marks the tab, and the bar stays on screen below it', await page.eval(`(function(){ var v = document.getElementById('lic-view'), n = document.getElementById('cv2-nav'), b = document.getElementById('lic-tab');

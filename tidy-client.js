@@ -43,6 +43,7 @@
       'body.cv2 .cv2-hero .cv2-btn{white-space:nowrap}@media (max-width:400px){body.cv2 .cv2-hero .cv2-btn.onhero{font-size:14.5px!important;padding-left:8px!important;padding-right:8px!important}}',
       // the coach's photo wherever his initial was (only once the picture has loaded)
       'body.lit-coach :is(.cv2-coachrow .cv2-av,.cv2-coachhero .cv2-av,.cv2-wc .why .cv2-av,.liw-from .av,.lifb-head .av,.lic-av.coach){background:#16181c url(' + COACH_IMG + ') center/cover no-repeat!important;color:transparent!important}',
+      '.lit-newer{position:fixed;left:16px;right:16px;bottom:calc(var(--c-nav-total,84px) + 12px);z-index:8900;font:inherit;font-size:14px;font-weight:700;background:#16181c!important;color:#fff!important;border:0;border-radius:14px;padding:14px;box-shadow:0 12px 30px -10px rgba(0,0,0,.45);cursor:pointer}',
       // plan-updated card: long values wrap instead of running off the card (2026-12-24)
       'body.cv2 .cv2-wc .rows .v{white-space:normal;flex:0 1 auto;min-width:0;flex-wrap:wrap;justify-content:flex-end}',
       'body.cv2 .cv2-wc .rows .v b{min-width:0;overflow-wrap:anywhere;line-height:1.35}',
@@ -64,6 +65,27 @@
     if (t.textContent === 'Train' && !top.classList.contains('lt')) { top.classList.add('lt'); top.classList.toggle('past', window.scrollY > 56); }
     var b = t.querySelector('button.cv2-link'), n = b && b.lastChild;
     if (n && n.nodeType === 3 && n.nodeValue !== 'Back') { b.setAttribute('aria-label', 'Back from ' + n.nodeValue); n.nodeValue = 'Back'; }
+  }
+  // 9 ── a newer page (2026-12-25): sw.js opens the saved copy at once and leaves a note when the server has a newer one.
+  // Nothing touched yet: switch to it straight away. Already in use: a small bar, so nothing half-typed is lost.
+  function newerPage() {
+    try {
+      if (!('caches' in window) || window.__COACH_VIEW || /[?&]coach=1(&|$)/.test(location.search)) return;
+      var note = location.origin + location.pathname.replace(/index\.html$/, '') + '?li_newer', used = false, over = false;
+      ['pointerdown', 'touchstart', 'keydown'].forEach(function (e) { window.addEventListener(e, function () { used = true; }, { capture: true, passive: true }); });
+      var last = 0; try { last = Number(sessionStorage.getItem('lit_swapped')) || 0; } catch (e) {}
+      var go = function () { try { sessionStorage.setItem('lit_swapped', String(Date.now())); } catch (e) {} location.reload(); };
+      var look = function () {
+        if (over) return;
+        caches.match(note).then(function (r) {
+          if (!r || over) return; over = true;
+          if (!used && Date.now() - last > 60e3) return go();
+          var b = document.createElement('button'); b.type = 'button'; b.id = 'lit-newer'; b.className = 'lit-newer'; b.textContent = 'Your app was just updated. Tap to refresh';
+          b.addEventListener('click', go); document.body.appendChild(b);
+        }).catch(function () {});
+      };
+      [300, 1200, 2500, 5000, 10000, 20000, 40000].forEach(function (ms) { setTimeout(look, ms); });
+    } catch (e) {}
   }
   function hide(n) { if (n && !n.classList.contains('lit-hide')) n.classList.add('lit-hide'); }
   function show(n) { if (n && n.classList.contains('lit-hide')) n.classList.remove('lit-hide'); }
@@ -148,6 +170,15 @@
   function menu() {
     var rows = document.querySelectorAll('#cv2-sheet .cv2-row');
     if (!rows.length) return;
+    // five tabs: with Community in the bar, Coach lives here (and on the Home coach card)
+    var ct = document.querySelector('#cv2-nav button[data-id="cv2coach"]');
+    if (ct && ct.classList.contains('lic-moved') && document.querySelector('#cv2-sheet #cv2-sheet-h') && !document.querySelector('#cv2-sheet [data-lit="coach"]')) {
+      var cr = rows[0].cloneNode(true), ic = cr.querySelector('.ic'), sv = ct.querySelector('svg');
+      cr.setAttribute('data-lit', 'coach'); cr.setAttribute('onclick', "cv2Then(function(){cv2Go('cv2coach')})");
+      cr.querySelector('.tx b').textContent = 'Coach'; var cs = cr.querySelector('.tx small'); if (cs) cs.textContent = 'Feedback, check-ins and your current phase';
+      if (ic && sv) { ic.innerHTML = ''; ic.appendChild(sv.cloneNode(true)); }
+      rows[0].parentNode.insertBefore(cr, rows[0]);
+    }
     var bell = null, hasInstall = false;
     for (var i = 0; i < rows.length; i++) {
       var oc = rows[i].getAttribute('onclick') || '';
@@ -250,7 +281,7 @@
       if (on) return;
       oldBlockTicks(opts && opts.storageKey);                 // every page, both designs
       if (!document.body.classList.contains('cv2')) return;   // V2 screens only
-      on = true; css(); coachPhoto(); run();
+      on = true; css(); coachPhoto(); newerPage(); run();
       if (window.MutationObserver) new MutationObserver(queue).observe(document.body, { childList: true, subtree: true });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeNotifications(); });
     } catch (e) {}

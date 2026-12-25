@@ -38,7 +38,8 @@ self.addEventListener('activate', (event) => {
 });
 
 // Fetch strategy:
-//   • HTML documents  → NETWORK-FIRST (falls back to cache when offline).
+//   • A client's app page → SAVED COPY FIRST, checked against the network on every open (openFast below).
+//   • Other HTML documents → NETWORK-FIRST (falls back to cache when offline).
 //     This is what fixes the stale-shell bug: a deploy is picked up on the
 //     very next navigation, no manual cache-clear required.
 //   • Static assets   → CACHE-FIRST (icons, manifest — rarely change).
@@ -52,6 +53,8 @@ self.addEventListener('fetch', (event) => {
 
   const isDocument = req.destination === 'document' || req.mode === 'navigate';
   if (isDocument) {
+    // A client's own app page opens from the phone's saved copy (see openFast). Everything else stays network-first.
+    if (/\/clients\/[^/]+\/(index\.html)?$/.test(url.pathname)) { event.respondWith(openFast(event, req, url)); return; }
     event.respondWith(
       fetch(req, { cache: 'no-store' }).then((resp) => {
         if (resp && resp.ok) {
@@ -81,6 +84,41 @@ self.addEventListener('fetch', (event) => {
     })
   );
 });
+
+// ── Instant open (2026-12-25) ────────────────────────────────────────────────────────────
+// Show the saved copy at once, and on EVERY open ask the server whether there is a newer page (a few bytes when there is
+// not). When there is, save it and leave a note; tidy-client.js finds the note and swaps the open page to the new one, so
+// nobody stays on an old plan. The saved copy is stored without the ?t= link token. No saved copy, or any cache trouble:
+// straight from the network, as before.
+const _liTag = (r) => (r && (r.headers.get('etag') || r.headers.get('last-modified')) || '').replace(/^W\//, '');
+async function openFast(event, req, url) {
+  const key = url.origin + url.pathname.replace(/index\.html$/, ''), note = key + '?li_newer';
+  let cache = null, saved = null;
+  try { cache = await caches.open(CACHE_NAME); saved = await cache.match(key); } catch (_) { cache = null; saved = null; }
+  const fresh = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' });
+  if (!saved) {
+    try {
+      const resp = await fresh;
+      if (cache && resp && resp.ok && !resp.redirected) event.waitUntil(cache.put(key, resp.clone()).catch(() => {}));
+      return resp;
+    } catch (e) {
+      const old = await caches.match(req).catch(() => null);      // a copy saved before this version
+      if (old) return old;
+      throw e;
+    }
+  }
+  const had = _liTag(saved);
+  event.waitUntil((async () => {
+    try {
+      await cache.delete(note);
+      const resp = await fresh;
+      if (!resp || !resp.ok || resp.redirected || (_liTag(resp) && _liTag(resp) === had)) return;
+      await cache.put(key, resp);
+      await cache.put(note, new Response('1'));
+    } catch (_) {}
+  })());
+  return saved;
+}
 
 // ─────────────────────────────────────────────────────────────────────────
 // LOCKED IN Push Notifications (minimal proof).

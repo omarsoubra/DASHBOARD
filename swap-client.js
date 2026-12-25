@@ -226,15 +226,17 @@
       return;
     }
     body.appendChild(el('div', { class: 'lsw-lbl', text: 'Closest to this meal, from your plan. Tap Swap to log it.' }));
+    var best = false;                                  // the list is sorted closest first: one "Best match", no label on the other good ones
     picks.forEach(function (x) {
-      var v = judge(x.cal, x.p);
+      var v = judge(x.cal, x.p), tag = v.k === 'good' ? (best ? null : el('span', { class: 'lsw-tag good', text: 'Best match' })) : tagFor(v);
+      if (v.k === 'good') best = true;
       var src = x.src === 'fav' ? ' · Favourite' : x.src === 'recent' ? ' · Had before' : '';
       var info = planInfo(x);
       body.appendChild(el('div', { class: 'lsw-pk' + (info ? ' has' : '') }, [
         el('button', { type: 'button', class: 'lsw-opt lsw-pick', disabled: S.saving ? '' : null, on: { click: function () { save({ name: x.name, k: x.cal, p: x.p, c: x.c, f: x.f, info: info }); } } }, [
           el('span', { class: 'tx' }, [
             el('b', { text: x.name }),
-            el('small', {}, [tagFor(v), x.cal + ' kcal · ' + x.p + ' g protein' + src]),
+            el('small', {}, [tag, x.cal + ' kcal · ' + x.p + ' g protein' + src]),
           ]),
           el('span', { class: 'go', text: S.saving ? '…' : 'Swap' }),
         ]),
