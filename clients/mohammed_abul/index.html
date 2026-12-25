@@ -3611,7 +3611,7 @@ body.cv2 .cv2-wc h2{font-family:'Plus Jakarta Sans',system-ui,sans-serif!importa
 <div id="tv2-workout" hidden></div>
 <div id="tv2-guide" hidden></div>
 <div id="tv2-carry">
-<div data-copy="CLIENT_BRIEF_HTML"><div class="cardio-card p1" style="margin-bottom:2rem;"><div class="cardio-card-phase">READ BEFORE WEEK 1.</div><div class="cardio-card-title">How This Program Runs</div><div class="cardio-card-detail"><ul style="margin:0;padding-left:1.1rem;line-height:1.7;"><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">YOUR GOAL</strong> You told us: Lose fat build muscle.</li><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">YOUR NUMBERS</strong> Your calories and macros are set per phase - see each phase card. This is a starting estimate: it changes only when your 7-day average weight and how consistently you are eating say it should, agreed with Omar.</li><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">4 FEEDS A DAY</strong> Breakfast, Snack, Lunch, Dinner - any time that suits your day. All meat is halal.</li><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">4 SESSIONS A WEEK</strong> Upper A, Lower A, Upper B, Lower B.</li><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">WEEK 1 IS LEARNING WEEK</strong> No weights are printed. Find a weight you can lift for the reps shown with the reps in reserve shown and good technique, and write it down. Never train to failure.</li><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">IF SOMETHING IS NOT AVAILABLE</strong> Swaps for missing equipment are listed under each phase. If anything hurts (not normal training effort), stop that exercise and tell Omar.</li></ul></div></div></div>
+<div data-copy="CLIENT_BRIEF_HTML"><div class="cardio-card p1" style="margin-bottom:2rem;"><div class="cardio-card-phase">READ BEFORE WEEK 1.</div><div class="cardio-card-title">How This Program Runs</div><div class="cardio-card-detail"><ul style="margin:0;padding-left:1.1rem;line-height:1.7;"><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">YOUR GOAL</strong> You told us: Lose fat build muscle.</li><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">YOUR NUMBERS</strong> Your calories and macros are set per phase - see each phase card. This is a starting estimate: it changes only when your 7-day average weight and how consistently you are eating say it should, agreed with Omar.</li><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">4 FEEDS A DAY</strong> Breakfast, Snack, Lunch, Dinner - any time that suits your day. All meat is halal.</li><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">4 SESSIONS A WEEK</strong> Upper A, Lower A, Upper B, Lower B.</li><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">WEEK 1 IS LEARNING WEEK</strong> No weights are printed. Find a weight you can lift for the reps shown with the reps in reserve shown and good technique, and write it down. Only train to failure on the sets your phase card says.</li><li style="margin-bottom:0.9rem;"><strong style="color:var(--text);">IF SOMETHING IS NOT AVAILABLE</strong> Swaps for missing equipment are listed under each phase. If anything hurts (not normal training effort), stop that exercise and tell Omar.</li></ul></div></div></div>
 </div>
 <div id="tv2-prog" hidden></div>
 <div id="tv2-done" hidden></div>
@@ -4499,11 +4499,11 @@ const howTos = {
 const phases = {
   1: {
     label: "Foundation", weeks: "1–4",
-    desc: "4 sessions a week - Upper A, Lower A, Upper B, Lower B. Week 1 finds your loads: no kilos are printed, your first sessions create them. Every set stops at the reps-in-reserve shown. Week 4 is a deload.",
+    desc: "4 sessions a week - Upper A, Lower A, Upper B, Lower B. Week 1 finds your loads: no kilos are printed, your first sessions create them. Every working set stops about 1 rep before failure. On the LAST set of each cable or machine isolation exercise (cable or machine raises, pushdowns, cable triceps extensions, cable or machine curls, flys, reverse pec deck, leg curls, leg extensions, calf raises, hip abduction) go all the way to failure. Dumbbell and barbell exercises, cable pull-throughs and all compound lifts never go to failure. Week 4 is a deload with no failure sets. Week 4 is a deload.",
     info: [
       { label: "Weeks", val: "1–4", desc: "Foundation" },
       { label: "Sessions", val: "4/wk", desc: "Upper A · Lower A · Upper B · Lower B" },
-      { label: "Effort", val: "1 RIR", desc: "Reps in reserve - never train to failure" },
+      { label: "Effort", val: "1 RIR", desc: "RIR 1; last set of cable/machine isolation to failure. Free weights and compounds stop 1 rep short. No failure sets in the deload week." },
       { label: "Deload", val: "Week 4", desc: "Fewer sets, easier effort" },
     ],
     days: [
@@ -4575,11 +4575,11 @@ const phases = {
   },
   2: {
     label: "Build", weeks: "5–8",
-    desc: "4 sessions a week - Upper A, Lower A, Upper B, Lower B. Every set stops at the reps-in-reserve shown. Week 8 is a deload.",
+    desc: "4 sessions a week - Upper A, Lower A, Upper B, Lower B. Every working set stops about 1 rep before failure. On the LAST set of each cable or machine isolation exercise (cable or machine raises, pushdowns, cable triceps extensions, cable or machine curls, flys, reverse pec deck, leg curls, leg extensions, calf raises, hip abduction) go all the way to failure. Dumbbell and barbell exercises, cable pull-throughs and all compound lifts never go to failure. Week 8 is a deload with no failure sets. Week 8 is a deload.",
     info: [
       { label: "Weeks", val: "5–8", desc: "Build" },
       { label: "Sessions", val: "4/wk", desc: "Upper A · Lower A · Upper B · Lower B" },
-      { label: "Effort", val: "1 RIR", desc: "Reps in reserve - never train to failure" },
+      { label: "Effort", val: "1 RIR", desc: "RIR 1; last set of cable/machine isolation to failure. Free weights and compounds stop 1 rep short. No failure sets in the deload week." },
       { label: "Deload", val: "Week 8", desc: "Fewer sets, easier effort" },
     ],
     days: [
@@ -4650,11 +4650,11 @@ const phases = {
   },
   3: {
     label: "Consolidate", weeks: "9–12",
-    desc: "4 sessions a week - Upper A, Lower A, Upper B, Lower B. Every set stops at the reps-in-reserve shown. Week 12 is a deload.",
+    desc: "4 sessions a week - Upper A, Lower A, Upper B, Lower B. Every working set stops about 1 rep before failure. On the LAST set of each cable or machine isolation exercise (cable or machine raises, pushdowns, cable triceps extensions, cable or machine curls, flys, reverse pec deck, leg curls, leg extensions, calf raises, hip abduction) go all the way to failure. Dumbbell and barbell exercises, cable pull-throughs and all compound lifts never go to failure. Week 12 is a deload with no failure sets. Week 12 is a deload.",
     info: [
       { label: "Weeks", val: "9–12", desc: "Consolidate" },
       { label: "Sessions", val: "4/wk", desc: "Upper A · Lower A · Upper B · Lower B" },
-      { label: "Effort", val: "1 RIR", desc: "Reps in reserve - never train to failure" },
+      { label: "Effort", val: "1 RIR", desc: "RIR 1; last set of cable/machine isolation to failure. Free weights and compounds stop 1 rep short. No failure sets in the deload week." },
       { label: "Deload", val: "Week 12", desc: "Fewer sets, easier effort" },
     ],
     days: [
@@ -4725,11 +4725,11 @@ const phases = {
   },
   4: {
     label: "Lock-in", weeks: "13–16",
-    desc: "4 sessions a week - Upper A, Lower A, Upper B, Lower B. Every set stops at the reps-in-reserve shown. Week 16 is a deload. Week 16 is also your review with Omar.",
+    desc: "4 sessions a week - Upper A, Lower A, Upper B, Lower B. Every working set stops about 1 rep before failure. On the LAST set of each cable or machine isolation exercise (cable or machine raises, pushdowns, cable triceps extensions, cable or machine curls, flys, reverse pec deck, leg curls, leg extensions, calf raises, hip abduction) go all the way to failure. Dumbbell and barbell exercises, cable pull-throughs and all compound lifts never go to failure. Week 16 is a deload with no failure sets. Week 16 is a deload. Week 16 is also your review with Omar.",
     info: [
       { label: "Weeks", val: "13–16", desc: "Lock-in" },
       { label: "Sessions", val: "4/wk", desc: "Upper A · Lower A · Upper B · Lower B" },
-      { label: "Effort", val: "1 RIR", desc: "Reps in reserve - never train to failure" },
+      { label: "Effort", val: "1 RIR", desc: "RIR 1; last set of cable/machine isolation to failure. Free weights and compounds stop 1 rep short. No failure sets in the deload week." },
       { label: "Deload", val: "Week 16", desc: "Fewer sets, easier effort" },
     ],
     days: [
@@ -13395,7 +13395,7 @@ window.CV2_DEFAULT = 'v2';
 <!-- StrengthByO Program Metadata
   generatorVersion: 2026-08-24-v3
   nutritionDBVersion: 2026-08-24-simple_meal_prep-audited
-  generatedAt: 2026-12-25T09:44:06.204871Z
+  generatedAt: 2026-12-25T09:58:49.270170Z
   clientStorageKey: mohammed_abul
   configPath: mohammed_abul.json
   safetyBlockers: 0
