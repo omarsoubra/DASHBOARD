@@ -14793,13 +14793,13 @@ window.addEventListener('beforeinstallprompt', (e) => {
       return { exp: exp, r: r };
     });
   }
-  // Their first weigh-ins (3 days before the start to day 10) against the plan line on that day: more than 1.5 kg out means
-  // the start weight on record is wrong. Returns { said, was } or null.
+  // Their first weigh-ins (3 days before the start to day 10) against the plan line on that day AND the start weight on
+  // record: more than 1.5 kg from both means the record is wrong (close to the record = just a slow first week). Returns { said, was } or null.
   function startOff(exp, rd) {
     var a = rd.map(function (x) { return [dayDiff(x.date, exp.start_date), x.kg]; }).filter(function (x) { return x[0] >= -3 && x[0] <= 10; }).sort(function (x, y) { return x[0] - y[0]; });
     if (!a.length) return null;
     var w = a[0][1], at = exp.curve[Math.max(0, a[0][0])];
-    return Math.abs(w - at) > 1.5 ? { said: exp.start_weight, was: w } : null;
+    return Math.min(Math.abs(w - at), Math.abs(w - exp.start_weight)) > 1.5 ? { said: exp.start_weight, was: w } : null;
   }
   function startOffFor(key, exp) {
     var sum = (_dashboardData || {})[key] || {};
