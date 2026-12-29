@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-25T09:46:36Z",
+  "generatedAt": "2026-12-29T20:43:46Z",
   "generatedBy": "scripts/rebuild_registry.py",
-  "clientCount": 73,
+  "clientCount": 74,
   "clients": [
     {
       "storageKey": "abbas_hamze",
@@ -55,6 +55,10 @@
     {
       "storageKey": "cruz_rehayem",
       "programUrl": "clients/cruz_rehayem/"
+    },
+    {
+      "storageKey": "daim_khan",
+      "programUrl": "clients/daim_khan/"
     },
     {
       "storageKey": "danial_ahmed_khan",
