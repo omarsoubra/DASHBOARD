@@ -14796,6 +14796,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   // Their first weigh-ins (3 days before the start to day 10) against the plan line on that day AND the start weight on
   // record: more than 1.5 kg from both means the record is wrong (close to the record = just a slow first week). Returns { said, was } or null.
   function startOff(exp, rd) {
+    if (exp.anchor) return null;       // plan line restarted from a real weigh-in (cut turned bulk): the old start weight no longer matters
     var a = rd.map(function (x) { return [dayDiff(x.date, exp.start_date), x.kg]; }).filter(function (x) { return x[0] >= -3 && x[0] <= 10; }).sort(function (x, y) { return x[0] - y[0]; });
     if (!a.length) return null;
     var w = a[0][1], at = exp.curve[Math.max(0, a[0][0])];
