@@ -37,7 +37,7 @@ srv.listen(0, '127.0.0.1', async () => {
     await p.eval(`cv2Go('nutrition'); 1`); await wait(400); await p.eval(`LockedInFood && document.querySelector('[id^=lif-open],#lif-bar,.lif-bar') ? 1 : 0`);
     await p.eval(`[].filter.call(document.querySelectorAll('button'), function (b) { return /Log food/.test(b.innerText) && b.offsetParent; })[0].click(); 1`); await wait(500);
     let n = await neutral(p, '.lif-sh h3,.lif-sh h2,.lif-sh input'); t('Log food: no blue tint on its title or box', n.length >= 2 && n.every((x) => x[2] <= 6), n);
-    t('Log food: line icons, no symbols typed as text', await p.eval(`!!document.querySelector('#lif-scan svg') && document.getElementById('lif-scan').textContent === 'Scan barcode' && document.getElementById('lif-new').textContent === 'Type a label'`));
+    t('Log food: line icons, no symbols typed as text', await p.eval(`!!document.querySelector('#lif-scan svg') && document.getElementById('lif-scan').textContent === '' && document.getElementById('lif-scan').getAttribute('aria-label') === 'Scan a barcode' && document.getElementById('lif-new').textContent === 'Add a food from its label'`));
     await p.goto(await p.eval('location.href')); await wait(2500); await p.eval(`LockedInCheckin.open ? LockedInCheckin.open() : scrollToCheckin(); 1`); await wait(500);
     n = await neutral(p, '.lci-sh h3,.lci-sh h4,.lci-sh input'); t('weekly check-in: no blue tint', n.length >= 3 && n.every((x) => x[2] <= 6), n);
   });

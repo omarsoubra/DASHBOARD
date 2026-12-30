@@ -13,6 +13,10 @@
    - On for every V2 page since 2026-11-19 (pilot on Omar's page first). OFF lists the keys that stay without it.
    - The barcode lookup sends the barcode number only. Nothing about the client.
    - Every entry point is try/catch guarded so the page never breaks.
+   v2 (Omar 2026-12-30: "didn't even pop up... expand the inventory... cleaner... too fidgety"):
+   - everyday names with a normal portion ("Banana, 1 medium banana, 121 kcal"), AU supermarket products,
+     search that takes typos, plurals, "2 eggs" / "200g rice" and nicknames, one-tap + with Undo, the sheet
+     stays open for a whole meal, and it fits above the keyboard.
    ========================================================================== */
 (function () {
   'use strict';
@@ -48,10 +52,11 @@
   function unInt(s) { var n = parseFloat(String(s || '').replace(/[^\d.\-]/g, '')); return isFinite(n) ? n : 0; }
   function localDay(t) { var d = new Date(t); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function today() { return localDay(Date.now()); }
-  function toast(msg) {
+  function toast(msg, act, fn) {
     var old = document.querySelector('.lif-toast'); if (old) old.remove();
-    var t = el('div', { class: 'lif-toast', role: 'status', text: msg }); document.body.appendChild(t);
-    setTimeout(function () { try { t.remove(); } catch (e) {} }, 2800);
+    var t = el('div', { class: 'lif-toast' + (act ? ' act' : ''), role: 'status' }, [el('span', { text: msg }), act ? el('button', { type: 'button', text: act, on: { click: function () { t.remove(); fn(); } } }) : null]);
+    document.body.appendChild(t);
+    setTimeout(function () { try { t.remove(); } catch (e) {} }, act ? 5000 : 2800);
   }
   function loadScript(src) {
     return new Promise(function (res, rej) {
@@ -65,7 +70,7 @@
     if (document.getElementById('lif-css')) return;
     var s = document.createElement('style'); s.id = 'lif-css';
     s.textContent = [
-      '.lif-toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 92px);transform:translateX(-50%);z-index:2147483100;background:#16181c;color:#fff;font-family:inherit;font-weight:600;font-size:14px;line-height:1.3;font-family:inherit;padding:11px 16px;border-radius:999px;box-shadow:0 12px 30px -10px rgba(0,0,0,.5);max-width:88vw;text-align:center}',
+      '.lif-toast{touch-action:none;position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 92px);transform:translateX(-50%);z-index:2147483100;background:#16181c;color:#fff;font-family:inherit;font-weight:600;font-size:14px;line-height:1.3;font-family:inherit;padding:11px 16px;border-radius:999px;box-shadow:0 12px 30px -10px rgba(0,0,0,.5);max-width:88vw;text-align:center}',
       '#lif-box{margin:12px 0 0}',
       '.lif-add{display:flex;align-items:center;gap:12px;width:100%;text-align:left;font:inherit;margin:0;padding:13px 14px;border-radius:var(--c-r,16px);border:0;background:var(--c-text,#16181c);color:#fff;cursor:pointer}',
       '.lif-add .ic{flex:0 0 auto;width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.16);display:grid;place-items:center;font-size:19px;font-weight:700;line-height:1}',
@@ -79,10 +84,29 @@
       '.lif-rm{flex:0 0 auto;font:inherit;font-size:20px;line-height:1;width:36px;height:36px;border:0;background:none;color:var(--c-muted,#5d636b);cursor:pointer;border-radius:50%}',
       '.lif-warnchip{display:inline-block;font-size:11px;font-weight:800;padding:1px 7px;border-radius:999px;background:var(--c-warn-tint,#fff4e0);color:var(--c-warn,#9a5b00);margin-left:6px;vertical-align:1px}',
       '.lif-bd{position:fixed;inset:0;background:rgba(10,12,16,.45);z-index:2147482000;display:flex;align-items:flex-end;justify-content:center}',
-      '.lif-sh{background:var(--c-bg,#faf8f4);color:var(--c-text,#16181c);width:min(100%,560px);height:92vh;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));font-family:inherit;-webkit-overflow-scrolling:touch;box-sizing:border-box}',
+      '.lif-sh{background:var(--c-bg,#faf8f4);color:var(--c-text,#16181c);width:min(100%,560px);height:calc(100% - max(12px, env(safe-area-inset-top)));overflow:auto;overscroll-behavior:contain;border-radius:22px 22px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));font-family:inherit;-webkit-overflow-scrolling:touch;box-sizing:border-box}',
       '.lif-sh h3{margin:0;font-size:19px;font-weight:800;letter-spacing:-.02em}.lif-sh .sub{margin:4px 0 12px;font-size:13px;color:var(--c-muted,#5d636b)}',
       '.lif-x{float:right;font:inherit;font-size:24px;line-height:1;background:none;border:0;color:var(--c-muted,#5d636b);cursor:pointer;padding:2px 6px;margin:-2px -4px 0 0}',
       '.lif-search{display:flex;gap:8px;margin:0 0 10px}',
+      '.lif-sh.home{display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}',
+      '.lif-sh.home .lif-search{margin:12px 0 4px}',
+      '#lif-res{flex:1 1 auto;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;margin:0 -16px;padding:0 16px calc(20px + env(safe-area-inset-bottom))}',
+      '.lif-hd{display:flex;align-items:center;justify-content:space-between;gap:10px}',
+      '.lif-done{flex:0 0 auto;font:inherit;font-weight:800;font-size:15px;min-height:44px;padding:0 4px 0 14px;border:0;background:none;color:var(--c-accent,#e8542e);cursor:pointer}',
+      '.lif-left{margin:0;font-size:13.5px;color:var(--c-muted,#5d636b)}.lif-left b{color:var(--c-text,#16181c);font-weight:800}',
+      '.lif-scanb{flex:0 0 auto;width:50px;min-height:48px;border-radius:12px;border:1px solid var(--c-line2,#d9d3c8);background:var(--c-surface,#fff);color:var(--c-text,#16181c);display:grid;place-items:center;cursor:pointer;padding:0}',
+      '.lif-bd button,.lif-add,.lif-rm,.lif-toast button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.lif-plus:active i{transform:scale(.88)}.lif-f .pk:active{opacity:.55}',
+      '.lif-scanb .lif-ico{width:24px;height:24px}',
+      '.lif-f{display:flex;align-items:center;border-bottom:1px solid var(--c-line,#e7e2d9)}',
+      '.lif-f .pk{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:10px;text-align:left;font:inherit;color:inherit;background:none;border:0;margin:0;padding:12px 4px 12px 0;min-height:60px;cursor:pointer}',
+      '.lif-f .tx{flex:1 1 auto;min-width:0}.lif-f b{display:block;font-size:15.5px;font-weight:700;line-height:1.25}.lif-f small{display:block;font-size:13px;color:var(--c-muted,#5d636b);margin-top:2px}',
+      '.lif-f .k{flex:0 0 auto;text-align:right;font-weight:800;font-size:15px;font-variant-numeric:tabular-nums}.lif-f .k small{display:inline;font-size:12px;font-weight:600;margin:0}',
+      '.lif-plus{flex:0 0 auto;width:52px;height:60px;border:0;background:none;padding:0;display:grid;place-items:center;cursor:pointer;margin-right:-8px}',
+      '.lif-plus i{width:34px;height:34px;border-radius:50%;background:var(--c-text,#16181c);color:#fff;display:grid;place-items:center;font-style:normal;font-size:20px;font-weight:700;line-height:1}',
+      '.lif-plus.ok i{background:#1f8a57}',
+      '.lif-more{display:block;width:100%;font:inherit;font-weight:700;font-size:14.5px;min-height:48px;background:none;border:0;color:var(--c-accent,#e8542e);cursor:pointer}',
+      '.lif-toast.act{display:flex;align-items:center;gap:14px;padding:6px 8px 6px 18px;width:max-content}',
+      '.lif-toast button{font:inherit;font-weight:800;min-height:40px;padding:0 12px;border:0;background:none;color:#ffb59f;cursor:pointer}',
       '.lif-in{flex:1 1 auto;width:100%!important;min-width:0;margin:0;box-sizing:border-box;font:inherit;font-size:16px;font-weight:600;padding:12px;border-radius:12px;border:1px solid var(--c-line2,#d9d3c8);background:var(--c-surface,#fff);color:var(--c-text,#16181c);box-shadow:none}',
       '.lif-btn{flex:0 0 auto;width:auto!important;margin:0;font:inherit;font-weight:800;font-size:14.5px;padding:12px 16px;border-radius:12px;border:0;background:var(--c-accent,#e8542e);color:#fff;cursor:pointer;white-space:nowrap}',
       '.lif-btn.wide{display:block;width:100%!important;padding:14px 16px;font-size:16px;margin-top:14px}',
@@ -91,9 +115,6 @@
       '.lif-two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 14px}',
       '.lif-two .lif-btn{width:100%!important;padding:12px 8px;font-size:14px}',
       '.lif-lab{margin:14px 2px 8px;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--c-muted,#5d636b)}',
-      '.lif-opt{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;text-align:left;font:inherit;padding:11px 12px;margin:0 0 6px;border-radius:14px;border:1px solid var(--c-line,#e7e2d9);background:var(--c-surface,#fff);color:inherit;cursor:pointer;box-sizing:border-box}',
-      '.lif-opt .tx{min-width:0}.lif-opt b{display:block;font-size:14.5px;font-weight:700;line-height:1.3}.lif-opt small{display:block;font-size:12.5px;color:var(--c-muted,#5d636b);margin-top:2px}',
-      '.lif-opt .k{flex:0 0 auto;text-align:right;font-variant-numeric:tabular-nums;font-weight:800;font-size:14px}.lif-opt .k small{font-weight:600}',
       '.lif-empty{padding:18px 6px;font-size:14px;color:var(--c-muted,#5d636b);text-align:center;line-height:1.5}',
       '.lif-back{font:inherit;font-size:13.5px;font-weight:700;background:none;border:0;color:var(--c-accent,#e8542e);cursor:pointer;padding:0;margin:0 0 10px}',
       '.lif-chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 0}',
@@ -135,7 +156,7 @@
     r.unshift({ f: slim(food), a: amt, u: ui });
     lsPut('recent', r.slice(0, 20));
   }
-  function slim(f) { return { n: f.n, b: f.b, k: f.k, p: f.p, c: f.c, f: f.f, fl: f.fl || 0, ms: f.ms || [], u: f.u || '', src: f.src, code: f.code || '' }; }
+  function slim(f) { return { n: f.n, b: f.b, k: f.k, p: f.p, c: f.c, f: f.f, fl: f.fl || 0, ms: f.ms || [], u: f.u || '', src: f.src, code: f.code || '', d: f.d || 0 }; }
   function saveMy(food) {
     var m = myFoods().filter(function (x) { return x.n.toLowerCase() !== food.n.toLowerCase() && !(food.code && x.code === food.code); });
     var s = slim(food); s.src = 'my'; m.unshift(s);
@@ -144,9 +165,36 @@
   }
 
   // ── data (loaded when the sheet first opens) ─────────────────────────────────────────────────
-  var SRC_LABEL = { my: 'My food', plan: 'From your plan', db: 'Everyday food', chain: 'Eating out', off: 'Scanned' };
+  var SRC_LABEL = { my: 'My food', plan: 'From your plan', common: '', db: '', chain: 'Eating out', off: '' };
   var PORK = /\b(pork|bacon|ham|salami|pepperoni|prosciutto|chorizo|pancetta|lard)\b/i;
-  function norm(s) { return ' ' + String(s).toLowerCase().replace(/yogurt/g, 'yoghurt').replace(/[^a-z0-9%]+/g, ' ').trim(); }
+  // people's words -> the words in the list
+  var SYN = { maccas: 'mcdonalds', macca: 'mcdonalds', mcdonald: 'mcdonalds', gyg: 'guzman', hjs: 'hungry jacks', yogurt: 'yoghurt', yoghurts: 'yoghurt', yog: 'yoghurt', choc: 'chocolate', brekkie: 'breakfast', veggie: 'vegetable', veg: 'vegetable', veggies: 'vegetable', chook: 'chicken', snag: 'sausage', snags: 'sausage', bbq: 'barbecue', oj: 'orange juice', donuts: 'doughnut' };
+  var STOP = { a: 1, an: 1, the: 1, of: 1, with: 1, and: 1, some: 1, my: 1, in: 1, on: 1, plus: 1 };
+  function clean(s) { return String(s).toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9%]+/g, ' ').trim(); }
+  function stem(w) {
+    if (w.length < 4 || /ss$/.test(w)) return w;
+    if (/ies$/.test(w) && w.length > 4) return w.slice(0, -3) + 'y';
+    if (/(oes|ches|shes|xes)$/.test(w)) return w.slice(0, -2);
+    return w.replace(/s$/, '');
+  }
+  function words(s) { return clean(s).split(' ').filter(Boolean).map(stem); }
+  function prep(f, extra) { f._w = words(f.n); f._x = extra ? words(extra) : []; f._c = clean(f.n).replace(/ /g, ''); return f; }
+  /* letters out by one or two (a missed, doubled, wrong or swapped letter) */
+  function near(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return false;
+    var p2 = null, p = [], i, j; for (j = 0; j <= b.length; j++) p[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      var c = [i], best = i;
+      for (j = 1; j <= b.length; j++) {
+        c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (p2 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) c[j] = Math.min(c[j], p2[j - 2] + 1);
+        if (c[j] < best) best = c[j];
+      }
+      if (best > max) return false;
+      p2 = p; p = c;
+    }
+    return p[b.length] <= max;
+  }
   function loadData() {
     if (DATA) return Promise.resolve(DATA);
     if (dataP) return dataP;
@@ -154,8 +202,15 @@
       var d = window.LockedInFoodData; if (!d || !d.g) throw new Error('no_data');
       var out = [];
       (d.p || []).forEach(function (x) { out.push({ n: x[0], b: x[1], k: x[2], p: x[3], c: x[4], f: x[5], fl: x[6], u: x[7] || '', ms: [], src: 'plan' }); });
-      d.g.forEach(function (x) { out.push({ n: x[0], b: 'g', k: x[1], p: x[2], c: x[3], f: x[4], fl: x[5], ms: x[6] || [], src: 'db' }); });
-      out.forEach(function (f) { f._l = norm(f.n); });
+      var named = {};
+      (d.c || []).forEach(function (x) {                     // everyday names: the numbers are the official entry's own
+        var g = d.g[x[2]]; if (!g) return; named[x[2]] = 1;
+        var ms = [[x[4], x[5]]].concat((g[6] || []).filter(function (m) { return Math.abs(m[1] - x[5]) > 1; }));
+        out.push(prep({ n: x[0], b: 'g', k: g[1], p: g[2], c: g[3], f: g[4], fl: g[5], ms: ms, d: x[3], src: 'common' }, x[1]));
+      });
+      (d.o || []).forEach(function (x) { out.push({ n: x[0], b: x[1], k: x[2], p: x[3], c: x[4], f: x[5], fl: x[6], ms: x[7] ? [['serve', x[7]]] : [], src: 'off', code: x[8] || '' }); });
+      d.g.forEach(function (x, i) { if (!named[i]) out.push({ n: x[0], b: 'g', k: x[1], p: x[2], c: x[3], f: x[4], fl: x[5], ms: x[6] || [], src: 'db' }); });
+      out.forEach(function (f) { if (!f._w) prep(f); });
       INDEX = out; DATA = d; return d;
     }).catch(function (e) { dataP = null; throw e; });
     return dataP;
@@ -167,49 +222,111 @@
       var d = window.LockedInEatOutData, out = [];
       ((d && d.chains) || []).forEach(function (ch) { (ch.g || []).forEach(function (g) { (g.i || []).forEach(function (it) {
         var f = { n: ch.name + ': ' + it[0], b: 'u', k: it[1], p: it[2], c: it[3], f: it[4], fl: 0, u: 'serve', ms: [], src: 'chain' };
-        f._l = norm(f.n); out.push(f);
+        out.push(prep(f));
       }); }); });
       CHAINS = out; return out;
     }).catch(function () { chainsP = null; CHAINS = []; return CHAINS; });
     return chainsP;
   }
-  var RANK = { my: 0, plan: 1, db: 2, off: 2, chain: 3 };
-  function search(q, limit) {
-    var toks = norm(q).trim().split(' ').filter(Boolean).map(function (t) { return t.length > 3 ? t.replace(/(es|s)$/, '') : t; });
-    if (!toks.length) return [];
-    var pools = [myFoods().map(function (f) { f._l = f._l || norm(f.n); f.src = 'my'; return f; }), INDEX || [], CHAINS || []];
+  var RANK = { my: 0, common: 0.4, plan: 1.6, off: 2, chain: 2.2, db: 2.6 };
+  /* "2 eggs" -> 2 of them · "200g rice" -> 200 g · "banana" -> null */
+  function readQty(q) {
+    var m = /^\s*(\d+(?:[.,]\d+)?)\s*(g|gm|gms|grams?|ml)\s+(?:of\s+)?(\S.*)$/i.exec(q);
+    if (m) return { g: num(m[1]), rest: m[3] };
+    m = /^\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:x\s+)?([a-z].*)$/i.exec(q);
+    if (m && num(m[1]) > 0) return { n: num(m[1]), rest: m[2] };
+    m = /^\s*(half)\s+(?:an?\s+)?(\S.*)$/i.exec(q);
+    if (m) return { n: 0.5, rest: m[2] };
+    return null;
+  }
+  function tokScore(t, f, fuzzy, last) {
+    var best = 99, i, w, max = t.length >= 7 ? 2 : 1;
+    for (i = 0; i < f._w.length; i++) {
+      w = f._w[i];
+      if (w === t) best = Math.min(best, i === 0 || f.src === 'common' ? 0 : 0.5 + Math.min(i, 6) * 0.12);
+      else if (w.length > t.length && w.indexOf(t) === 0) best = Math.min(best, (last ? 1 : 1.8) + (i === 0 ? 0 : 0.8));
+      else if (fuzzy && t.length >= 4 && best > 3 && (near(t, w, max) || (w.length > t.length && near(t, w.slice(0, t.length), 1)))) best = Math.min(best, 3 + (i === 0 ? 0 : 0.8));
+    }
+    for (i = 0; i < f._x.length; i++) {
+      w = f._x[i];
+      if (w === t) best = Math.min(best, 0.6);
+      else if (w.length > t.length && w.indexOf(t) === 0) best = Math.min(best, 1.6);
+      else if (fuzzy && t.length >= 4 && best > 3.4 && near(t, w, max)) best = 3.4;
+    }
+    return best;
+  }
+  function scan(pools, toks, comp, fuzzy, need) {
     var hits = [];
     pools.forEach(function (pool) {
       for (var i = 0; i < pool.length; i++) {
-        var f = pool[i], l = f._l, ok = true, first = 0;
-        for (var j = 0; j < toks.length; j++) { var at = l.indexOf(' ' + toks[j]); if (at < 0) { ok = false; break; } if (j === 0) first = at; }
-        if (!ok) continue;
-        var s = RANK[f.src] * 2 + (first === 0 ? 0 : 3 + first / 40) + l.length / 60;
-        if (f.src === 'db' && first === 0 && /\b(un)?peeled( or unpeeled)? raw$/.test(l)) s -= 1.5;   // plain fruit and veg first
-        hits.push({ f: f, s: s });
+        var f = pool[i], s = 0, got = 0;
+        for (var j = 0; j < toks.length; j++) {
+          var v = tokScore(toks[j], f, fuzzy, j === toks.length - 1);
+          if (v < 99) { got++; s += v; } else if (toks.length - (j + 1) + got < need) break; else s += 4;
+        }
+        if (got < need) {                                      // "weetbix", "peanutbutter": the same letters, spaced differently
+          if (comp.length < 5 || f._c.indexOf(comp) < 0) continue;
+          s = 1.5;
+        }
+        if (f._w.join('') === toks.join('')) s -= 1;                              // exactly what was typed
+        hits.push({ f: f, s: s + RANK[f.src] + (f.src === 'common' ? i * 0.0005 : Math.min(f._w.length, 14) * 0.07) });
       }
     });
     hits.sort(function (a, b) { return a.s - b.s; });
-    return hits.slice(0, limit || 40).map(function (h) { return h.f; });
+    return hits;
   }
+  function find(q) {
+    var toks = []; clean(q).split(' ').forEach(function (w) { if (w && !STOP[w]) (SYN[w] || w).split(' ').forEach(function (x) { toks.push(stem(x)); }); });
+    if (!toks.length) return { hits: [], close: false };
+    var comp = clean(q).replace(/ /g, '');
+    var pools = [myFoods().map(function (f) { f.src = 'my'; return f._w ? f : prep(f); }), INDEX || [], CHAINS || []];
+    var h = scan(pools, toks, comp, false, toks.length), close = false;
+    if (!h.length) h = scan(pools, toks, comp, true, toks.length);                              // typos
+    if (!h.length && toks.length > 1) { close = true; h = scan(pools, toks, comp, true, Math.ceil(toks.length / 2)); }   // part of it
+    return { hits: h, close: close };
+  }
+  function searchAll(q) {
+    var r = find(q), qty = null;
+    var rq = readQty(q);
+    if (rq) { var r2 = find(rq.rest); if (r2.hits.length && (!r.hits.length || r.close || rq.g || r2.hits[0].s < r.hits[0].s)) { r = r2; qty = rq; } }
+    var seen = {}, out = [];
+    r.hits.forEach(function (h) { var k = h.f._c + '|' + h.f.k; if (!seen[k]) { seen[k] = 1; out.push(h.f); } });
+    return { list: out, close: r.close, qty: qty };
+  }
+  function search(q, limit) { return searchAll(q).list.slice(0, limit || 40); }
 
   // ── amounts ──────────────────────────────────────────────────────────────────────────────
   /* units: [label, grams-or-ml per one, isBase]. A 'u' food has one unit (the serve). */
   function unitsOf(f) {
     if (f.b === 'u') return [[f.u || 'serve', null]];
-    if (f.b === 'm') return [['ml', 1], ['cup (250 ml)', 250]];
+    if (f.b === 'm') return [['ml', 1]].concat((f.ms || []).map(function (m) { return [String(m[0]).replace(/^1 /, ''), m[1]]; }), [['cup', 250]]);
     var u = [['g', 1]];
     (f.ms || []).forEach(function (m) { if (m && m[1] > 0) u.push([String(m[0]).replace(/^1 /, ''), m[1]]); });
     return u;
+  }
+  function many(label, a) {
+    if (a <= 1 || /[(,]|\bor\b|\d/.test(label)) return label;
+    return /[^aeiou]y$/.test(label) ? label.slice(0, -1) + 'ies' : /(s|x|ch|sh)$/.test(label) ? label : label + 's';
+  }
+  function amtText(f, a, unit) {
+    if (unit[1] === 1) return r1(a) + ' ' + (f.b === 'm' ? 'ml' : 'g');
+    var n = a === 0.5 ? '½' : a === 1.5 ? '1½' : String(r1(a));
+    return n + ' ' + (/^\d/.test(unit[0]) ? '× ' : '') + many(unit[0], a);
+  }
+  /* the portion a food starts on: what people normally have (never one chip or one grape) */
+  function start(f, qty) {
+    var u = unitsOf(f), ui = 0, amt;
+    if (f.b !== 'u') for (var i = 1; i < u.length; i++) if (f.src === 'common' || f.src === 'my' || (!/^(tablespoon|teaspoon)$/.test(u[i][0]) && (f.src !== 'db' || u[i][1] >= 20))) { if (f.b === 'm' && u[i][0] === 'cup' && u.length > 2 && i > 1) break; ui = i; break; }
+    amt = f.d || (u[ui][1] === 1 ? 100 : 1);
+    if (qty && qty.g && f.b !== 'u') { ui = 0; amt = qty.g; }
+    else if (qty && qty.n && u[ui][1] !== 1) amt = qty.n;
+    return { a: amt, u: ui };
   }
   function calc(f, amt, unit) {
     var a = num(amt); if (!(a > 0)) return null;
     var x = f.b === 'u' ? a : a * unit[1] / 100;
     if (!(x > 0) || x > 400) return null;
-    var base = f.b === 'u' ? '' : f.b === 'm' ? 'ml' : 'g';
-    var label = f.b === 'u' ? (a === 1 ? '1 ' : r1(a) + ' × ') + unit[0]
-      : unit[1] === 1 ? r1(a) + ' ' + base
-        : r1(a) + ' × ' + unit[0] + ' (' + Math.round(a * unit[1]) + ' ' + base + ')';
+    var label = amtText(f, a, unit) + (f.b === 'u' || unit[1] === 1 ? '' : ' (' + Math.round(a * unit[1]) + ' ' + (f.b === 'm' ? 'ml' : 'g') + ')');
     return { k: Math.round(f.k * x), p: r1(f.p * x), c: r1(f.c * x), f: r1(f.f * x), label: label };
   }
   function perLine(f) {
@@ -326,7 +443,7 @@
     if (old) old.remove();
     var kids = [el('button', { type: 'button', class: 'lif-add', id: 'lif-add', on: { click: function () { openSheet(); } } }, [
       el('span', { class: 'ic', text: '+' }),
-      el('span', {}, [el('b', { text: 'Log food' }), el('small', { text: 'Search, scan a barcode or add from a label' })]),
+      el('span', {}, [el('b', { text: 'Log food' }), el('small', { text: 'Search or scan. One tap to add' })]),
     ])];
     if (list.length) {
       var x = sumOf(list);
@@ -349,7 +466,8 @@
     if (day === today()) ts = now;
     else { ts = new Date(day + 'T12:00:00'); ts.setMinutes(now.getMinutes(), now.getSeconds(), now.getMilliseconds()); }
     var all = logAll();
-    (all[day] = all[day] || []).push({ id: 'f' + now.getTime().toString(36) + Math.floor(Math.random() * 1e4).toString(36), ts: ts.toISOString(), n: String(food.n).slice(0, 90), a: v.label, k: v.k, p: v.p, c: v.c, f: v.f, s: false });
+    v.id = 'f' + now.getTime().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
+    (all[day] = all[day] || []).push({ id: v.id, ts: ts.toISOString(), n: String(food.n).slice(0, 90), a: v.label, k: v.k, p: v.p, c: v.c, f: v.f, s: false });
     if (!logSave(all)) { toast('Couldn\'t save on this phone. Storage is full.'); return false; }
     pushRecent(food, amt, ui);
     patchAll(); sync();
@@ -408,8 +526,17 @@
     if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
     if (stream) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} stream = null; }
   }
-  function closeSheet() { stopCam(); var b = document.getElementById('lif-bd'); if (b) b.remove(); document.removeEventListener('keydown', escKey); S = null; }
+  function closeSheet() { stopCam(); unfit(); var b = document.getElementById('lif-bd'); if (b) b.remove(); document.removeEventListener('keydown', escKey); S = null; }
   function escKey(e) { if (e.key === 'Escape') closeSheet(); }
+  // keep the sheet inside what the keyboard leaves visible, so results are never behind it
+  function fit() {
+    var b = document.getElementById('lif-bd'), v = window.visualViewport; if (!b || !v) return;
+    if (v.scale > 1.02) return;     // zoomed, not a keyboard: leave the sheet alone
+    var top = Math.round(v.offsetTop) + 'px', h = Math.round(v.height) + 'px';
+    if (b.style.top !== top) b.style.top = top;
+    if (b.style.height !== h) { b.style.bottom = 'auto'; b.style.height = h; }
+  }
+  function unfit() { var v = window.visualViewport; if (v) { v.removeEventListener('resize', fit); v.removeEventListener('scroll', fit); } }
   function openSheet() {
     try {
       var day = viewedDay();
@@ -419,15 +546,21 @@
       S = { day: day, view: 'home', q: '', food: null };
       var sh = el('div', { class: 'lif-sh', id: 'lif-sh', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Log food' });
       var bd = el('div', { class: 'lif-bd', id: 'lif-bd', on: { click: function (e) { if (e.target === bd) closeSheet(); } } }, [sh]);
+      // only the food list scrolls: a drag anywhere else must not move the page behind the sheet
+      bd.addEventListener('touchmove', function (e) {
+        var n = e.target && e.target.closest && e.target.closest('#lif-res, .lif-sh:not(.home)');
+        if ((!n || n.scrollHeight <= n.clientHeight) && e.cancelable) e.preventDefault();
+      }, { passive: false });
       document.body.appendChild(bd);
       document.addEventListener('keydown', escKey);
-      draw();
+      draw(); fit();
+      if (window.visualViewport) { window.visualViewport.addEventListener('resize', fit); window.visualViewport.addEventListener('scroll', fit); }
       loadData().then(function () { if (S && S.view === 'home') drawResults(); }, function () { if (S) { S.err = true; if (S.view === 'home') drawResults(); } });
-      loadChains().then(function () { if (S && S.view === 'home' && S.q) drawResults(); });
+      loadChains().then(function () { if (S && S.view === 'home' && S.q && !S.more) drawResults(); });
     } catch (e) {}
   }
   function head(sh, title, sub, back) {
-    sh.textContent = '';
+    sh.textContent = ''; sh.classList.remove('home');
     sh.appendChild(el('button', { type: 'button', class: 'lif-x', 'aria-label': 'Close', text: '×', on: { click: closeSheet } }));
     if (back) sh.appendChild(el('button', { type: 'button', class: 'lif-back', text: '‹ Back', on: { click: function () { stopCam(); S.view = 'home'; draw(); } } }));
     sh.appendChild(el('h3', { text: title }));
@@ -438,78 +571,111 @@
     if (S.view === 'detail') return drawDetail(sh);
     if (S.view === 'scan') return drawScan(sh);
     if (S.view === 'label') return drawLabel(sh);
-    head(sh, 'Log food', 'Adds to ' + dayLabel(S.day) + ', on top of your plan meals.' + leftLine());
-    var inp = el('input', { class: 'lif-in', id: 'lif-q', type: 'search', placeholder: 'Search food, e.g. banana, chicken breast', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Search food' });
+    sh.textContent = ''; sh.classList.add('home');
+    sh.appendChild(el('div', { class: 'lif-hd' }, [el('h3', { text: S.day === today() ? 'Log food' : 'Log food · ' + dayLabel(S.day) }), el('button', { type: 'button', class: 'lif-done', id: 'lif-done', text: 'Done', on: { click: closeSheet } })]));
+    sh.appendChild(el('p', { class: 'lif-left', id: 'lif-left' })); leftLine();
+    var inp = el('input', { class: 'lif-in', id: 'lif-q', type: 'search', enterkeyhint: 'search', placeholder: 'Try banana, 2 eggs, big mac', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'none', spellcheck: 'false', 'aria-label': 'Search food' });
     inp.value = S.q;
     var t = null;
-    inp.addEventListener('input', function () { S.q = inp.value; clearTimeout(t); t = setTimeout(drawResults, 120); });
-    sh.appendChild(el('div', { class: 'lif-search' }, [inp]));
-    sh.appendChild(el('div', { class: 'lif-two' }, [
-      el('button', { type: 'button', class: 'lif-btn ghost', id: 'lif-scan', on: { click: function () { S.view = 'scan'; draw(); } } }, [ico('M4 7V5h3M17 5h3v2M20 17v2h-3M7 19H4v-2M8 8.5v7M11 8.5v7M13.5 8.5v7M16 8.5v7'), 'Scan barcode']),
-      el('button', { type: 'button', class: 'lif-btn ghost', id: 'lif-new', on: { click: function () { S.view = 'label'; S.form = { code: '' }; draw(); } } }, [ico('M5 19l1-4L16.5 4.5l3 3L9 18l-4 1zM14.5 6.5l3 3'), 'Type a label']),
+    inp.addEventListener('input', function () { S.q = inp.value; S.more = false; clearTimeout(t); t = setTimeout(drawResults, 90); });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') inp.blur(); });
+    sh.appendChild(el('div', { class: 'lif-search' }, [inp,
+      el('button', { type: 'button', class: 'lif-scanb', id: 'lif-scan', 'aria-label': 'Scan a barcode', on: { click: function () { S.view = 'scan'; draw(); } } }, [ico('M4 7V5h3M17 5h3v2M20 17v2h-3M7 19H4v-2M8 8.5v7M11 8.5v7M13.5 8.5v7M16 8.5v7')]),
     ]));
-    sh.appendChild(el('div', { id: 'lif-res' }));
+    var res = el('div', { id: 'lif-res' });
+    res.addEventListener('touchmove', function () { if (document.activeElement === inp) inp.blur(); }, { passive: true });   // scrolling puts the keyboard away
+    sh.appendChild(res);
     drawResults();
   }
   function leftLine() {
-    if (!LAST || !(LAST.t > 0) || !S || S.day !== today()) return '';
+    var n = document.getElementById('lif-left'); if (!n || !S) return;
+    n.textContent = '';
+    if (!LAST || !(LAST.t > 0) || S.day !== today()) { n.textContent = 'On top of your plan meals'; return; }
     var left = LAST.t - LAST.a;
-    return ' ' + (left >= 0 ? int(left) + ' kcal left today.' : int(-left) + ' kcal over today.');
+    n.appendChild(el('b', { text: int(Math.abs(left)) + ' kcal ' + (left >= 0 ? 'left' : 'over') })); n.appendChild(document.createTextNode(' today'));
   }
-  function optRow(f, sub, onPick) {
-    return el('button', { type: 'button', class: 'lif-opt', on: { click: onPick } }, [
-      el('span', { class: 'tx' }, [el('b', {}, [f.n, (f.fl & 1) ? el('span', { class: 'lif-warnchip', text: 'Pork' }) : null]), el('small', { text: sub })]),
-      el('span', { class: 'k' }, [int(f.k), el('small', { text: f.b === 'u' ? ' kcal' : ' /100' + (f.b === 'm' ? 'ml' : 'g') })]),
-    ]);
+  /* one food: tap the name to change the amount, tap + to add the portion shown */
+  function row(f, amt, ui) {
+    var u = unitsOf(f); if (!u[ui]) { ui = 0; }
+    var v = calc(f, amt, u[ui]), busy = false;
+    var sub = [v ? amtText(f, num(amt), u[ui]) : '', v ? r1(v.p) + ' g protein' : '', SRC_LABEL[f.src] || ''].filter(Boolean).join(' · ');
+    var plus = el('button', { type: 'button', class: 'lif-plus', 'aria-label': 'Add ' + f.n, on: { click: function () {
+      if (busy) return;
+      var r = addEntry(S.day, f, amt, u[ui], ui); if (!r) return;
+      busy = true; plus.classList.add('ok'); plus.firstChild.textContent = '✓';
+      setTimeout(function () { busy = false; plus.classList.remove('ok'); plus.firstChild.textContent = '+'; }, 800);
+      added(f, r);
+    } } }, [el('i', { text: '+' })]);
+    return el('div', { class: 'lif-f' }, [
+      el('button', { type: 'button', class: 'pk lif-opt', 'aria-label': f.n + ', change amount', on: { click: function () { pick(f, amt, ui); } } }, [
+        el('span', { class: 'tx' }, [el('b', {}, [f.n, (f.fl & 1) ? el('span', { class: 'lif-warnchip', text: 'Pork' }) : null]), el('small', { text: sub })]),
+        el('span', { class: 'k' }, [v ? int(v.k) : '–', el('small', { text: ' kcal' })]),
+      ]), v ? plus : null]);
+  }
+  function added(f, r) {
+    var day = S.day; leftLine();
+    toast(f.n.length > 26 ? 'Added · ' + int(r.k) + ' kcal' : f.n + ' added · ' + int(r.k) + ' kcal', 'Undo', function () { removeEntry(day, r.id); leftLine(); });
   }
   function pick(f, amt, ui) { S.view = 'detail'; S.food = f; S.amt = amt; S.ui = ui; draw(); }
+  var QUICK = ['Banana', 'Apple', 'Egg, boiled', 'Greek yoghurt', 'Almonds', 'Avocado', 'Wholemeal bread', 'White rice, cooked', 'Chicken breast, cooked', 'Flat white', 'Protein bar', 'Whey protein powder'];
+  function newLink(text) { return el('button', { type: 'button', class: 'lif-more', id: 'lif-new', text: text, on: { click: function () { S.view = 'label'; S.form = { code: '' }; draw(); } } }); }
   function drawResults() {
     var box = document.getElementById('lif-res'); if (!box || !S) return;
-    box.textContent = '';
+    box.textContent = ''; if (!S.more) box.scrollTop = 0;
     var q = (S.q || '').trim();
     if (q.length >= 2) {
       if (!INDEX && !S.err) { box.appendChild(el('p', { class: 'lif-empty', text: 'Loading foods…' })); return; }
-      var res = search(q, 40);
-      if (!res.length) {
-        box.appendChild(el('p', { class: 'lif-empty', text: S.err ? 'Couldn\'t load the food list. Check your connection, or type the numbers from the label.' : 'Nothing found for "' + q + '". Try fewer words, scan the barcode, or type the numbers from the label.' }));
-        return;
+      var r = searchAll(q), list = r.list;
+      if (!list.length) {
+        box.appendChild(el('p', { class: 'lif-empty', text: S.err ? 'Couldn\'t load the food list. Check your connection and try again.' : 'Nothing found for "' + q + '".' }));
+        box.appendChild(newLink('Add it from the label')); return;
       }
-      res.forEach(function (f) { box.appendChild(optRow(f, SRC_LABEL[f.src] + ' · P ' + r1(f.p) + ' g', function () { pick(f); })); });
+      if (r.close) box.appendChild(el('p', { class: 'lif-lab', text: 'Closest matches' }));
+      var max = S.more ? 60 : 12;
+      list.slice(0, max).forEach(function (f) { var s = start(f, r.qty); box.appendChild(row(f, s.a, s.u)); });
+      if (list.length > max && !S.more) box.appendChild(el('button', { type: 'button', class: 'lif-more', id: 'lif-all', text: 'Show more', on: { click: function () { S.more = true; drawResults(); } } }));
+      else box.appendChild(newLink('Not here? Add it from the label'));
       if (DATA && DATA.credit) box.appendChild(el('p', { class: 'lif-note', text: DATA.credit }));
       return;
     }
-    var rec = recents(), my = myFoods();
+    var rec = recents(), my = myFoods(), have = {};
     if (rec.length) {
       box.appendChild(el('p', { class: 'lif-lab', text: 'Recent' }));
-      rec.slice(0, 8).forEach(function (r) { box.appendChild(optRow(r.f, SRC_LABEL[r.f.src] || '', function () { pick(r.f, r.a, r.u); })); });
+      rec.slice(0, 10).forEach(function (r) { have[r.f.n] = 1; box.appendChild(row(r.f, r.a, r.u || 0)); });
     }
+    my = my.filter(function (f) { return !have[f.n]; });
     if (my.length) {
       box.appendChild(el('p', { class: 'lif-lab', text: 'My foods' }));
-      my.slice(0, 30).forEach(function (f) { f.src = 'my'; box.appendChild(optRow(f, 'P ' + r1(f.p) + ' g', function () { pick(f); })); });
+      my.slice(0, 30).forEach(function (f) { f.src = 'my'; var s = start(f); box.appendChild(row(f, s.a, s.u)); });
     }
-    if (!rec.length && !my.length) box.appendChild(el('p', { class: 'lif-empty', text: 'Search for a food, scan its barcode, or type the numbers from the label. What you log shows up here next time.' }));
+    if (INDEX && rec.length < 8) {
+      var by = {}; INDEX.forEach(function (f) { if (f.src === 'common') by[f.n] = f; });
+      var qk = QUICK.map(function (n) { return by[n]; }).filter(function (f) { return f && !have[f.n]; });
+      if (qk.length) { box.appendChild(el('p', { class: 'lif-lab', text: 'Common foods' })); qk.forEach(function (f) { var s = start(f); box.appendChild(row(f, s.a, s.u)); }); }
+    } else if (!INDEX && !S.err && !rec.length) box.appendChild(el('p', { class: 'lif-empty', text: 'Loading foods…' }));
+    box.appendChild(newLink('Add a food from its label'));
   }
 
   function drawDetail(sh) {
     var f = S.food, units = unitsOf(f);
-    var ui = (S.ui != null && units[S.ui]) ? S.ui : (f.b === 'g' && units.length > 1 ? 1 : 0);
-    var amt = S.amt != null ? S.amt : (units[ui][1] === 1 ? 100 : 1);
-    head(sh, f.n, (SRC_LABEL[f.src] || '') + ' · ' + perLine(f), true);
+    var st = start(f), ui = (S.ui != null && units[S.ui]) ? S.ui : st.u;
+    var amt = S.amt != null ? S.amt : st.a;
+    head(sh, f.n, (SRC_LABEL[f.src] ? SRC_LABEL[f.src] + ' · ' : '') + perLine(f), true);
     if (f.fl & 1) sh.appendChild(el('p', { class: 'lif-flag', text: 'This usually has pork in it. Check before you eat it.' }));
     var inp = el('input', { class: 'lif-in', id: 'lif-amt', type: 'text', inputmode: 'decimal', 'aria-label': 'Amount' });
     inp.value = String(amt);
     var unitTxt = el('span', { id: 'lif-unit' });
     var tot = el('div', { class: 'lif-tot', id: 'lif-tot' });
     var addBtn = el('button', { type: 'button', class: 'lif-btn wide', id: 'lif-go', text: 'Add to ' + dayLabel(S.day) });
-    var step = function () { return units[ui][1] === 1 ? (f.b === 'm' ? 50 : 10) : 0.5; };
+    var step = function () { return units[ui][1] === 1 ? (f.b === 'm' ? 50 : 10) : (f.d > 1 && ui === 1 ? 1 : 0.5); };
     var upd = function () {
       S.amt = inp.value; S.ui = ui;
-      unitTxt.textContent = units[ui][1] === 1 ? units[ui][0] : '× ' + units[ui][0];
+      unitTxt.textContent = units[ui][1] === 1 ? units[ui][0] : (/^\d/.test(units[ui][0]) ? '× ' : '') + many(units[ui][0], num(inp.value) || 0);
       var v = calc(f, inp.value, units[ui]);
       tot.textContent = '';
       [['kcal', v ? int(v.k) : '–'], ['Protein', v ? r1(v.p) + ' g' : '–'], ['Carbs', v ? r1(v.c) + ' g' : '–'], ['Fat', v ? r1(v.f) + ' g' : '–']]
         .forEach(function (x) { tot.appendChild(el('div', {}, [el('b', { text: x[1] }), el('span', { text: x[0] })])); });
-      addBtn.disabled = !v;
+      addBtn.disabled = !v; addBtn.textContent = 'Add' + (v ? ' · ' + int(v.k) + ' kcal' : '');
     };
     inp.addEventListener('input', upd);
     var bump = function (dir) { var a = num(inp.value) || 0, s = step(), n = Math.max(s, Math.round((a + dir * s) / s) * s); inp.value = String(r1(n)); upd(); };
@@ -537,14 +703,13 @@
     addBtn.addEventListener('click', function () {
       var v = addEntry(S.day, f, inp.value, units[ui], ui);
       if (!v) return;
-      var d = S.day; closeSheet();
-      toast('Added to ' + dayLabel(d) + ' · ' + int(v.k) + ' kcal');
+      S.view = 'home'; S.q = ''; S.more = false; draw(); added(f, v);     // back to the list, ready for the next one
     });
     sh.appendChild(addBtn);
     if (f.src === 'off') {
       sh.appendChild(el('p', { class: 'lif-note', text: 'From Open Food Facts, a public product list. Check it against the label on the pack.' }));
       sh.appendChild(el('button', { type: 'button', class: 'lif-back', text: 'Numbers don\'t match the label? Fix them', on: { click: function () { S.view = 'label'; S.form = { code: f.code || '', name: f.n, per: 'g', k: f.k, p: f.p, c: f.c, f: f.f, kcal: true }; draw(); } } }));
-    } else if (f.src === 'db') {
+    } else if (f.src === 'db' || f.src === 'common') {
       sh.appendChild(el('p', { class: 'lif-note', text: 'Average figures for this food in Australia. A packet with a label is more exact: scan it or type the label.' }));
     }
     upd();
@@ -708,6 +873,8 @@
   function lookup(code) {
     var mine = myFoods().filter(function (f) { return f.code === code; })[0];
     if (mine) { mine.src = 'my'; return pick(mine); }
+    var known = (INDEX || []).filter(function (f) { return f.code && f.code.replace(/^0+/, '') === code.replace(/^0+/, ''); })[0];
+    if (known) return pick(known);
     var sh = document.getElementById('lif-sh'); if (!sh || !S) return;
     S.view = 'wait'; head(sh, 'Looking it up…', 'Barcode ' + code, true);
     var miss = function (why) {
@@ -742,5 +909,5 @@
       patchAll(); sync();
     } catch (e) {}
   }
-  window.LockedInFood = { boot: boot, open: openSheet, _t: { search: search, calc: calc, unitsOf: unitsOf, fromOFF: fromOFF, validCode: validCode, viewedDay: viewedDay, decode: decode, band: band, loadData: loadData } };
+  window.LockedInFood = { boot: boot, open: openSheet, _t: { search: search, searchAll: searchAll, start: start, calc: calc, unitsOf: unitsOf, fromOFF: fromOFF, validCode: validCode, viewedDay: viewedDay, decode: decode, band: band, loadData: loadData, loadChains: loadChains } };
 })();

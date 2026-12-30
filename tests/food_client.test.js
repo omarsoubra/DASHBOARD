@@ -88,28 +88,32 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
 
     // ── search + add ──
     await click('#lif-add'); await wait(900);
-    t('the sheet opens with search, scan and label', !!(await q('#lif-q', 'placeholder')) && !!(await q('#lif-scan')) && !!(await q('#lif-new')), await q('#lif-sh'));
+    t('the sheet opens with search, scan and label', !!(await q('#lif-q', 'placeholder')) && (await q('#lif-scan', 'offsetWidth')) >= 44 && !!(await q('#lif-new')), await q('#lif-sh'));
     t('food list loaded: thousands of everyday foods + plan products', await page.eval(`window.LockedInFoodData.g.length > 3000 && window.LockedInFoodData.p.length > 40`));
     await type('#lif-q', 'banana'); await wait(500);
     const res = await q('#lif-res');
-    t('"banana" finds bananas, plain ones first', /^Banana/.test(res || '') && /Everyday food/.test(res || ''), (res || '').slice(0, 300));
+    t('"banana": a plain Banana first, as one medium banana with its calories', /^Banana\n1 medium banana · 1\.8 g protein\n121 kcal/.test(res || ''), (res || '').slice(0, 300));
     await shot('2_search.png');
     t('search is forgiving: "chicken breasts grilled", "yogurt"', await page.eval(`(function () { var s = LockedInFood._t.search; return s('chicken breasts grilled').length > 0 && s('yogurt').length > 0 && /yoghurt/i.test(s('yogurt')[0].n); })()`));
     t('a plan product and a chain item are searchable', await page.eval(`(function () { var s = LockedInFood._t.search; return s('up&go').concat(s('up go')).some(function (f) { return f.src === 'plan'; }) && s('nando').some(function (f) { return f.src === 'chain'; }); })()`), await page.eval(`LockedInFood._t.search('nando').length + '/' + LockedInFood._t.search('up go').length`));
     t('bacon is flagged as pork, turkey bacon is not', await page.eval(`(function () { var s = LockedInFood._t.search, b = s('bacon'); return b.length > 0 && b.filter(function (f) { return /^Bacon/.test(f.n) && !/turkey|beef/i.test(f.n); }).every(function (f) { return f.fl & 1; }); })()`));
-    await pickRes('/^Banana, cavendish, peeled, raw/'); await wait(300);
+    await pickRes('/^Banana\\n/'); await wait(300);
     const d1 = await q('#lif-sh');
-    t('detail: starts on a real-world unit (1 banana), macros shown', /Banana, cavendish/.test(d1 || '') && /banana/.test(await q('.lif-chip.on') || '') && /kcal/.test(await q('#lif-tot') || ''), d1);
+    t('detail: starts on a real-world unit (1 banana), macros shown', /Banana/.test(d1 || '') && /banana/.test(await q('.lif-chip.on') || '') && /kcal/.test(await q('#lif-tot') || ''), d1);
     const one = await page.eval(`+document.querySelector('#lif-tot b').innerText.replace(/,/g, '')`);
     await click('.lif-step[aria-label="More"]'); await wait(100);
-    const onehalf = await page.eval(`+document.querySelector('#lif-tot b').innerText.replace(/,/g, '')`);
+    let onehalf = await page.eval(`+document.querySelector('#lif-tot b').innerText.replace(/,/g, '')`);
     t('+ steps by half a banana and the numbers follow (' + one + ' -> ' + onehalf + ')', Math.abs(onehalf - one * 1.5) <= 2 && one > 60 && one < 200, [one, onehalf]);
     await page.eval(`document.querySelector('.lif-chips .lif-chip').click(); 1`); await wait(100);
     t('switching to grams keeps the same amount of food', Math.abs((await page.eval(`+document.querySelector('#lif-tot b').innerText.replace(/,/g, '')`)) - onehalf) <= 2 && /^g$/.test(await q('#lif-unit')), await q('#lif-amt', 'value'));
+    onehalf = await page.eval(`+document.querySelector('#lif-tot b').innerText.replace(/,/g, '')`);
     await shot('3_detail.png');
     await click('#lif-go'); await wait(600);
+    t('added: back on the list, ready for the next food, with Undo', (await q('#lif-q', 'value')) === '' && /Banana added/.test(await q('.lif-toast') || '') && /Undo/.test(await q('.lif-toast') || ''), await q('.lif-toast'));
+    t('the sheet shows what is left', new RegExp((target - onehalf).toLocaleString('en-AU') + ' kcal left today').test(await q('#lif-left') || ''), await q('#lif-left'));
+    await click('#lif-done'); await wait(200);
     const big1 = await big();
-    t('added: sheet closes, the day\'s kcal now counts it', !(await q('#lif-sh')) && new RegExp('kcal left · ' + onehalf + ' of ' + target.toLocaleString('en-AU') + ' logged').test(big1 || ''), big1);
+    t('Done closes it, the day\'s kcal now counts it', !(await q('#lif-sh')) && new RegExp('kcal left · ' + onehalf + ' of ' + target.toLocaleString('en-AU') + ' logged').test(big1 || ''), big1);
     t('kcal left = target - logged', +String(big1).replace(/,/g, '').match(/\d+/)[0] === target - onehalf, big1);
     t('protein tile went up', (await prot()) >= p0 && /Other food/i.test(await q('#lif-box') || '') && /Banana/.test(await q('.lif-row') || ''), [p0, await prot(), await q('#lif-box')]);
     t('exactly one cloud write: "Extra: Banana…", with kcal + macros + amount', await page.eval(`(function () { var m = __p.meals; return m.length === 1 && /^Extra: Banana/.test(m[0].mealName) && m[0].calActual === ${onehalf} && m[0].pActual > 0 && /g$/.test(m[0].swapDesc) && m[0].status === 'ate'; })()`), await page.eval(`JSON.stringify(__p.meals)`));
@@ -137,8 +141,8 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     await page.eval(`__p.failMeal = true; 1`);
     await click('#lif-add'); await wait(400);
     t('Recent lists the banana', /Recent/i.test(await q('#lif-res') || '') && /Banana/.test(await q('#lif-res') || ''), await q('#lif-res'));
-    await type('#lif-q', 'egg hard boiled'); await wait(400); await pickRes('/^Egg, chicken, whole, hard-boiled\\n/'); await wait(200);
-    await click('#lif-go'); await wait(700);
+    await type('#lif-q', 'egg hard boiled'); await wait(400); await pickRes('/^Egg, boiled\\n/'); await wait(200);
+    await click('#lif-go'); await wait(700); await click('#lif-done');
     t('server down: still on the day, marked "Not synced yet"', /Egg/.test(await q('#lif-box') || '') && /Not synced yet/.test(await q('#lif-box') || '') && (await page.eval(`__p.meals.length`)) === 1, await q('#lif-box'));
     await page.eval(`__p.failMeal = false; window.dispatchEvent(new Event('online')); 1`); await wait(700);
     t('back online: sent once, mark gone', !/Not synced/.test(await q('#lif-box') || '') && (await page.eval(`__p.meals.length === 2 && /^Extra: Egg/.test(__p.meals[1].mealName)`)), await page.eval(`JSON.stringify(__p.meals.map(function (m) { return m.mealName; }))`));
@@ -155,19 +159,38 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('server removal sent once', (await page.eval(`(__p.removed || []).length`)) === 1);
     // never-synced food: removing it needs no server call; server down on a synced one: retried later
     await page.eval(`__p.failMeal = true; 1`);
-    await click('#lif-add'); await wait(400); await type('#lif-q', 'egg hard boiled'); await wait(400); await pickRes('/^Egg, chicken, whole, hard-boiled\\n/'); await wait(200);
-    await click('#lif-go'); await wait(600);
+    await click('#lif-add'); await wait(400); await type('#lif-q', 'egg hard boiled'); await wait(400); await pickRes('/^Egg, boiled\\n/'); await wait(200);
+    await click('#lif-go'); await wait(600); await click('#lif-done');
     await page.eval(`document.querySelectorAll('#lif-box .lif-rm')[1].click(); 1`); await wait(400);
     t('food that never reached the server: removed with no server call', !/Egg/.test(await q('#lif-box') || '') && (await page.eval(`(__p.removed || []).length`)) === 1);
     await page.eval(`__p.failMeal = false; __p.failRemove = true; 1`);
-    await click('#lif-add'); await wait(400); await type('#lif-q', 'egg hard boiled'); await wait(400); await pickRes('/^Egg, chicken, whole, hard-boiled\\n/'); await wait(200);
-    await click('#lif-go'); await wait(700);
+    await click('#lif-add'); await wait(400); await type('#lif-q', 'egg hard boiled'); await wait(400); await pickRes('/^Egg, boiled\\n/'); await wait(200);
+    await click('#lif-go'); await wait(700); await click('#lif-done');
     await page.eval(`document.querySelectorAll('#lif-box .lif-rm')[1].click(); 1`); await wait(400);
     t('server down: removal waits', (await page.eval(`(__p.removed || []).length`)) === 1 && (await big()) === big1);
     await page.eval(`__p.failRemove = false; window.dispatchEvent(new Event('online')); 1`); await wait(500);
     t('back online: removal goes through once', (await page.eval(`(__p.removed || []).length`)) === 2);
     await page.eval(`window.dispatchEvent(new Event('online')); 1`); await wait(300);
     t('and is not sent again', (await page.eval(`(__p.removed || []).length`)) === 2);
+
+    // ── one tap + Undo; a whole meal without closing; typos, amounts, nicknames ──
+    await click('#lif-add'); await wait(400); await type('#lif-q', '2 bannanas'); await wait(400);
+    t('typo + amount: "2 bannanas" offers 2 medium bananas', /^Banana\n2 medium bananas/.test(await q('#lif-res') || ''), (await q('#lif-res') || '').slice(0, 90));
+    await shot('8_typo.png');
+    const mb = await page.eval(`__p.meals.length`);
+    await click('#lif-res .lif-plus'); await click('#lif-res .lif-plus'); await wait(500);
+    t('one tap on + adds it once (a double tap does not add two)', (await page.eval(`__p.meals.length`)) === mb + 1 && (await q('#lif-q', 'value')) === '2 bannanas', await page.eval(`__p.meals.length`));
+    await shot('9_added.png');
+    await click('.lif-toast button'); await wait(400);
+    t('Undo takes it back off, on the server too', (await big()) === big1 && (await page.eval(`(__p.removed || []).length`)) === 3, await big());
+    const firsts = [['strawberries', 'Strawberries'], ['weetbix', 'Weet-Bix'], ['egg', 'Egg, boiled'], ['coke zero', 'Coke Zero'], ['maccas big mac', "McDonald's: Big Mac"], ['rice', 'White rice, cooked'], ['chiken breast', 'Chicken breast, cooked'], ['labne', 'Labneh'], ['peanutbutter', 'Peanut butter'], ['milk', 'Milk, full cream'], ['a banana', 'Banana'], ['ice cream', 'Ice cream, vanilla'], ['7 up', null]];
+    const got = await page.eval(`(function () { return ${JSON.stringify(firsts)}.map(function (x) { var r = LockedInFood._t.search(x[0]); return r[0] ? r[0].n : null; }); })()`);
+    firsts.forEach((x, i) => { if (x[1]) t('"' + x[0] + '" -> ' + x[1], got[i] === x[1], got[i]); });
+    t('"200g rice" starts on 200 g', await page.eval(`(function () { var T = LockedInFood._t, r = T.searchAll('200g rice'), s = T.start(r.list[0], r.qty); return s.a === 200 && s.u === 0; })()`));
+    t('every everyday name is found first by its own name and by each of its words', (await page.eval(`(function () { var T = LockedInFood._t, bad = []; LockedInFoodData.c.forEach(function (x) { if (T.search(x[0])[0].n !== x[0]) bad.push(x[0]); x[1].split(' ').filter(function (w) { return w.length > 2; }).forEach(function (w) { if (!T.search(w, 60).some(function (f) { return f.n === x[0]; })) bad.push(x[0] + '/' + w); }); }); return bad.join(', '); })()`)) === '', await page.eval(`(function () { var T = LockedInFood._t; return LockedInFoodData.c.filter(function (x) { return T.search(x[0])[0].n !== x[0]; }).map(function (x) { return x[0] + ' got ' + T.search(x[0])[0].n; }); })()`));
+    t('nonsense finds nothing, and offers the label', await page.eval(`LockedInFood._t.search('zzqqxx').length === 0`));
+    t('typing stays quick', (await page.eval(`(function () { var a = performance.now(), n = 0; ['b','ba','ban','bannana','chiken brest','greek yogurt'].forEach(function (x) { LockedInFood._t.search(x); n++; }); return (performance.now() - a) / n; })()`)) < 120, await page.eval(`(function () { var a = performance.now(); LockedInFood._t.search('chiken brest'); return performance.now() - a; })()`));
+    await click('#lif-done'); await wait(200);
 
     // ── type a label (kJ) ──
     await click('#lif-add'); await wait(300); await click('#lif-new'); await wait(200);

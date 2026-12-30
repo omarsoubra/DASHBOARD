@@ -64,7 +64,7 @@ function serve() {
           await ev(`(function () { var e = document.getElementById('lif-q'); e.value = 'banana raw'; e.dispatchEvent(new Event('input', { bubbles: true })); })(); 1`); await wait(500);
           const picked = await ev(`(function () { var o = document.querySelector('#lif-res .lif-opt'); if (o) o.click(); return !!o; })()`); await wait(250);
           if (!picked) problems.push('search found nothing for banana');
-          await ev(`(function () { var e = document.getElementById('lif-go'); if (e) e.click(); })(); 1`); await wait(700);
+          await ev(`(function () { var e = document.getElementById('lif-go'); if (e) e.click(); })(); 1`); await wait(700); await ev(`document.getElementById('lif-done').click(); 1`);
           const b1 = await big(), meals = await ev(`__p.meals.length`);
           if (b1 === b0) problems.push('total did not change after adding a food: ' + b0);
           if (meals !== 1) problems.push('expected 1 cloud write, got ' + meals);

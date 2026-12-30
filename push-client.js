@@ -48,6 +48,25 @@
   } catch (e) {}
 })();
 
+// STEADY TOUCH (Omar 2026-12-30: "you can zoom in... it zooms out when you press too many times"). The app stays at
+// one size on a phone: fast taps never count as double-tap zoom, tapping a small box doesn't zoom in, no pinch zoom.
+// If a page is already zoomed, pinching still works so the client can get back out.
+(function () {
+  try {
+    if (window.__liSteady) return; window.__liSteady = 1;
+    var st = document.createElement('style'); st.id = 'li-steady';
+    st.textContent = 'html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}';
+    (document.head || document.documentElement).appendChild(st);
+    var ios = /iPad|iPhone|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var m = document.querySelector('meta[name="viewport"]');
+    if (ios && m && !/maximum-scale/.test(m.content)) m.content += ', maximum-scale=1';
+    document.addEventListener('gesturestart', function (e) {
+      var v = window.visualViewport; if (v && v.scale > 1.02) return;
+      e.preventDefault();
+    }, { passive: false });
+  } catch (e) {}
+})();
+
 (function () {
   'use strict';
 
