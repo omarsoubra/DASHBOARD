@@ -659,6 +659,18 @@
     } catch (e) {}
   }
 
+  // APP FEEL (2026-12-30): native-client.js, next to this file - swipe to close, in-app pop-ups, tab memory. V2 pages only.
+  function bootNative(opts) {
+    try {
+      var start = function () { try { window.LockedInNative.boot(); } catch (e) {} };
+      if (window.LockedInNative) return start();
+      var s = document.createElement('script');
+      s.src = String(opts.swUrl || '../../sw.js').replace(/sw\.js$/, 'native-client.js');
+      s.async = true; s.onload = start;
+      document.head.appendChild(s);
+    } catch (e) {}
+  }
+
   // SWAP MEAL SHEET (2026-11-20): swap-client.js, next to this file - the V2 bottom sheet over the page's own swap
   // engine. It does nothing on pages without that engine, so they keep their pop-up.
   function bootSwap(opts) {
@@ -760,6 +772,7 @@
       p.render();
       p.init();
       window.LockedInPush.current = p;
+      bootNative(opts || {});
       bootHealth(opts || {});
       bootWeek(opts || {});
       bootPlus(opts || {});

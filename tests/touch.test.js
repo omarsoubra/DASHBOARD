@@ -44,8 +44,8 @@ srv.listen(0, '127.0.0.1', async () => {
     const y = await pageY();
     await swipe(130, -300); await swipe(740, -300); t('dragging the header or the Undo bar does not move the page behind', await pageY() === y, await pageY() - y);
     await swipe(500, -400); t('the food list scrolls', await listY() > 100, await listY());
-    await swipe(300, 1200); await swipe(300, 600); t('dragging past the top does not move the page behind', await pageY() === y, await pageY() - y);
-    await p.eval(`document.getElementById('lif-done').click();1`); await w(300); await swipe(600, -300);
+    await swipe(300, 1200); await swipe(300, 600); await w(300); t('pulling down past the top closes the pop-up, the page behind stays put', await pageY() === y && await p.eval(`!document.getElementById('lif-bd')`), await pageY() - y);
+    await swipe(600, -300);
     t('sheet closed: the page scrolls again', await pageY() > y, await pageY() - y);
   } catch (e) { bad++; console.log('  FAIL crashed ' + e.message); }
   close(); srv.close(); console.log(`\n${ok} passed, ${bad} failed`); process.exit(bad ? 1 : 0);
