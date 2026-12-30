@@ -122,6 +122,7 @@
       '.lih-steps li.ok .lih-n{background:#30d158;color:#06210f}',
       '.lih-codewrap{display:flex;align-items:center;gap:10px;margin:12px 0 0;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}',
       '.lih-code{flex:1;min-width:0;font:600 12.5px/1.45 ui-monospace,Menlo,monospace;color:#fff;word-break:break-all;-webkit-user-select:all;user-select:all}.lih-codewrap .lih-link{flex:0 0 auto}',
+      '.lih-readd{margin-top:10px}',
       '.lih-warn{margin:12px 0 0;padding:12px 14px;border-radius:14px;background:rgba(255,179,64,.12);box-shadow:inset 0 0 0 1px rgba(255,179,64,.35);font-size:13.5px;line-height:1.45;color:rgba(244,245,248,.9)}.lih-warn b{color:#ffb340}',
       '.lih-fine{font-size:11.5px!important;color:rgba(244,245,248,.5)!important;margin-top:10px!important}',
       '.lih-close{position:absolute;top:12px;right:14px;width:32px;height:32px;border-radius:50%;border:0;background:rgba(255,255,255,.1);color:#fff;font-size:18px;line-height:32px;cursor:pointer}',
@@ -265,9 +266,12 @@
   function help() {
     var code = get('k');
     var kids = [el('div', { class: 'lih-warn' }, [el('b', { text: 'Not green yet?' }), code
-      ? ' Your code probably didn’t paste. Copy it here, open Shortcuts, tap ••• on ' + SHORTCUT_NAME + ' and paste it into the first box at the top, over whatever is there. It must start with lih_. Then run it again.'
+      ? ' Your code probably didn’t paste. Copy it here, open Shortcuts, tap ••• on ' + SHORTCUT_NAME + ' and paste it into the first box at the top, over whatever is there. It must start with lih_. Then run it again. Only keep one ' + SHORTCUT_NAME + ': if there are two, delete the extra one.'
       : ' Get a new code, delete ' + SHORTCUT_NAME + ' in Shortcuts and add it again.'])];
-    if (code) kids.push(codeBox(code));
+    if (code) {
+      kids.push(codeBox(code));
+      kids.push(el('button', { type: 'button', class: 'lih-link lih-readd', on: { click: function () { step('add'); } } }, ['Deleted it? Add the Shortcut again']));
+    }
     else kids.push(el('button', { type: 'button', class: 'lih-cta', on: { click: function () { step('consent'); } } }, ['Get a new code']));
     return el('div', { class: 'lih-help' }, kids);
   }

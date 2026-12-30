@@ -88,6 +88,9 @@ const t = (n, c, d) => { if (c) { pass++; console.log('  ok   ' + n); } else { f
     t('ran it, nothing arrived -> Finish setup opens the "Not green yet?" help with the code', await page.eval(`document.querySelector('.lih-sheet').dataset.step === 'finish'`) && /Not green yet/.test(await q('.lih-help')) && (await q('.lih-help .lih-code')) === CODE);
     t('the whole sheet can be reached on a small phone', await page.eval(`(function () { var e = document.querySelector('.lih-sheet'), r = e.getBoundingClientRect(); return r.top >= 0 && getComputedStyle(e).overflowY === 'auto'; })()`));
     await shot('4b_help.png');
+    t('the help says keep one copy only', /if there are two, delete the extra one/.test(await q('.lih-help')));
+    await click('.lih-help .lih-readd'); await wait(300);
+    t('Shortcut deleted -> it can be added again from the help', await page.eval(`document.querySelector('.lih-sheet').dataset.step === 'add'`) && (await q('.lih-sheet .lih-code')) === CODE);
     await page.eval(`window.__k = localStorage.getItem('lih_k_' + CLIENT_CONFIG.client.storageKey); localStorage.removeItem('lih_k_' + CLIENT_CONFIG.client.storageKey); document.querySelector('.lih-close').click(); 1`); await wait(600);
     await click('#lih-card .lih-cta'); await wait(500);
     t('code no longer on this phone -> offers a new one', /Get a new code/.test(await q('.lih-help')));
