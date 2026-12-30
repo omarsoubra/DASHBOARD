@@ -79,14 +79,13 @@ for hk, unit, k, V in (("Steps", None, "steps", "Steps"), ("Active Calories", "k
     for order in ("Latest First", "Oldest First"):
         f = find(hk, False, unit, order); detail(f, "Value", V + "List"); detail(f, "Source", V + "Sources"); detail(f, "Start Date", V + "Dates")
         post([(k + "List", V + "List"), (k + "Sources", V + "Sources"), (k + "Dates", V + "Dates")])
+# v6 (Omar 2026-12-30): a type with no readings stops the whole shortcut ("No Samples Found"), so what is most often missing goes
+# last. Exercise minutes are gone: Garmin never writes them, and they stopped the run before resting heart rate was sent.
+f = find("Resting Heart Rate", True); detail(f, "Value", "RestingHR"); detail(f, "Start Date", "RestingHRDate")
+post([("restingHr", "RestingHR"), ("restingHrDate", "RestingHRDate")])
 # sleep stages of the last 24 h (category samples: Value is the stage; Source comes back empty, the server merges overlaps)
 f = find("Sleep", False, None, "Oldest First"); detail(f, "Value", "SleepValues"); detail(f, "Start Date", "SleepStarts"); detail(f, "End Date", "SleepEnds")
 post([("sleepValues", "SleepValues"), ("sleepStarts", "SleepStarts"), ("sleepEnds", "SleepEnds")])
-# "Exercise Minutes" is stored as "Exercise Time"; + the latest resting heart rate with its time
-f = find("Exercise Time", False, "min"); detail(f, "Value", "ExerciseList"); detail(f, "Source", "ExerciseSources"); detail(f, "Start Date", "ExerciseDates")
-f = find("Resting Heart Rate", True); detail(f, "Value", "RestingHR"); detail(f, "Start Date", "RestingHRDate")
-post([("exerciseList", "ExerciseList"), ("exerciseSources", "ExerciseSources"), ("exerciseDates", "ExerciseDates"),
-      ("restingHr", "RestingHR"), ("restingHrDate", "RestingHRDate")])
 
 wf = {"WFWorkflowMinimumClientVersionString": "900", "WFWorkflowMinimumClientVersion": 900, "WFWorkflowClientVersion": "3218.0.9",
       "WFWorkflowIcon": {"WFWorkflowIconStartColor": 4292093695, "WFWorkflowIconGlyphNumber": 59754},

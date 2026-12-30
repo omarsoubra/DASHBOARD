@@ -108,7 +108,7 @@
       '.lih-scrim.on{opacity:1}',
       '.lih-sheet{position:fixed;left:0;right:0;bottom:0;z-index:2147483001;max-width:560px;margin:0 auto;border-radius:24px 24px 0 0;padding:10px 20px calc(22px + env(safe-area-inset-bottom,0px));',
       ' color:#f4f5f8;background:rgba(14,16,21,.92);backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);',
-      ' box-shadow:0 -20px 60px -20px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.08);transform:translateY(100%);transition:transform .38s cubic-bezier(.2,.8,.2,1);overflow:hidden}',
+      ' box-shadow:0 -20px 60px -20px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.08);transform:translateY(100%);transition:transform .38s cubic-bezier(.2,.8,.2,1);max-height:92vh;overflow:hidden auto;overscroll-behavior:contain}',
       '.lih-sheet.on{transform:none}.lih-grab{width:38px;height:5px;border-radius:5px;background:rgba(255,255,255,.22);margin:2px auto 14px}',
       '.lih-sheet h3,.lih-card b{color:#fff!important;font-family:inherit}.lih-sheet h3{margin:12px 0 6px;font-size:22px;letter-spacing:-.02em;text-align:center}.lih-sheet h3+p{text-align:center}.lih-sheet p{margin:0 0 10px;font-size:14px;line-height:1.5;color:rgba(244,245,248,.75)}',
       '.lih-dots{display:flex;gap:6px;justify-content:center;margin:0 0 4px}.lih-dots i{width:22px;height:4px;border-radius:4px;background:rgba(255,255,255,.16);transition:background .3s}',
@@ -120,6 +120,9 @@
       '.lih-steps li{display:flex;gap:12px;align-items:center;padding:12px;border-radius:14px;background:rgba(255,255,255,.06);font-size:13.5px;line-height:1.35}',
       '.lih-steps li b{color:#fff}.lih-steps small{display:block;margin-top:3px;font-size:12px;color:rgba(244,245,248,.6);line-height:1.45}.lih-ok-orb::before{background:conic-gradient(from 0deg,#30d158,#0fd1a0,#30d158)!important}.lih-n{width:26px;height:26px;flex:0 0 26px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;background:rgba(255,255,255,.12)}',
       '.lih-steps li.ok .lih-n{background:#30d158;color:#06210f}',
+      '.lih-codewrap{display:flex;align-items:center;gap:10px;margin:12px 0 0;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}',
+      '.lih-code{flex:1;min-width:0;font:600 12.5px/1.45 ui-monospace,Menlo,monospace;color:#fff;word-break:break-all;-webkit-user-select:all;user-select:all}.lih-codewrap .lih-link{flex:0 0 auto}',
+      '.lih-warn{margin:12px 0 0;padding:12px 14px;border-radius:14px;background:rgba(255,179,64,.12);box-shadow:inset 0 0 0 1px rgba(255,179,64,.35);font-size:13.5px;line-height:1.45;color:rgba(244,245,248,.9)}.lih-warn b{color:#ffb340}',
       '.lih-fine{font-size:11.5px!important;color:rgba(244,245,248,.5)!important;margin-top:10px!important}',
       '.lih-close{position:absolute;top:12px;right:14px;width:32px;height:32px;border-radius:50%;border:0;background:rgba(255,255,255,.1);color:#fff;font-size:18px;line-height:32px;cursor:pointer}',
       '.lih-stale .lih-orb{color:#ffb340}.lih-stale .lih-orb::before{background:conic-gradient(from 0deg,#ffb340,#ff7a1a,#ffb340)}',
@@ -185,7 +188,7 @@
       el('div', { class: 'lih-tx' }, [el('b', { text: pending ? 'Finish connecting Apple Health' : 'Connect Apple Health' }),
         el('span', { text: pending ? 'One last step — then it syncs every night on its own.' : 'Your steps, calories and recovery, synced to your coaching automatically.' })])]));
     if (!pending) c.appendChild(el('div', { class: 'lih-chips' }, [el('span', { text: 'Steps' }), el('span', { text: 'Active energy' }), el('span', { text: 'Sleep' }), el('span', { text: 'Private to Omar' })]));
-    c.appendChild(el('button', { type: 'button', class: 'lih-cta', on: { click: function () { open(pending ? (get('k') ? 'add' : 'finish') : 'consent'); } } }, [pending ? 'Finish setup' : 'Connect']));
+    c.appendChild(el('button', { type: 'button', class: 'lih-cta', on: { click: function () { open(pending ? (get('k') && !get('added') ? 'add' : 'finish') : 'consent'); } } }, [pending ? 'Finish setup' : 'Connect']));
     return c;
   }
   function today() { try { return new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' }); } catch (e) { return ''; } }
@@ -216,6 +219,20 @@
     return Promise.reject(new Error('no_clipboard'));
   }
 
+  // The client's own upload code with a Copy button (Omar 2026-12-30): most first set-ups never sent anything, because the
+  // silent copy had not worked and the Shortcut was added with an empty box. The code can only ADD this client's totals.
+  function codeBox(code, after) {
+    var box = el('div', { class: 'lih-code', role: 'textbox', 'aria-label': 'Your code', 'aria-readonly': 'true', text: code });
+    var btn = el('button', { type: 'button', class: 'lih-link' }, ['Copy code']);
+    btn.addEventListener('click', function () {
+      copy(code).then(function () { btn.textContent = 'Copied ✓'; if (after) after(); }, function () {
+        try { var r = document.createRange(); r.selectNodeContents(box); var g = getSelection(); g.removeAllRanges(); g.addRange(r); } catch (e) {}
+        btn.textContent = 'Hold the code to copy'; if (after) after();
+      });
+    });
+    return el('div', { class: 'lih-codewrap' }, [box, btn]);
+  }
+
   // ── sheet ─────────────────────────────────────────────────────────────────
   var STEPS = ['consent', 'add', 'finish', 'done'];
   function open(which) {
@@ -241,9 +258,19 @@
     sheet.appendChild(el('button', { type: 'button', class: 'lih-close', 'aria-label': 'Close', on: { click: function () { close(); } } }, ['×']));
     var idx = STEPS.indexOf(stepName);
     if (idx >= 0) sheet.appendChild(el('div', { class: 'lih-dots' }, STEPS.map(function (s, i) { return el('i', { class: i <= idx ? 'on' : '' }); })));
-    kids.forEach(function (k) { sheet.appendChild(k); });
+    kids.forEach(function (k) { if (k) sheet.appendChild(k); });
   }
   function hero() { return el('div', { class: 'lih-hero' }, [el('div', { class: 'lih-orb' }, [svg(HEART)])]); }
+  // Shown once the Shortcut has been run and nothing has reached the server: nearly always a missing code.
+  function help() {
+    var code = get('k');
+    var kids = [el('div', { class: 'lih-warn' }, [el('b', { text: 'Not green yet?' }), code
+      ? ' Your code probably didn’t paste. Copy it here, open Shortcuts, tap ••• on ' + SHORTCUT_NAME + ' and paste it into the first box at the top, over whatever is there. It must start with lih_. Then run it again.'
+      : ' Get a new code, delete ' + SHORTCUT_NAME + ' in Shortcuts and add it again.'])];
+    if (code) kids.push(codeBox(code));
+    else kids.push(el('button', { type: 'button', class: 'lih-cta', on: { click: function () { step('consent'); } } }, ['Get a new code']));
+    return el('div', { class: 'lih-help' }, kids);
+  }
   function step(s) {
     if (!sheet) return;
     if (s === 'consent') {
@@ -263,34 +290,39 @@
         btn]);
     } else if (s === 'add') {
       var code = get('k');
+      if (!code) return step('consent');                                  // no code on this phone: make a new one
       var add = el('button', { type: 'button', class: 'lih-cta' }, ['Add to Shortcuts']);
       add.addEventListener('click', function () {
-        // copy inside the tap (iOS requires it), then hand over to Apple's Add Shortcut screen
-        copy(code || '').then(function () {}, function () {});
-        put('added', '1');
+        // copy again inside the tap (iOS requires it), then hand over to Apple's Add Shortcut screen
+        copy(code).then(function () {}, function () {});
+        put('added', '1'); put('ran', null);
         window.open(SHORTCUT_URL, '_blank', 'noopener');
         setTimeout(function () { if (sheet) step('finish'); }, 900);
       });
-      frame('add', [hero(), el('h3', { text: 'Add the LOCKED IN Shortcut' }),
-        el('p', { text: 'Your private code is copied. Apple’s Add Shortcut screen opens next:' }),
+      add.setAttribute('disabled', 'disabled');
+      frame('add', [el('h3', { text: 'Add the LOCKED IN Shortcut' }),
+        el('p', { text: 'First copy your private code. The Shortcut can’t send anything without it.' }),
+        codeBox(code, function () { add.removeAttribute('disabled'); }),
         el('ol', { class: 'lih-steps' }, [
-          el('li', {}, [el('span', { class: 'lih-n', text: '1' }), el('span', {}, ['Tap ', el('b', { text: 'Set Up Shortcut' })])]),
-          el('li', {}, [el('span', { class: 'lih-n', text: '2' }), el('span', {}, ['Tap the box, ', el('b', { text: 'Paste' }), ', then ', el('b', { text: 'Add Shortcut' })])]),
-          el('li', {}, [el('span', { class: 'lih-n', text: '3' }), el('span', {}, ['Come back here'])])]),
+          el('li', {}, [el('span', { class: 'lih-n', text: '1' }), el('span', {}, ['Tap ', el('b', { text: 'Add to Shortcuts' }), ', then ', el('b', { text: 'Set Up Shortcut' }),
+            el('small', { text: 'Added it before? Delete the old ' + SHORTCUT_NAME + ' in Shortcuts first.' })])]),
+          el('li', {}, [el('span', { class: 'lih-n', text: '2' }), el('span', {}, ['Tap the empty box and ', el('b', { text: 'Paste' }),
+            el('small', { text: 'It must start with lih_ before you tap Add Shortcut.' })])]),
+          el('li', {}, [el('span', { class: 'lih-n', text: '3' }), el('span', {}, ['Tap ', el('b', { text: 'Add Shortcut' }), ', then come back here'])])]),
         add]);
     } else if (s === 'finish') {
       var ran = !!get('ran');
       var run = el('button', { type: 'button', class: 'lih-cta' + (ran ? ' lih-ghost' : '') }, [ran ? 'Run it again' : 'Run first sync']);
-      run.addEventListener('click', function () { put('ran', '1'); runShortcut(); });
+      run.addEventListener('click', function () { put('ran', '1'); runShortcut(); setTimeout(function () { if (sheet && sheet.dataset.step === 'finish') step('finish'); }, 1500); });
       var auto = el('button', { type: 'button', class: 'lih-cta' + (ran ? '' : ' lih-ghost') }, ['Open Shortcuts']);
       auto.addEventListener('click', function () { try { window.location.href = 'shortcuts://'; } catch (e) {} });
       frame('finish', [el('h3', { text: 'Two taps from done' }),
         el('ol', { class: 'lih-steps' }, [
           el('li', { class: ran ? 'ok' : '' }, [el('span', { class: 'lih-n', text: ran ? '✓' : '1' }), el('span', {}, [el('b', { text: 'Run the first sync' }),
-            el('small', { text: 'Tap Always Allow for each question, then come back here. If it says “does not have access”: in Shortcuts tap ••• on ' + SHORTCUT_NAME + ', tap Allow Access → Turn On All → Allow (repeat on any step that still shows it), then ▶.' })])]),
+            el('small', { text: 'Tap Always Allow for each question, then come back here. “No Samples Found” is fine, just tap OK. If it says “does not have access”: in Shortcuts tap ••• on ' + SHORTCUT_NAME + ', tap Allow Access → Turn On All → Allow (repeat on any step that still shows it), then ▶.' })])]),
           el('li', {}, [el('span', { class: 'lih-n', text: '2' }), el('span', {}, [el('b', { text: 'Make it automatic' }), ' — one time, about 20 seconds',
             el('small', { text: 'Shortcuts → Automation → + → Time of Day → 9:00 PM · Daily · Run Immediately → Next → ' + SHORTCUT_NAME })])])]),
-        run, auto,
+        ran ? help() : null, run, auto,
         el('p', { class: 'lih-fine', text: 'This screen turns green by itself as soon as your first sync arrives.' })]);
     } else if (s === 'fix') {
       var again = el('button', { type: 'button', class: 'lih-cta' }, ['Sync now']);
