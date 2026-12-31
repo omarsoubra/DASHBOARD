@@ -3486,7 +3486,7 @@ body.cv2 .cv2-notehead{font-size:14px!important;font-weight:800!important;color:
   <div class="hero-content">
     <p class="hero-label">Hypertrophy Program</p>
     <h1 class="hero-title">OMAR'S<span class="line2">BUILD</span></h1>
-    <p class="hero-sub">Push / Pull / Legs / Upper / Lower · slow lean gain · 2700 kcal</p>
+    <p class="hero-sub">Push / Pull / Legs / Upper / Shoulders + Arms · slow lean gain · 2700 kcal</p>
     <div class="stats-grid">
       <div class="stat-box"><span class="stat-val"><span data-cfg="startWeight">77.5</span><span style="font-size:1.2rem">kg</span></span><span class="stat-label">Start Weight</span></div>
       <div class="stat-box"><span class="stat-val">6'0"</span><span class="stat-label">Height</span></div>
@@ -4364,6 +4364,8 @@ const howTos = {
   for (var a in A) if (!has(a) && has(A[a])) howTos[a] = howTos[A[a]];   // same movement: this page's own library text
 })();
 
+// OMAR-BUILD-R4
+Object.assign(howTos, {"Shoulder Press (StriveFit)": "Seat so the handles start level with your chin. Back flat on the pad, elbows slightly in front of you. Press up without shrugging, then lower slowly.", "Seated Lateral Raise (Atlantis)": "Pivots lined up with your shoulders, pads just above the elbows. Lead with the elbows, pause at the top, slow on the way down. No shrug.", "Preacher Curl (Prime)": "Armpits snug to the pad, elbows on the pivot. Lower under control to a full stretch, don't bounce out of the bottom, curl all the way up."});
 // OMAR-BUILD-R3
 Object.assign(howTos, {
   "Incline Press (Atlantis)": "Shoulder blades back and down, handles in line with your upper chest. Lower to a full stretch, drive up without losing the chest-up position.",
@@ -4699,10 +4701,10 @@ const phases = {
   },
   5: {
     label: "Build Block", weeks: "From 28 Dec",
-    desc: "Build block. Push, Pull, Legs, rest, Upper, Lower, rest. Week 1: leave 2 reps in reserve on upper body and find your loads. From week 2, every upper-body set goes to 1 rep in reserve and the last set of each isolation goes to failure. Presses, rows and pulldowns never go to failure. PROGRESSION: when every set reaches the top of the range, take the smallest jump up. Beat the log by a rep or a small plate every session. LEG RAMP: weeks 1-2 as written, 3-4 reps in reserve, 3 seconds down, no failure. Weeks 3-4 go to 2-3 in reserve and add 5-10% a week. Weeks 5-6 add a light hack squat. Full leg days return from week 7. Only move up a step when pain is 2/10 or less with no swelling and nothing worse next morning. RECOVERY: weeks 6 and 12 are deloads, half the sets. Deload early if a main lift drops two sessions in a row on three or more lifts.",
+    desc: "Build block. Push, Pull, Legs, rest, Upper, Shoulders + Arms, rest. Week 1: leave 2 reps in reserve on upper body and find your loads. From week 2, every upper-body set goes to 1 rep in reserve and the last set of each isolation goes to failure. Presses, rows and pulldowns never go to failure. PROGRESSION: when every set reaches the top of the range, take the smallest jump up. Beat the log by a rep or a small plate every session. LEG RAMP: weeks 1-2 as written, 3-4 reps in reserve, 3 seconds down, no failure. Weeks 3-4 go to 2-3 in reserve and add 5-10% a week. Weeks 5-6 add a light hack squat. Full leg training returns from week 7. Only move up a step when pain is 2/10 or less with no swelling and nothing worse next morning. RECOVERY: weeks 6 and 12 are deloads, half the sets. Deload early if a main lift drops two sessions in a row on three or more lifts.",
     info: [
-      {"label": "Split", "val": "P / P / L / U / L", "desc": "Mon Tue Wed Fri Sat · Thu and Sun off"},
-      {"label": "Volume", "val": "90 sets / week", "desc": "Upper body hard, legs ramping up"},
+      {"label": "Split", "val": "P / P / L / U / SA", "desc": "Mon Tue Wed Fri Sat · Thu and Sun off"},
+      {"label": "Volume", "val": "95 sets / week", "desc": "Upper body hard, legs ramping up"},
       {"label": "Nutrition", "val": "2700 kcal", "desc": "130P / 410C / 60F · slow lean gain"}
     ],
     progression: [
@@ -4766,14 +4768,16 @@ const phases = {
         ]
       },
       {
-        label: "Lower — Hamstrings · Calves · Side Delts · Abs",
-        badge: "LOWER",
+        label: "Shoulders + Arms",
+        badge: "ARMS",
         exercises: [
-          {"name": "Light Romanian Deadlift", "sets": "3", "reps": "10-12", "weight": "Find load · RIR 3-4", "rest": "2 min", "rpe": ""},
-          {"name": "Lying Leg Curl (Prime)", "sets": "3", "reps": "12-15", "weight": "Find load · RIR 3-4", "rest": "90s", "rpe": ""},
-          {"name": "Single-Leg Press (Light)", "sets": "2", "reps": "12-15", "weight": "Find load · RIR 3-4", "rest": "90s", "rpe": ""},
-          {"name": "Calf Raise (Machine)", "sets": "4", "reps": "10-15", "weight": "Find load · RIR 3-4", "rest": "60-90s", "rpe": ""},
-          {"name": "Standing Lateral Raise (Newtech)", "sets": "3", "reps": "12-20", "weight": "Find load · RIR 1, last set 0", "rest": "60-90s", "rpe": ""},
+          {"name": "Shoulder Press (StriveFit)", "sets": "3", "reps": "8-12", "weight": "Find load · RIR 1", "rest": "2-3 min", "rpe": ""},
+          {"name": "Seated Lateral Raise (Atlantis)", "sets": "4", "reps": "12-20", "weight": "Find load · RIR 1, last set 0", "rest": "60-90s", "rpe": ""},
+          {"name": "Rear Delt Fly (Nautilus Nitro)", "sets": "3", "reps": "12-20", "weight": "Find load · RIR 1, last set 0", "rest": "60-90s", "rpe": ""},
+          {"name": "Preacher Curl (Prime)", "sets": "3", "reps": "8-12", "weight": "Find load · RIR 1, last set 0", "rest": "90s", "rpe": ""},
+          {"name": "Cable Tricep Pushdown", "sets": "3", "reps": "10-15", "weight": "Find load · RIR 1, last set 0", "rest": "90s", "rpe": ""},
+          {"name": "Cable Rope Hammer Curl", "sets": "2", "reps": "10-15", "weight": "Find load · RIR 1, last set 0", "rest": "60-90s", "rpe": ""},
+          {"name": "Overhead Cable Tricep Extension", "sets": "2", "reps": "10-15", "weight": "Find load · RIR 1, last set 0", "rest": "90s", "rpe": ""},
           {"name": "Ab Crunch Machine", "sets": "3", "reps": "10-15", "weight": "Find load · RIR 1", "rest": "60-90s", "rpe": ""},
         ]
       },
@@ -6581,7 +6585,7 @@ const CLIENT_CONFIG = {
     fullTitle:   "Omar's Build Block",
     heroLine1:   "OMAR'S",
     heroLine2:   'BUILD',
-    heroSub:     'Push / Pull / Legs / Upper / Lower · slow lean gain · 2700 kcal',
+    heroSub:     'Push / Pull / Legs / Upper / Shoulders + Arms · slow lean gain · 2700 kcal',
     startWeight: 76,
     goalWeight:  78,
     storageKey:  'omar',
@@ -6604,7 +6608,7 @@ const CLIENT_CONFIG = {
     5: { unlockCode: 'OMAR50', unlockAfterDays: 0 },
   },
   training: {
-    exerciseAlternatives: {"Machine Lateral Raise (Seated)": ["Machine Lateral Raise (Standing)", "Cable Lateral Raise", "Dumbbell Lateral Raise"], "Machine Lateral Raise (Standing)": ["Machine Lateral Raise (Seated)", "Cable Lateral Raise", "Dumbbell Lateral Raise"], "Hip Adduction Machine": ["Cable Hip Adduction", "Copenhagen Plank"], "Pendulum Squat": ["Leg Press (Feet High)", "Hack Squat"], "Machine Preacher Curl": ["Machine Preacher Curl (Gymleco 350)", "EZ Bar Preacher Curl", "Cable Bicep Curl"], "Machine Triceps Press": ["Cable Tricep Pushdown", "Triceps Pushdown (Rope)"], "Chest-Supported Row (Upper Back)": ["Chest-Supported High Row", "Seated Cable Row (Wide Grip)", "Chest-Supported T-Bar Row"], "Chest-Supported High Row": ["Chest-Supported Row (Upper Back)", "Seated Cable Row (Wide Grip)"], "Cable Chest Fly (Low → Up)": ["Machine Chest Fly", "Incline DB Fly"], "Hip Abduction Machine": ["Cable Hip Abduction"], "Incline Press (Atlantis)": ["Incline Press (Hammer Strength)", "Incline Smith Press"], "Incline Press (Hammer Strength)": ["Incline Press (Atlantis)", "Incline Smith Press"], "Linear Chest Press (Megamass)": ["Machine Chest Press", "Flat Press (Prime)"], "Pec Fly (Nautilus Nitro)": ["Pec Deck (Prime)", "Cable Chest Fly (Low → Up)"], "Pec Deck (Prime)": ["Pec Fly (Nautilus Nitro)", "Cable Chest Fly (Low → Up)"], "Standing Lateral Raise (Newtech)": ["Seated Lateral Raise (Cybex)", "Cable Lateral Raise"], "Seated Lateral Raise (Cybex)": ["Standing Lateral Raise (Newtech)", "Cable Lateral Raise"], "Tricep Extension (Gymleco)": ["Cable Tricep Pushdown", "Seated Dip (Atlantis)"], "Overhead Cable Tricep Extension": ["Tricep Extension (Gymleco)", "Cable Tricep Pushdown"], "Seated Dip (Atlantis)": ["Tricep Extension (Gymleco)", "Cable Tricep Pushdown"], "Lat Pulldown (Citadel)": ["Lat Pulldown (Prime)", "Lat Pulldown (Hoist)"], "Lat Pulldown (Prime)": ["Lat Pulldown (Citadel)", "Lat Pulldown (Hoist)"], "Seated Row, Elbows Tucked (Prime)": ["Seated Row (Cybex VR2)", "Chest-Supported Row (Megamass)"], "Extreme Row, Elbows Flared (Prime)": ["Chest-Supported Row (Megamass)", "Chest-Supported High Row"], "Chest-Supported Row (Megamass)": ["Seated Row (Cybex VR2)", "Seated Row, Elbows Tucked (Prime)"], "Pullover Machine (Prime)": ["Straight-Arm Cable Pulldown"], "Rear Delt Fly (Nautilus Nitro)": ["Reverse Pec Deck", "Cable Rear Delt Fly"], "Preacher Curl (Gymleco)": ["Preacher Curl (Prime)", "Bicep Curl (Nautilus Nitro)"], "Behind-Body Cable Curl": ["Incline DB Curl"], "Bicep Curl (Nautilus Nitro)": ["Preacher Curl (Gymleco)", "Cable Bicep Curl"], "Leg Press to 90° (Citadel)": ["Leg Press to 90° (PHD)"], "Leg Extension (Prime)": ["Single-Leg Press (Light)"], "Seated Leg Curl (Prime)": ["Lying Leg Curl (Prime)"], "Lying Leg Curl (Prime)": ["Seated Leg Curl (Prime)"], "Calf Press (Cybex)": ["Calf Raise (Machine)"], "Calf Raise (Machine)": ["Calf Press (Cybex)"], "Light Romanian Deadlift": ["Lying Leg Curl (Prime)"], "Single-Leg Press (Light)": ["Leg Extension (Prime)"], "Ab Crunch Machine": ["Cable Crunch"]},
+    exerciseAlternatives: {"Machine Lateral Raise (Seated)": ["Machine Lateral Raise (Standing)", "Cable Lateral Raise", "Dumbbell Lateral Raise"], "Machine Lateral Raise (Standing)": ["Machine Lateral Raise (Seated)", "Cable Lateral Raise", "Dumbbell Lateral Raise"], "Hip Adduction Machine": ["Cable Hip Adduction", "Copenhagen Plank"], "Pendulum Squat": ["Leg Press (Feet High)", "Hack Squat"], "Machine Preacher Curl": ["Machine Preacher Curl (Gymleco 350)", "EZ Bar Preacher Curl", "Cable Bicep Curl"], "Machine Triceps Press": ["Cable Tricep Pushdown", "Triceps Pushdown (Rope)"], "Chest-Supported Row (Upper Back)": ["Chest-Supported High Row", "Seated Cable Row (Wide Grip)", "Chest-Supported T-Bar Row"], "Chest-Supported High Row": ["Chest-Supported Row (Upper Back)", "Seated Cable Row (Wide Grip)"], "Cable Chest Fly (Low → Up)": ["Machine Chest Fly", "Incline DB Fly"], "Hip Abduction Machine": ["Cable Hip Abduction"], "Incline Press (Atlantis)": ["Incline Press (Hammer Strength)", "Incline Smith Press"], "Incline Press (Hammer Strength)": ["Incline Press (Atlantis)", "Incline Smith Press"], "Linear Chest Press (Megamass)": ["Machine Chest Press", "Flat Press (Prime)"], "Pec Fly (Nautilus Nitro)": ["Pec Deck (Prime)", "Cable Chest Fly (Low → Up)"], "Pec Deck (Prime)": ["Pec Fly (Nautilus Nitro)", "Cable Chest Fly (Low → Up)"], "Standing Lateral Raise (Newtech)": ["Seated Lateral Raise (Cybex)", "Cable Lateral Raise"], "Seated Lateral Raise (Cybex)": ["Standing Lateral Raise (Newtech)", "Cable Lateral Raise"], "Tricep Extension (Gymleco)": ["Cable Tricep Pushdown", "Seated Dip (Atlantis)"], "Overhead Cable Tricep Extension": ["Tricep Extension (Gymleco)", "Cable Tricep Pushdown"], "Seated Dip (Atlantis)": ["Tricep Extension (Gymleco)", "Cable Tricep Pushdown"], "Lat Pulldown (Citadel)": ["Lat Pulldown (Prime)", "Lat Pulldown (Hoist)"], "Lat Pulldown (Prime)": ["Lat Pulldown (Citadel)", "Lat Pulldown (Hoist)"], "Seated Row, Elbows Tucked (Prime)": ["Seated Row (Cybex VR2)", "Chest-Supported Row (Megamass)"], "Extreme Row, Elbows Flared (Prime)": ["Chest-Supported Row (Megamass)", "Chest-Supported High Row"], "Chest-Supported Row (Megamass)": ["Seated Row (Cybex VR2)", "Seated Row, Elbows Tucked (Prime)"], "Pullover Machine (Prime)": ["Straight-Arm Cable Pulldown"], "Rear Delt Fly (Nautilus Nitro)": ["Reverse Pec Deck", "Cable Rear Delt Fly"], "Preacher Curl (Gymleco)": ["Preacher Curl (Prime)", "Bicep Curl (Nautilus Nitro)"], "Behind-Body Cable Curl": ["Incline DB Curl"], "Bicep Curl (Nautilus Nitro)": ["Preacher Curl (Gymleco)", "Cable Bicep Curl"], "Leg Press to 90° (Citadel)": ["Leg Press to 90° (PHD)"], "Leg Extension (Prime)": ["Single-Leg Press (Light)"], "Seated Leg Curl (Prime)": ["Lying Leg Curl (Prime)"], "Lying Leg Curl (Prime)": ["Seated Leg Curl (Prime)"], "Calf Press (Cybex)": ["Calf Raise (Machine)"], "Calf Raise (Machine)": ["Calf Press (Cybex)"], "Light Romanian Deadlift": ["Lying Leg Curl (Prime)"], "Single-Leg Press (Light)": ["Leg Extension (Prime)"], "Ab Crunch Machine": ["Cable Crunch"], "Shoulder Press (StriveFit)": ["Machine Shoulder Press", "Smith Shoulder Press"], "Seated Lateral Raise (Atlantis)": ["Seated Lateral Raise (Cybex)", "Standing Lateral Raise (Newtech)", "Cable Lateral Raise"], "Preacher Curl (Prime)": ["Preacher Curl (Gymleco)", "Bicep Curl (Nautilus Nitro)"], "Cable Tricep Pushdown": ["Tricep Extension (Gymleco)", "Seated Dip (Atlantis)"], "Cable Rope Hammer Curl": ["DB Hammer Curl"]},
   },
 };;
 
