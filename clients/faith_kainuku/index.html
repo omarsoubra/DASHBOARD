@@ -9466,7 +9466,25 @@ function sw3Use(i) {
   function dayKey(ph, di) { return 'p' + ph + '.d' + di; }
   function sessionsOf(ph, di) { var L = ledgerLoad(); return L[dayKey(ph, di)] || []; }
   function findSession(ph, di, sid) { var ss = sessionsOf(ph, di); for (var i = 0; i < ss.length; i++) if (ss[i].sid === sid) return ss[i]; return null; }
-  function openSession(ph, di) { var ss = sessionsOf(ph, di); for (var i = ss.length - 1; i >= 0; i--) if (ss[i].status === 'open') return ss[i]; return null; }
+  /* PLAN-CHANGE-V1: an unfinished occurrence keeps its frozen exercises. After a
+     plan change that would show the OLD day under the new day's name, so one from an
+     earlier day whose programmed exercises differ from today's plan is closed as
+     'abandoned' (kept in history, never deleted or re-sent). */
+  function planChanged(ph, di, s) {
+    var d = tv2Day(ph, di); if (!d || !s.exs || !s.exs.length) return false;
+    var last = String(s.startedAt || ''); Object.keys(s.entries || {}).forEach(function (n) { var t = s.entries[n] && String(s.entries[n].ts || ''); if (t && t > last) last = t; });
+    if (!last || dayOf(last) === dayOf(nowIso())) return false;
+    var sig = function (l) { return l.map(function (x) { return String(x.subFor || x.name); }).sort().join('|'); };
+    return sig(s.exs) !== sig(d.exercises);
+  }
+  function openSession(ph, di) {
+    var ss = sessionsOf(ph, di);
+    for (var i = ss.length - 1; i >= 0; i--) if (ss[i].status === 'open') {
+      if (planChanged(ph, di, ss[i])) { ss[i].status = 'abandoned'; putSession(ph, di, ss[i]); continue; }
+      return ss[i];
+    }
+    return null;
+  }
   function lastSession(ph, di) { var ss = sessionsOf(ph, di); return ss.length ? ss[ss.length - 1] : null; }
   function lastClosed(ph, di, beforeSid) {
     var ss = sessionsOf(ph, di), best = null;

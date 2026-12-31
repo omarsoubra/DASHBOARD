@@ -349,8 +349,52 @@ const CHECKS = {
     if (r.note) throw new Error(`day ${k.t + 1}, no code: Nutrition still says phase 2 meals are locked`);
     if (r.shown !== r.want) throw new Error(`day ${k.t + 1}, no code: Nutrition shows ${r.shown} kcal, phase 2 target is ${r.want}`);
   },
+  // PLAN-CHANGE-V1 (Omar 2026-12-31, "Go all"): a workout left unfinished before a plan change must not show the old
+  // exercises under the new day. Same-day work and an unchanged plan still resume, and logged sets are kept.
+  async unfinished(page, ctx, base) {
+    if (!(await page.eval(`typeof tv2Open === 'function' && typeof tv2LogSet === 'function'`))) return 'SKIP no workout screen';
+    await fresh(page, base, ctx.key);
+    const r = await page.eval(`(async function () {
+      var K = CLIENT_CONFIG.client.storageKey + '_workout_sessions';
+      var get = function () { return JSON.parse(localStorage.getItem(K) || '{}'); }, put = function (o) { localStorage.setItem(K, JSON.stringify(o)); };
+      showSection('training'); await __t.wait(150);
+      var day = -1, key = null;
+      for (var i = 0; i < 7 && !key; i++) {
+        try { tv2Open(i); } catch (e) { continue; }
+        await __t.wait(60);
+        var reps = document.getElementById('tv2-r0'); if (!reps) continue;
+        reps.value = '8'; var w = document.getElementById('tv2-w0'); if (w) w.value = '20';
+        tv2LogSet(0); await __t.wait(60);
+        key = Object.keys(get())[0] || null; day = i;
+      }
+      if (!key) return { err: 'could not log a set' };
+      var L0 = get(), s0 = L0[key][0]; if (s0.status !== 'open') return { skip: 'a one-set workout' };
+      var OLD = 'Old Plan Exercise', keep = JSON.stringify(s0.entries);
+      // on screen as the workout to do. A finished/unfinished-session summary (#tv2-done) is history and may name it.
+      var onScreen = function () {
+        var n = function (s) { return s.toLowerCase().split(OLD.toLowerCase()).length - 1; }, d = document.getElementById('tv2-done');
+        return n(document.body.innerText) > (d && d.getClientRects().length ? n(d.innerText) : 0);
+      };
+      var run = async function (oldPlan, daysAgo) {
+        var L = JSON.parse(JSON.stringify(L0)), s = L[key][0], ago = function (t) { return new Date(Date.parse(t) - daysAgo * 864e5).toISOString(); };
+        if (oldPlan) s.exs[s.exs.length - 1].name = OLD;
+        s.startedAt = ago(s.startedAt); Object.keys(s.entries).forEach(function (n) { s.entries[n].ts = ago(s.entries[n].ts); });
+        var want = JSON.stringify(Object.keys(s.entries).map(function (n) { return s.entries[n].setLog; }));
+        put(L); tv2Home(); await __t.wait(40); tv2Open(day); await __t.wait(80);
+        var a = get()[key][0];
+        return { st: a.status, kept: JSON.stringify(Object.keys(a.entries).map(function (n) { return a.entries[n].setLog; })) === want, old: onScreen() };
+      };
+      return { today: await run(true, 0), same: await run(false, 2), changed: await run(true, 2) };
+    })()`);
+    if (r.err) throw new Error(r.err);
+    if (r.skip) return 'SKIP ' + r.skip;
+    if (r.today.st !== 'open') throw new Error('a workout started today was closed');
+    if (r.same.st !== 'open') throw new Error('an unfinished workout was closed although the plan did not change');
+    if (r.changed.st !== 'abandoned' || r.changed.old) throw new Error('after a plan change the old workout still shows');
+    if (!r.today.kept || !r.same.kept || !r.changed.kept) throw new Error('logged sets were lost');
+  },
 };
-const ORDER = ['load', 'start', 'tick', 'swap', 'offline', 'checkin', 'weeks', 'phases', 'dates'];
+const ORDER = ['load', 'start', 'tick', 'swap', 'offline', 'checkin', 'weeks', 'phases', 'dates', 'unfinished'];
 
 async function main() {
   const args = process.argv.slice(2);
@@ -359,12 +403,15 @@ async function main() {
     : [...new Set([...changedPages(), ...REFERENCE])].filter(k => fs.existsSync(path.join(ROOT, 'clients', k, 'index.html')));
   const srv = await serve();
   const base = `http://127.0.0.1:${srv.address().port}`;
-  const { c, close } = await launch();
-  const page = new Page(c); await page.init(); await page.addInit(INIT);
-  let fails = 0, warns = 0;
-  const t0 = Date.now();
-  try {
-    for (const key of pages) {
+  // Pages are independent, so they run side by side, each worker in its own Chrome (own profile). --jobs=1 for one at a time.
+  const jobs = Math.max(1, Math.min(pages.length, Number((args.find(a => a.startsWith('--jobs=')) || '').slice(7)) || Math.min(6, Math.floor(require('os').cpus().length / 2))));
+  let fails = 0, warns = 0, done = 0;
+  const t0 = Date.now(), queue = pages.slice();
+  const worker = async () => {
+    const { c, close } = await launch();
+    try {
+    const page = new Page(c); await page.init(); await page.addInit(INIT);
+    for (let key; (key = queue.shift());) {
       const ctx = { key }; const line = [];
       for (const name of ORDER) {
         if (name === 'load' || name === 'tick' || name === 'weeks') await fresh(page, base, key);
@@ -381,8 +428,12 @@ async function main() {
       const bad = line.filter(([, r]) => r !== 'ok' && !r.startsWith('SKIP'));
       console.log((bad.some(([, r]) => r.startsWith('FAIL')) ? 'FAIL ' : 'ok   ') + key.padEnd(22) + line.map(([n, r]) => n + (r === 'ok' ? '' : r.startsWith('SKIP') ? ':skip' : r.startsWith('WARN') ? ':warn' : ':FAIL')).join(' '));
       bad.forEach(([n, r]) => console.log('       ' + n + ': ' + r));
+      done++;
     }
-  } finally { close(); srv.close(); }
+    } finally { close(); }
+  };
+  try { await Promise.all(Array.from({ length: jobs }, worker)); } finally { srv.close(); }
+  if (done !== pages.length) throw new Error(`only ${done} of ${pages.length} pages were tested`);
   console.log(`\n${pages.length} pages, ${fails} failed checks, ${warns} warnings (${Math.round((Date.now() - t0) / 1000)}s)`);
   process.exit(fails ? 1 : 0);
 }
