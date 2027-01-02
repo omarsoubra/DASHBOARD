@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-31T06:30:26Z",
+  "generatedAt": "2027-01-02T01:03:42Z",
   "generatedBy": "scripts/rebuild_registry.py",
-  "clientCount": 76,
+  "clientCount": 77,
   "clients": [
     {
       "storageKey": "abbas_hamze",
@@ -135,6 +135,10 @@
     {
       "storageKey": "jayden_fajloun",
       "programUrl": "clients/jayden_fajloun/"
+    },
+    {
+      "storageKey": "jebreel_faraj_diarbakrli",
+      "programUrl": "clients/jebreel_faraj_diarbakrli/"
     },
     {
       "storageKey": "joey_saleh",
